@@ -8,6 +8,7 @@ import {
   lineOverrideMap,
   LONG_CHAPTER_FACTOR,
   markSuspicious,
+  TEXT_MARKER,
   type CandidateLine,
   type TitleKind,
 } from "./line-review";
@@ -258,7 +259,7 @@ function chapterSegments(lines: string[], options: SplitOptions): Segment[] {
       const notice = kind === "notice";
       const number = notice ? null : extractChapterOrder(title);
       // 单独一行的「正文」「正文卷」只是正文开始的标记，后面没有内容时不成为空章节。
-      const marker = /^正文卷?$/.test(title) && !lines.slice(lineIndex + 1, to).some((line) => line.trim());
+      const marker = TEXT_MARKER.test(title) && !lines.slice(lineIndex + 1, to).some((line) => line.trim());
       segments.push({ title, number, titleLine: lineIndex, from, to, volume, volumeStart: false, isChapter: !marker, notice });
     }
   });
