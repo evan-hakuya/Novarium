@@ -148,6 +148,8 @@ describe("候选行", () => {
     expect(texts(postscripts)).toEqual(["第一章 开端"]);
     // 「PSV」不是附言，含「第」的短行照常是候选行。
     expect(texts(["PSV：第二部"])).toEqual(["第一章 开端", "PSV：第二部"]);
+    // 「注：」开头的作者附言同样不是候选行；「注意：」不是附言。
+    expect(texts(["注：第二更送上", "注意：第二部"])).toEqual(["第一章 开端", "注意：第二部"]);
     const book = ["第一章 开端", "　　正文。", "第二章 继续", "　　正文。", "", "PS：第一卷完", "", "第一章 新篇", "　　正文。"].join("\n");
     expect(splitChapters(book, { chapterPattern: null }).every((c) => !c.volume)).toBe(true);
   });

@@ -120,6 +120,8 @@ export function candidateLines(
     const text = line.trim();
     const rule = ruleKinds.get(i) ?? "body";
     const inLong = () => isShortLine(text) && longRanges.some(([from, to]) => byteOffset >= from && byteOffset < to);
+    // 「正文」标记行不是标题也不是公告，AI 怎么判都不改变分章，不发送。
+    if (TEXT_MARKER.test(text)) return;
     if (rule === "body" && (isPostscript(text) || (!looksLikeTitle(text) && !leads.has(i) && !inLong()))) return;
     let k = i + 1;
     while (k < lines.length && !lines[k]!.trim()) k++;
@@ -189,8 +191,11 @@ function looksLikeTitle(text: string): boolean {
 
 const isShortLine = (text: string) => [...text].length <= SHORT_LINE_CHARS && titleShaped(text);
 
-/** 章末附言：以 PS、P.S.、PPS 开头（可带编号，如 PS2），后跟冒号。它属于本章正文，不是标题或作者公告。 */
-const isPostscript = (text: string) => /^p{1,2}\.?\s*s\.?\s*\d*\s*[:：]/i.test(text);
+/** 章末附言：以 PS、P.S.、PPS（可带编号，如 PS2）或「注」开头，后跟冒号。它属于本章正文，不是标题或作者公告。 */
+const isPostscript = (text: string) => /^(?:p{1,2}\.?\s*s\.?\s*\d*|注)\s*[:：]/i.test(text);
+
+/** 单独一行的「正文」「正文卷」：正文开始的标记。后面没有内容时不成为章节（见 chapterSegments），也不是候选行。 */
+export const TEXT_MARKER = /^正文卷?$/;
 
 /** 标题行 t 前面最近的非空行，是不超过 20 字、形状像标题的短行（附言除外）时返回它的下标，否则返回 null。 */
 export function leadLine(lines: readonly string[], t: number): number | null {
