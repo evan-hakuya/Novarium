@@ -38,8 +38,8 @@ export const chapterTitleRegex =
 // 章节单位标记（与 chapterTitleRegex 覆盖的 8 种一致）——供 extractChapterOrder / 排版规则共用，避免标记集漂移
 export const CHAPTER_MARKERS = "章节卷集幕回部篇";
 
-// 数字标题正则
-export const numberTitleRegex = /^[ 　\t]{0,4}\d{1,5}([：:,.．_—\-]|【.{1,30}】).{0,30}$/;
+// 数字标题正则。点号、逗号后紧跟数字是小数或千分位（「1.09%！」「1.4亿！」），冒号后紧跟数字是时间（「13：50」），都不是标题。
+export const numberTitleRegex = /^[ 　\t]{0,4}\d{1,5}([_—\-]|[：:,.．](?!\d)|【.{1,30}】).{0,30}$/;
 
 // 标题严格正则：第 X 章
 export const chapterPattern = /^(第?\s{0,4}[\d〇零一二两三四五六七八九十百千万壹贰叁肆伍陆柒捌玖拾佰仟]+?\s{0,4}章(?!节))(.*)$/;

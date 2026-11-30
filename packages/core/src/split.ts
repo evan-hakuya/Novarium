@@ -257,7 +257,9 @@ function chapterSegments(lines: string[], options: SplitOptions): Segment[] {
     } else {
       const notice = kind === "notice";
       const number = notice ? null : extractChapterOrder(title);
-      segments.push({ title, number, titleLine: lineIndex, from, to, volume, volumeStart: false, isChapter: true, notice });
+      // 单独一行的「正文」「正文卷」只是正文开始的标记，后面没有内容时不成为空章节。
+      const marker = /^正文卷?$/.test(title) && !lines.slice(lineIndex + 1, to).some((line) => line.trim());
+      segments.push({ title, number, titleLine: lineIndex, from, to, volume, volumeStart: false, isChapter: !marker, notice });
     }
   });
   return segments;

@@ -62,6 +62,18 @@ describe("splitChapters", () => {
     ]);
   });
 
+  it("does not treat decimals, thousands or times as numbered titles", () => {
+    const text = ["1. 开始", "　　收视率出炉！", "3.25%！", "1.4亿！", "1,000人", "13：50左右", "10.6G？", "2. 继续", "　　内容。"].join("\n");
+    expect(splitChapters(text, builtin).map((c) => c.title)).toEqual(["1. 开始", "2. 继续"]);
+  });
+
+  it("does not make a chapter of a bare 正文 marker without body", () => {
+    const text = ["书名", "", "正文", "", "第一章 开端", "　　内容。"].join("\n");
+    expect(splitChapters(text, builtin).map((c) => c.title)).toEqual([PREFACE_TITLE, "第一章 开端"]);
+    // 「正文」后面有内容时仍是章节。
+    expect(splitChapters(["正文", "　　内容。", "第一章 开端", "　　内容。"].join("\n"), builtin).map((c) => c.title)).toEqual(["正文", "第一章 开端"]);
+  });
+
   it("keeps byte offsets correct for multi-byte text and emoji", () => {
     const text = "第一章 开始\n😀中文 mixed ASCII\n\n第二章 结束\n最后一行";
     const chapters = splitChapters(text, builtin);
@@ -198,7 +210,7 @@ describe("splitChapters", () => {
       "第一幕依旧是那个狭小的房间。",
       "第二部，我还没想好主角和切入，大概是：",
       "第二章 尾声",
-      "完本感言",
+      "完本感言!",
       "　　谢谢。",
     ].join("\n");
     expect(splitChapters(text, builtin).map((c) => [c.title, c.number, c.volume])).toEqual([
@@ -207,7 +219,7 @@ describe("splitChapters", () => {
       ["第一部总结兼请假（求月票）", null, null],
       ["第一章 新生", 1, "第二部 无面人"],
       ["第二章 尾声", 2, "第二部 无面人"],
-      ["完本感言", null, "第二部 无面人"],
+      ["完本感言!", null, "第二部 无面人"],
     ]);
   });
 
