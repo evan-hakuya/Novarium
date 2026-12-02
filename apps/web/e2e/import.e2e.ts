@@ -582,6 +582,8 @@ test("phones keep book chapter list within two screens and show tab scroll hints
   await expect(bar).toContainText("3 / 4 检查章节");
 
   // 类型标签行在 390px 上横向溢出时显示右侧渐隐提示，滚到最右后切换为左侧提示。
+  // Linux CI 无中文字体时标签更窄，用 320px 窄手机宽度确保类型标签行稳定溢出。
+  await page.setViewportSize({ width: 320, height: 844 });
   await page.getByRole("tab", { name: /^全部 / }).click();
   const kindList = page.getByRole("tablist").nth(1);
   const kindWrap = kindList.locator("..");
@@ -593,6 +595,7 @@ test("phones keep book chapter list within two screens and show tab scroll hints
   });
   await expect(kindWrap.locator('[data-scroll-hint="left"]')).toBeVisible();
   await expect(kindWrap.locator('[data-scroll-hint="right"]')).toHaveCount(0);
+  await page.setViewportSize(viewport);
 
   // 忽略阻断项后完成导入，检查书页在 390px 下的紧凑布局。
   await page.getByRole("tab", { name: /^待处理 / }).click();
