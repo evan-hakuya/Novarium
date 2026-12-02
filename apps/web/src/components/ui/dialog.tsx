@@ -5,7 +5,12 @@ import { cn } from "@/lib/utils";
 
 const Dialog = DialogPrimitive.Root;
 
-function DialogContent({ className, children, ...props }: React.ComponentProps<typeof DialogPrimitive.Content>) {
+function DialogContent({
+  className,
+  children,
+  dismissible = true,
+  ...props
+}: React.ComponentProps<typeof DialogPrimitive.Content> & { dismissible?: boolean }) {
   return (
     <DialogPrimitive.Portal>
       <DialogPrimitive.Overlay className="fixed inset-0 z-50 bg-black/40" />
@@ -17,7 +22,11 @@ function DialogContent({ className, children, ...props }: React.ComponentProps<t
         {...props}
       >
         {children}
-        <DialogPrimitive.Close className="absolute top-4 right-4 rounded-sm opacity-70 hover:opacity-100" aria-label="关闭">
+        <DialogPrimitive.Close
+          disabled={!dismissible}
+          className="absolute top-4 right-4 rounded-sm opacity-70 hover:opacity-100 disabled:pointer-events-none disabled:opacity-30"
+          aria-label="关闭"
+        >
           <XIcon className="size-4" />
         </DialogPrimitive.Close>
       </DialogPrimitive.Content>

@@ -63,8 +63,30 @@ export function TokensPage() {
     mutation.mutate(token.id, { onSuccess: () => setPending(null) });
   }
 
-  const mutationError = [create, revoke, remove].find((m) => m.isError)?.error;
   const confirming = revoke.isPending || remove.isPending;
+  function closePending() {
+    if (confirming) return;
+    revoke.reset();
+    remove.reset();
+    setPending(null);
+  }
+  const dialog = pending
+    ? pending.kind === "revoke"
+      ? {
+          title: `撤销「${pending.token.name}」？`,
+          description: "撤销后，使用这个访问令牌的阅读客户端会立即无法读取书库。",
+          mutation: revoke,
+          variant: "default" as const,
+          label: revoke.isPending ? "撤销中…" : "撤销",
+        }
+      : {
+          title: `删除「${pending.token.name}」？`,
+          description: `删除后，${pending.token.revokedAt ? "" : "使用这个访问令牌的阅读客户端会立即无法读取书库，"}这条记录不能恢复。`,
+          mutation: remove,
+          variant: "destructive" as const,
+          label: remove.isPending ? "删除中…" : "删除",
+        }
+    : null;
 
   return (
     <div className="flex flex-col gap-6">
@@ -96,7 +118,7 @@ export function TokensPage() {
       </Card>
 
       {tokens.isError && <p className="text-sm text-destructive">{describeError(tokens.error)}</p>}
-      {mutationError && <p className="text-sm text-destructive">{describeError(mutationError)}</p>}
+      {create.isError && <p className="text-sm text-destructive">{describeError(create.error)}</p>}
       {tokens.data?.length === 0 && <p className="text-sm text-muted-foreground">还没有访问令牌。</p>}
       <ul className="flex flex-col gap-3">
         {tokens.data?.map((token) => {
@@ -159,35 +181,22 @@ export function TokensPage() {
           );
         })}
       </ul>
-      <Dialog open={pending !== null} onOpenChange={(open) => !open && !confirming && setPending(null)}>
-        {pending && (
-          <DialogContent className="max-w-md">
-            <DialogTitle>{pending.kind === "revoke" ? `撤销「${pending.token.name}」？` : `删除「${pending.token.name}」？`}</DialogTitle>
-            <DialogDescription>
-              {pending.kind === "revoke"
-                ? "撤销后，使用这个访问令牌的阅读客户端会立即无法读取书库。"
-                : `删除后，${pending.token.revokedAt ? "" : "使用这个访问令牌的阅读客户端会立即无法读取书库，"}这条记录不能恢复。`}
-            </DialogDescription>
-            {(pending.kind === "revoke" ? revoke.isError : remove.isError) && (
-              <p className="text-sm text-destructive">{describeError((pending.kind === "revoke" ? revoke.error : remove.error)!)}</p>
+      <Dialog open={dialog !== null} onOpenChange={(open) => !open && closePending()}>
+        {dialog && (
+          <DialogContent className="max-w-md" dismissible={!confirming}>
+            <DialogTitle>{dialog.title}</DialogTitle>
+            <DialogDescription>{dialog.description}</DialogDescription>
+            {dialog.mutation.isError && (
+              <p role="alert" className="text-sm text-destructive">
+                {describeError(dialog.mutation.error)}
+              </p>
             )}
             <div className="flex justify-end gap-2">
-              <Button variant="outline" size="sm" disabled={confirming} onClick={() => setPending(null)}>
+              <Button variant="outline" size="sm" disabled={confirming} onClick={closePending}>
                 取消
               </Button>
-              <Button
-                variant={pending.kind === "delete" ? "destructive" : "default"}
-                size="sm"
-                disabled={confirming}
-                onClick={confirmPending}
-              >
-                {pending.kind === "revoke"
-                  ? revoke.isPending
-                    ? "撤销中…"
-                    : "撤销"
-                  : remove.isPending
-                    ? "删除中…"
-                    : "删除"}
+              <Button variant={dialog.variant} size="sm" disabled={confirming} onClick={confirmPending}>
+                {dialog.label}
               </Button>
             </div>
           </DialogContent>

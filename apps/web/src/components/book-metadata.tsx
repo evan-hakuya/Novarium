@@ -69,7 +69,7 @@ export function BookMetadataPanel({ book }: { book: Book }) {
       await navigate({ to: "/" });
     },
   });
-  const error = [save, cover, uncover, remove].find((m) => m.isError)?.error;
+  const error = [save, cover, uncover].find((m) => m.isError)?.error;
   // 首发月份与描述中的「首发日期」重复，DaoSearch 书页的标签区也不显示它。
   const facets = (book.facets ?? []).filter((f) => f.key !== "first_published");
 
@@ -84,6 +84,11 @@ export function BookMetadataPanel({ book }: { book: Book }) {
   }
 
   const busy = save.isPending || cover.isPending || uncover.isPending || remove.isPending;
+  function closeDelete() {
+    if (remove.isPending) return;
+    remove.reset();
+    setConfirmDelete(false);
+  }
 
   return (
     <section className="flex flex-col gap-4 rounded-xl border p-4">
@@ -271,13 +276,17 @@ export function BookMetadataPanel({ book }: { book: Book }) {
           </Button>
         </div>
       )}
-      <Dialog open={confirmDelete} onOpenChange={(open) => !open && !remove.isPending && setConfirmDelete(false)}>
-        <DialogContent className="max-w-md">
+      <Dialog open={confirmDelete} onOpenChange={(open) => !open && closeDelete()}>
+        <DialogContent className="max-w-md" dismissible={!remove.isPending}>
           <DialogTitle>删除《{book.title}》？</DialogTitle>
           <DialogDescription>原稿、正文、封面与章节都会被删除，不能恢复。阅读客户端将读不到这本书。</DialogDescription>
-          {remove.isError && <p className="text-sm text-destructive">{describeError(remove.error)}</p>}
+          {remove.isError && (
+            <p role="alert" className="text-sm text-destructive">
+              {describeError(remove.error)}
+            </p>
+          )}
           <div className="flex justify-end gap-2">
-            <Button variant="outline" size="sm" disabled={remove.isPending} onClick={() => setConfirmDelete(false)}>
+            <Button variant="outline" size="sm" disabled={remove.isPending} onClick={closeDelete}>
               取消
             </Button>
             <Button variant="destructive" size="sm" disabled={remove.isPending} onClick={() => remove.mutate()}>
