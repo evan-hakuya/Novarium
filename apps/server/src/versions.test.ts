@@ -87,6 +87,17 @@ describe("重新整理", () => {
     expect(book).not.toHaveProperty("options");
   });
 
+  it("书库列表带上筛选用的刮削字段与标签", async () => {
+    expect((await app.fetchApi(`/api/admin/books/${bookId}`, {
+      method: "PATCH",
+      headers: { cookie, "content-type": "application/json" },
+      body: JSON.stringify({ tags: ["系统", "穿越"], genre: "玄幻", serialStatus: "completed" }),
+    })).status).toBe(200);
+    const res = await app.fetchApi("/api/admin/books", { headers: { cookie } });
+    const book = ((await res.json()) as { books: Record<string, unknown>[] }).books[0]!;
+    expect(book).toMatchObject({ genre: "玄幻", subgenre: null, serialStatus: "completed", scrapeRef: null, facets: null, tags: ["穿越", "系统"] });
+  });
+
   it("整理健康度随版本保存；早于此的版本在书库列表第一次读到时补上并写回", async () => {
     const stored = async (id: string) => (await app.deps.db.select({ health: versions.health }).from(versions).where(eq(versions.id, id)).get())!.health;
     // 导入时已算好。

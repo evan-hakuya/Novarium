@@ -9,7 +9,7 @@ import {
   type NumberAnomalyKind,
 } from "@novarium/core/validate";
 import type { AppDeps } from "./app";
-import { books, chapters, pendingUploads, versions } from "./db/schema";
+import { books, bookTags, chapters, pendingUploads, versions } from "./db/schema";
 import { deleteStaleFiles, getTags, MAX_INTRO_LENGTH, staleFileEntries } from "./metadata";
 import { currentOriginalKey, isUuid, originalKey, replacementOriginalKey, versionTextKey } from "./storage/keys";
 
@@ -145,6 +145,13 @@ export function createBookRoutes() {
         textSize: versions.textSize,
         createdAt: books.createdAt,
         updatedAt: books.updatedAt,
+        // 书库筛选用的刮削字段（#165）。
+        genre: books.genre,
+        subgenre: books.subgenre,
+        serialStatus: books.serialStatus,
+        scrapeRef: books.scrapeRef,
+        facets: books.facets,
+        tags: sql<string>`(select json_group_array(${bookTags.tag}) from ${bookTags} where ${bookTags.bookId} = ${books.id})`,
       })
       .from(books)
       .innerJoin(versions, eq(versions.id, books.currentVersionId))
@@ -182,7 +189,8 @@ export function createBookRoutes() {
         await db.run(sql`update versions set health = j.value from json_each(${JSON.stringify(computed)}) j where versions.id = j.key`);
       }
     }
-    return c.json({ books: rows.map(({ versionId, options, ...book }) => book) });
+    // json_group_array 不保证顺序，在 JS 里排。
+    return c.json({ books: rows.map(({ versionId, options, tags, ...book }) => ({ ...book, tags: (JSON.parse(tags) as string[]).sort() })) });
   });
 
   app.get("/books/:bookId", async (c) => {

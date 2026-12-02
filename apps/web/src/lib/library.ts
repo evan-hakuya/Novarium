@@ -1,4 +1,5 @@
 import type { BookSummary } from "@/api/books";
+import { facetText, platformName, refPlatform, statusText } from "@/api/scrape";
 
 /** 书库列表的排序方式。 */
 export type LibrarySort = "updated" | "title" | "health";
@@ -56,4 +57,51 @@ export function sortBooks<T extends Pick<BookSummary, "title" | "updatedAt" | "c
   if (sort === "title") return list.sort((a, b) => a.title.localeCompare(b.title, "zh-CN") || byUpdated(a, b));
   if (sort === "health") return list.sort((a, b) => healthRank(a) - healthRank(b) || byUpdated(a, b));
   return list.sort(byUpdated);
+}
+
+/** 书库筛选面板的分组，按刮削的字段与标签。 */
+export const FILTER_GROUPS = [
+  { key: "genre", label: "分类" },
+  { key: "status", label: "连载状态" },
+  { key: "platform", label: "平台" },
+  { key: "audience", label: "读者" },
+  { key: "tag", label: "标签" },
+] as const;
+
+export type FilterGroup = (typeof FILTER_GROUPS)[number]["key"];
+/** 每组选中的值；没有的组或空数组表示这一组不筛选。 */
+export type LibraryFilters = Partial<Record<FilterGroup, string[]>>;
+
+type FilterFields = Pick<BookSummary, "genre" | "subgenre" | "serialStatus" | "scrapeRef" | "facets" | "tags">;
+
+/** 一本书在每组里的取值（显示用的文字）。分类同时含子分类；读者取平台标记 audience（男频、女频）。 */
+export function filterValues(book: FilterFields): Record<FilterGroup, string[]> {
+  const present = (items: (string | null | undefined)[]) => items.filter((v): v is string => !!v);
+  return {
+    genre: present([book.genre, book.subgenre]),
+    status: present([book.serialStatus && statusText[book.serialStatus]]),
+    platform: present([book.scrapeRef && platformName(refPlatform(book.scrapeRef))]),
+    audience: present((book.facets ?? []).filter((f) => f.key === "audience").map((f) => facetText(f)?.value)),
+    tag: book.tags,
+  };
+}
+
+/** 同一组内选中多个时满足任一即可，不同组之间都要满足。 */
+export function matchesFilters(book: FilterFields, filters: LibraryFilters): boolean {
+  const values = filterValues(book);
+  return FILTER_GROUPS.every(({ key }) => !filters[key]?.length || filters[key].some((v) => values[key].includes(v)));
+}
+
+/** 每组可选的值与带这个值的书数，按书数从多到少、再按名称排；没有值的组不列出。 */
+export function filterOptions(books: readonly FilterFields[]) {
+  const counts = Object.fromEntries(FILTER_GROUPS.map(({ key }) => [key, new Map<string, number>()])) as Record<FilterGroup, Map<string, number>>;
+  for (const book of books) {
+    const values = filterValues(book);
+    for (const { key } of FILTER_GROUPS) for (const v of new Set(values[key])) counts[key].set(v, (counts[key].get(v) ?? 0) + 1);
+  }
+  return FILTER_GROUPS.map(({ key, label }) => ({
+    key,
+    label,
+    values: [...counts[key]].map(([value, count]) => ({ value, count })).sort((a, b) => b.count - a.count || a.value.localeCompare(b.value, "zh-CN")),
+  })).filter((g) => g.values.length > 0);
 }

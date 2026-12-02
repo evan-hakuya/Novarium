@@ -22,6 +22,13 @@ export interface BookSummary {
     anomalies: Partial<Record<Exclude<NumberAnomalyKind, "sectionReset">, number>>;
     emptyChapters: number;
   } | null;
+  /** 书库筛选用的刮削字段与标签（#165）。没有刮削过时为空。 */
+  genre: string | null;
+  subgenre: string | null;
+  serialStatus: "ongoing" | "completed" | null;
+  scrapeRef: string | null;
+  facets: Facet[] | null;
+  tags: string[];
 }
 
 /** 首发日期。date 为 YYYY-MM-DD、YYYY-MM 或 YYYY；precision 现在为 day、month 或 year，刮削源以后可能增加新值；estimated 表示是估算。 */

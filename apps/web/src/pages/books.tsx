@@ -7,7 +7,18 @@ import { BookCover } from "@/components/book-metadata";
 import { Button } from "@/components/ui/button";
 import { Card, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
 import { Input } from "@/components/ui/input";
-import { filterBooks, hasHealthIssues, healthTexts, LIBRARY_SORTS, sortBooks, type LibrarySort } from "@/lib/library";
+import {
+  filterBooks,
+  filterOptions,
+  hasHealthIssues,
+  healthTexts,
+  LIBRARY_SORTS,
+  matchesFilters,
+  sortBooks,
+  type FilterGroup,
+  type LibraryFilters,
+  type LibrarySort,
+} from "@/lib/library";
 
 /** 本次会话中记住的排序方式。 */
 const SORT_KEY = "novarium.library.sort";
@@ -21,11 +32,20 @@ export function BooksPage() {
   const [query, setQuery] = useState("");
   const [sort, setSort] = useState<LibrarySort>(savedSort);
   const [issuesOnly, setIssuesOnly] = useState(false);
+  const [filtersOpen, setFiltersOpen] = useState(false);
+  const [filters, setFilters] = useState<LibraryFilters>({});
+  const options = useMemo(() => filterOptions(books.data ?? []), [books.data]);
+  const activeFilters = Object.values(filters).reduce((n, v) => n + (v?.length ?? 0), 0);
+  const toggleFilter = (group: FilterGroup, value: string) =>
+    setFilters((f) => {
+      const current = f[group] ?? [];
+      return { ...f, [group]: current.includes(value) ? current.filter((v) => v !== value) : [...current, value] };
+    });
   const issueCount = useMemo(() => (books.data ?? []).filter(hasHealthIssues).length, [books.data]);
   const shown = useMemo(() => {
-    const filtered = filterBooks(books.data ?? [], query);
+    const filtered = filterBooks(books.data ?? [], query).filter((b) => matchesFilters(b, filters));
     return sortBooks(issuesOnly ? filtered.filter(hasHealthIssues) : filtered, sort);
-  }, [books.data, query, issuesOnly, sort]);
+  }, [books.data, query, filters, issuesOnly, sort]);
 
   return (
     <div className="flex flex-col gap-4">
@@ -61,6 +81,19 @@ export function BooksPage() {
             onChange={(e) => setQuery(e.target.value)}
             className="max-w-xs flex-1 basis-48"
           />
+          {/* 已选值可能因删书或改字段而不在任何书上，仍要能打开面板清除。 */}
+          {(options.length > 0 || activeFilters > 0) && (
+            <Button
+              size="sm"
+              variant={activeFilters > 0 ? "secondary" : "outline"}
+              aria-expanded={filtersOpen}
+              aria-controls={filtersOpen ? "library-filters" : undefined}
+              className="pointer-coarse:h-11"
+              onClick={() => setFiltersOpen((v) => !v)}
+            >
+              筛选{activeFilters > 0 && `（${activeFilters}）`}
+            </Button>
+          )}
           {(issueCount > 0 || issuesOnly) && (
             <Button
               size="sm"
@@ -93,11 +126,46 @@ export function BooksPage() {
           </div>
         </div>
       )}
+      {filtersOpen && (options.length > 0 || activeFilters > 0) && (
+        <section id="library-filters" aria-label="按书目信息筛选" className="flex flex-col gap-3 rounded-xl border p-3 text-sm">
+          {options.map((group) => (
+            <div key={group.key} role="group" aria-label={group.label} className="flex flex-wrap items-center gap-1.5">
+              <span className="w-16 shrink-0 text-muted-foreground">{group.label}</span>
+              {group.values.map(({ value, count }) => {
+                const on = !!filters[group.key]?.includes(value);
+                return (
+                  <Button
+                    key={value}
+                    size="xs"
+                    variant={on ? "secondary" : "ghost"}
+                    aria-pressed={on}
+                    className="pointer-coarse:h-11"
+                    onClick={() => toggleFilter(group.key, value)}
+                  >
+                    {value}
+                    <span className="text-muted-foreground tabular-nums">{count}</span>
+                  </Button>
+                );
+              })}
+            </div>
+          ))}
+          <p className="flex flex-wrap items-center gap-2 text-xs text-muted-foreground">
+            同一组内满足任一项，不同组同时满足。
+            {activeFilters > 0 && (
+              <Button size="xs" variant="outline" onClick={() => setFilters({})}>
+                清除筛选
+              </Button>
+            )}
+          </p>
+        </section>
+      )}
       {!!books.data?.length && shown.length === 0 && (
         <p className="text-sm text-muted-foreground">
           {query.trim()
-            ? `没有书名、作者或别名包含「${query.trim()}」${issuesOnly ? "且有异常" : ""}的书。`
-            : "当前没有有异常的书。"}
+            ? `没有书名、作者或别名包含「${query.trim()}」${issuesOnly ? "且有异常" : ""}${activeFilters > 0 ? "且符合所选筛选" : ""}的书。`
+            : activeFilters > 0
+              ? `没有符合所选筛选${issuesOnly ? "且有异常" : ""}的书。`
+              : "当前没有有异常的书。"}
         </p>
       )}
       {shown.length > 0 && (
