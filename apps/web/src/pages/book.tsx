@@ -1,8 +1,8 @@
-import { useState } from "react";
+import { useMemo, useState } from "react";
 import { useQuery } from "@tanstack/react-query";
 import { getRouteApi, Link } from "@tanstack/react-router";
 import type { ProcessOptions } from "@novarium/core";
-import { describeError, fetchBook, fetchChapter, formatBytes } from "@/api/books";
+import { describeError, fetchBook, fetchChapter, formatBytes, type BookDetail as BookDetailData } from "@/api/books";
 import { ChapterBrowser, ChapterText } from "@/components/chapter-browser";
 import { BookMetadataPanel } from "@/components/book-metadata";
 import { ItemText } from "@/components/number-review-panel";
@@ -15,13 +15,23 @@ const route = getRouteApi("/owner/books/$bookId");
 export function BookPage() {
   const { bookId } = route.useParams();
   const detail = useQuery({ queryKey: ["books", bookId], queryFn: () => fetchBook(bookId) });
-  const [selected, setSelected] = useState(0);
-  const [reveal, setReveal] = useState(0);
 
   if (detail.isPending) return <p className="text-sm text-muted-foreground">加载中</p>;
   if (detail.isError) return <p className="text-sm text-destructive">{describeError(detail.error)}</p>;
-  const { book, version, chapters } = detail.data;
-  const advisory = reviewNumbers(chapters, version.options).filter((i) => i.status === "pending" && isAdvisory(i));
+  // 按书重新挂载：换书时回到第一章。
+  return <BookDetail key={bookId} bookId={bookId} data={detail.data} />;
+}
+
+function BookDetail({ bookId, data }: { bookId: string; data: BookDetailData }) {
+  const { book, version, chapters } = data;
+  const [selected, setSelected] = useState(0);
+  const [reveal, setReveal] = useState(0);
+  // 只在书的数据变化时重算：选中章节会让页面重新渲染，长书每次重算异常与卷分组太慢。
+  const advisory = useMemo(
+    () => reviewNumbers(chapters, version.options).filter((i) => i.status === "pending" && isAdvisory(i)),
+    [chapters, version.options],
+  );
+  const noted = useMemo(() => pendingOrders(advisory), [advisory]);
 
   return (
     <div className="flex flex-col gap-4">
@@ -56,7 +66,7 @@ export function BookPage() {
         chapters={chapters}
         selected={Math.min(selected, chapters.length - 1)}
         onSelect={setSelected}
-        noted={pendingOrders(advisory)}
+        noted={noted}
         revealKey={reveal}
         renderContent={(c) => <RemoteChapter bookId={bookId} order={c.order} />}
       />
@@ -74,9 +84,6 @@ function RemoteChapter({ bookId, order }: { bookId: string; order: number }) {
   if (chapter.isError) return <p className="text-sm text-destructive">{describeError(chapter.error)}</p>;
   return <ChapterText text={chapter.data.content} />;
 }
-
-/** 列出的供参考异常条数上限；更多的到重新整理中查看。 */
-const MAX_NOTICE_ITEMS = 20;
 
 /** 当前版本中还没忽略的缺号、重复编号与序号笔误：只供参考，逐条列出并可跳到对应章节。 */
 function NumberNotice({
@@ -112,12 +119,11 @@ function NumberNotice({
         。
       </p>
       <ul className="flex flex-col gap-0.5">
-        {items.slice(0, MAX_NOTICE_ITEMS).map((item) => (
+        {items.map((item) => (
           <li key={item.key}>
             <ItemText item={item} jump={jump} />
           </li>
         ))}
-        {items.length > MAX_NOTICE_ITEMS && <li>另有 {items.length - MAX_NOTICE_ITEMS} 处，在重新整理中查看。</li>}
       </ul>
     </section>
   );
