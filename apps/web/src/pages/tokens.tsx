@@ -15,7 +15,7 @@ import {
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
-import { Dialog, DialogContent, DialogDescription, DialogTitle } from "@/components/ui/dialog";
+import { ConfirmDialog } from "@/components/ui/dialog";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 
@@ -181,27 +181,17 @@ export function TokensPage() {
           );
         })}
       </ul>
-      <Dialog open={dialog !== null} onOpenChange={(open) => !open && closePending()}>
-        {dialog && (
-          <DialogContent className="max-w-md" dismissible={!confirming}>
-            <DialogTitle>{dialog.title}</DialogTitle>
-            <DialogDescription>{dialog.description}</DialogDescription>
-            {dialog.mutation.isError && (
-              <p role="alert" className="text-sm text-destructive">
-                {describeError(dialog.mutation.error)}
-              </p>
-            )}
-            <div className="flex justify-end gap-2">
-              <Button variant="outline" size="sm" disabled={confirming} onClick={closePending}>
-                取消
-              </Button>
-              <Button variant={dialog.variant} size="sm" disabled={confirming} onClick={confirmPending}>
-                {dialog.label}
-              </Button>
-            </div>
-          </DialogContent>
-        )}
-      </Dialog>
+      <ConfirmDialog
+        open={dialog !== null}
+        onOpenChange={(open) => !open && closePending()}
+        title={dialog?.title ?? ""}
+        description={dialog?.description ?? ""}
+        confirmLabel={dialog?.label ?? ""}
+        confirmVariant={dialog?.variant}
+        pending={confirming}
+        error={dialog?.mutation.isError ? describeError(dialog.mutation.error) : null}
+        onConfirm={confirmPending}
+      />
     </div>
   );
 }

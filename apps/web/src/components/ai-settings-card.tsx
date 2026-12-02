@@ -1,9 +1,11 @@
+import { useState } from "react";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { aiFailureReason, aiStatusQueryKey, checkAi, fetchAiStatus, saveAiEnabled } from "@/api/ai";
 import { describeError } from "@/api/books";
 import { Button } from "@/components/ui/button";
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
 import { Checkbox } from "@/components/ui/checkbox";
+import { ConfirmDialog } from "@/components/ui/dialog";
 import { Label } from "@/components/ui/label";
 
 const modeText = { binding: "Workers AI 绑定", rest: "REST 接口（账户 ID 与 API 令牌）" } as const;
@@ -12,6 +14,7 @@ const modeText = { binding: "Workers AI 绑定", rest: "REST 接口（账户 ID 
 export function AiSettingsCard() {
   const queryClient = useQueryClient();
   const status = useQuery({ queryKey: aiStatusQueryKey, queryFn: fetchAiStatus });
+  const [confirmEnable, setConfirmEnable] = useState(false);
   const toggle = useMutation({
     mutationFn: saveAiEnabled,
     onSuccess: (next) => queryClient.setQueryData(aiStatusQueryKey, next),
@@ -19,9 +22,18 @@ export function AiSettingsCard() {
   const check = useMutation({ mutationFn: checkAi });
 
   const onToggle = (enabled: boolean) => {
-    if (enabled && !window.confirm("开启后，在整理页点击 AI 按钮时，原稿片段会发送到 Cloudflare 处理。确定开启？")) return;
+    if (enabled) {
+      toggle.reset();
+      setConfirmEnable(true);
+      return;
+    }
     toggle.mutate(enabled);
   };
+  function closeEnable() {
+    if (toggle.isPending) return;
+    toggle.reset();
+    setConfirmEnable(false);
+  }
 
   return (
     <Card>
@@ -48,7 +60,7 @@ export function AiSettingsCard() {
           />
           <Label htmlFor="ai-enabled">开启 AI 复核</Label>
         </div>
-        {toggle.isError && <p className="text-sm text-destructive">{describeError(toggle.error)}</p>}
+        {!confirmEnable && toggle.isError && <p className="text-sm text-destructive">{describeError(toggle.error)}</p>}
         {status.data?.configured && status.data.mode && (
           <div className="flex flex-wrap items-center gap-3 text-sm">
             <span className="text-muted-foreground">调用方式：{modeText[status.data.mode]}</span>
@@ -60,6 +72,16 @@ export function AiSettingsCard() {
           </div>
         )}
       </CardContent>
+      <ConfirmDialog
+        open={confirmEnable}
+        onOpenChange={(open) => !open && closeEnable()}
+        title="开启 AI 复核？"
+        description="开启后，在整理页点击 AI 按钮时，原稿片段会发送到 Cloudflare 处理。"
+        confirmLabel={toggle.isPending ? "开启中…" : "开启"}
+        pending={toggle.isPending}
+        error={toggle.isError ? describeError(toggle.error) : null}
+        onConfirm={() => toggle.mutate(true, { onSuccess: () => setConfirmEnable(false) })}
+      />
     </Card>
   );
 }

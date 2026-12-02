@@ -190,8 +190,12 @@ test("an AI review item jumps to and highlights its line", async ({ page }) => {
   await page.locator("#file").setInputFiles({ name: "跳转测试.txt", mimeType: "text/plain", buffer: Buffer.from(text) });
   await expect(page.getByText("3 章 · 整理后")).toBeVisible({ timeout: 60_000 });
 
-  page.once("dialog", (d) => void d.accept());
   await page.getByRole("button", { name: /^复核全部/ }).click();
+  const aiDialog = page.getByRole("dialog", { name: "开始 AI 复核？" });
+  await expect(aiDialog).toBeVisible();
+  await expect(aiDialog).toContainText("Cloudflare");
+  await aiDialog.getByRole("button", { name: "开始复核", exact: true }).click();
+  await expect(aiDialog).toBeHidden();
   const panel = page.locator("section").filter({ hasText: "章节异常" });
   await expect(panel.getByText(`「${LINE}」`)).toBeVisible();
 
