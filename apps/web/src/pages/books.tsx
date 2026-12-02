@@ -10,7 +10,6 @@ import { Input } from "@/components/ui/input";
 import {
   filterBooks,
   filterOptions,
-  hasHealthIssues,
   healthTexts,
   LIBRARY_SORTS,
   matchesFilters,
@@ -31,7 +30,6 @@ export function BooksPage() {
   const books = useQuery({ queryKey: booksQueryKey, queryFn: fetchBooks });
   const [query, setQuery] = useState("");
   const [sort, setSort] = useState<LibrarySort>(savedSort);
-  const [issuesOnly, setIssuesOnly] = useState(false);
   const [filtersOpen, setFiltersOpen] = useState(false);
   const [filters, setFilters] = useState<LibraryFilters>({});
   const options = useMemo(() => filterOptions(books.data ?? []), [books.data]);
@@ -41,11 +39,10 @@ export function BooksPage() {
       const current = f[group] ?? [];
       return { ...f, [group]: current.includes(value) ? current.filter((v) => v !== value) : [...current, value] };
     });
-  const issueCount = useMemo(() => (books.data ?? []).filter(hasHealthIssues).length, [books.data]);
-  const shown = useMemo(() => {
-    const filtered = filterBooks(books.data ?? [], query).filter((b) => matchesFilters(b, filters));
-    return sortBooks(issuesOnly ? filtered.filter(hasHealthIssues) : filtered, sort);
-  }, [books.data, query, filters, issuesOnly, sort]);
+  const shown = useMemo(
+    () => sortBooks(filterBooks(books.data ?? [], query).filter((b) => matchesFilters(b, filters)), sort),
+    [books.data, query, filters, sort],
+  );
 
   return (
     <div className="flex flex-col gap-4">
@@ -94,17 +91,6 @@ export function BooksPage() {
               筛选{activeFilters > 0 && `（${activeFilters}）`}
             </Button>
           )}
-          {(issueCount > 0 || issuesOnly) && (
-            <Button
-              size="sm"
-              variant={issuesOnly ? "secondary" : "outline"}
-              aria-pressed={issuesOnly}
-              className="pointer-coarse:h-11"
-              onClick={() => setIssuesOnly((v) => !v)}
-            >
-              只看有异常（{issueCount}）
-            </Button>
-          )}
           {/* 排序是一组互斥的按钮（aria-pressed），不是切换面板的标签页。 */}
           <div role="group" aria-label="排序" className="flex items-center gap-1 text-sm">
             <span className="mr-1 text-muted-foreground">排序</span>
@@ -127,7 +113,7 @@ export function BooksPage() {
         </div>
       )}
       {filtersOpen && (options.length > 0 || activeFilters > 0) && (
-        <section id="library-filters" aria-label="按书目信息筛选" className="flex flex-col gap-3 rounded-xl border p-3 text-sm">
+        <section id="library-filters" aria-label="筛选书库" className="flex flex-col gap-3 rounded-xl border p-3 text-sm">
           {options.map((group) => (
             <div key={group.key} role="group" aria-label={group.label} className="flex flex-wrap items-center gap-1.5">
               <span className="w-16 shrink-0 text-muted-foreground">{group.label}</span>
@@ -162,10 +148,8 @@ export function BooksPage() {
       {!!books.data?.length && shown.length === 0 && (
         <p className="text-sm text-muted-foreground">
           {query.trim()
-            ? `没有书名、作者或别名包含「${query.trim()}」${issuesOnly ? "且有异常" : ""}${activeFilters > 0 ? "且符合所选筛选" : ""}的书。`
-            : activeFilters > 0
-              ? `没有符合所选筛选${issuesOnly ? "且有异常" : ""}的书。`
-              : "当前没有有异常的书。"}
+            ? `没有书名、作者或别名包含「${query.trim()}」${activeFilters > 0 ? "且符合所选筛选" : ""}的书。`
+            : "没有符合所选筛选的书。"}
         </p>
       )}
       {shown.length > 0 && (
