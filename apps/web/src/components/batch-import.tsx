@@ -10,7 +10,7 @@ import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { ConfirmDialog } from "@/components/ui/dialog";
 import { Input } from "@/components/ui/input";
-import { batchStatus, summarize, type BatchItem, type BatchStatus } from "@/lib/batch-import";
+import { batchClashes, batchStatus, summarize, type BatchItem, type BatchStatus } from "@/lib/batch-import";
 import { guessBookName } from "@/lib/book-name";
 import { processInWorker } from "@/lib/process";
 import { useProcessPreview } from "@/lib/use-process-preview";
@@ -27,7 +27,7 @@ const statusVariant: Record<BatchStatus, "default" | "secondary" | "outline" | "
   失败: "destructive",
 };
 
-const tooLarge = "整理后的正文超过 100 MB 上限。";
+const processFailed = "整理没有完成，可以重试，或移出后单独导入以调整整理选项。";
 
 /** 一次导入多本 TXT：逐本整理，所有者看过列表后一起导入。不运行刮削与 AI。 */
 export function BatchImport({ files, rejected, onExit }: { files: File[]; rejected: { name: string; reason: string }[]; onExit: () => void }) {
@@ -50,16 +50,27 @@ export function BatchImport({ files, rejected, onExit }: { files: File[]; reject
   );
   const itemsRef = useRef(items);
   itemsRef.current = items;
+  // 离开页面后，还在跑的整理和导入不再写回列表。
+  const mounted = useRef(true);
+  useEffect(() => {
+    mounted.current = true;
+    return () => {
+      mounted.current = false;
+    };
+  }, []);
   const update = useCallback((key: number, patch: Partial<BatchItem>) => {
-    setItems((list) => list.map((i) => (i.key === key ? { ...i, ...patch } : i)));
+    if (mounted.current) setItems((list) => list.map((i) => (i.key === key ? { ...i, ...patch } : i)));
   }, []);
   const [importing, setImporting] = useState(false);
   const [checking, setChecking] = useState<number | null>(null);
+  const [checkBusy, setCheckBusy] = useState(false);
+  const [confirmExit, setConfirmExit] = useState(false);
   // 已开始整理的书；StrictMode 下 effect 会执行两次，不能整理两遍。
   const started = useRef(new Set<number>());
 
-  // 每次只整理一本：几本大书同时整理会占用太多内存。
-  const busy = items.some((i) => i.phase === "processing");
+  // 每次只整理一本：几本大书同时整理会占用太多内存。打开「检查」时也暂停，它自己也在整理。
+  const processing = items.some((i) => i.phase === "processing");
+  const busy = processing || checking !== null;
   const next = busy ? undefined : items.find((i) => i.phase === "waiting");
   useEffect(() => {
     if (!next || started.current.has(next.key)) return;
@@ -74,7 +85,10 @@ export function BatchImport({ files, rejected, onExit }: { files: File[]; reject
           item.options ??
           ({ ...(await queryClient.fetchQuery({ queryKey: processOptionsQueryKey, queryFn: fetchDefaultProcessOptions })), chapterPattern: null } as ProcessOptions);
         const version = await processInWorker(bytes, options);
-        if (version.text.byteLength > MAX_UPLOAD_BYTES) throw new Error(tooLarge);
+        if (version.text.byteLength > MAX_UPLOAD_BYTES) {
+          update(item.key, { phase: "failed", failedAt: "process", error: "整理后的正文超过 100 MB 上限。" });
+          return;
+        }
         const duplicates = guess.title.trim() ? await findDuplicates(guess.title, guess.author) : [];
         update(item.key, {
           phase: "done",
@@ -87,8 +101,7 @@ export function BatchImport({ files, rejected, onExit }: { files: File[]; reject
         });
       } catch (e) {
         console.error(e);
-        const reason = e instanceof Error && e.message === tooLarge ? tooLarge : describeError(e);
-        update(item.key, { phase: "failed", failedAt: "process", error: reason });
+        update(item.key, { phase: "failed", failedAt: "process", error: processFailed });
       }
     })();
   }, [next, queryClient, update]);
@@ -138,9 +151,14 @@ export function BatchImport({ files, rejected, onExit }: { files: File[]; reject
   async function importAll() {
     setImporting(true);
     setChecking(null);
-    for (const item of itemsRef.current) if (batchStatus(item) === "可导入") await importOne(item.key);
+    for (const { key } of itemsRef.current) {
+      // 每本导入前按最新列表重算：前面那本导入后，本批同名的书要跳过。
+      const list = itemsRef.current;
+      const item = list.find((i) => i.key === key);
+      if (item && batchStatus(item, batchClashes(list).has(key)) === "可导入") await importOne(key);
+    }
     await queryClient.invalidateQueries({ queryKey: booksQueryKey });
-    setImporting(false);
+    if (mounted.current) setImporting(false);
   }
 
   async function retry(item: BatchItem) {
@@ -151,11 +169,13 @@ export function BatchImport({ files, rejected, onExit }: { files: File[]; reject
     setImporting(true);
     await importOne(item.key);
     await queryClient.invalidateQueries({ queryKey: booksQueryKey });
-    setImporting(false);
+    if (mounted.current) setImporting(false);
   }
 
+  const clashes = batchClashes(items);
+  const statusOf = (i: BatchItem) => batchStatus(i, clashes.has(i.key));
   const counts = items.reduce<Partial<Record<BatchStatus, number>>>((n, i) => {
-    const s = batchStatus(i);
+    const s = statusOf(i);
     return { ...n, [s]: (n[s] ?? 0) + 1 };
   }, {});
   const ready = counts["可导入"] ?? 0;
@@ -170,7 +190,7 @@ export function BatchImport({ files, rejected, onExit }: { files: File[]; reject
         <h2 id="batch-title" className="font-heading text-xl font-semibold">
           批量导入 {items.length} 本
         </h2>
-        <Button variant="outline" size="sm" disabled={locked} onClick={onExit}>
+        <Button variant="outline" size="sm" disabled={locked || processing} onClick={() => (left > 0 ? setConfirmExit(true) : onExit())}>
           重新选择文件
         </Button>
       </div>
@@ -191,7 +211,8 @@ export function BatchImport({ files, rejected, onExit }: { files: File[]; reject
       )}
       <ul aria-label="批量导入的书" className="flex flex-col divide-y rounded-xl border">
         {items.map((item) => {
-          const status = batchStatus(item);
+          const status = statusOf(item);
+          const clash = clashes.has(item.key);
           const editable = item.phase === "done" && !locked;
           return (
             <li key={item.key} aria-label={item.file.name} className="flex flex-col gap-2 p-3">
@@ -236,11 +257,16 @@ export function BatchImport({ files, rejected, onExit }: { files: File[]; reject
                   />
                 </div>
               )}
-              {item.error && <p className="text-sm text-destructive">{item.error}</p>}
-              {item.phase === "done" && item.duplicates.length > 0 && (
+              {item.error && (
+                <p role="alert" className="text-sm text-destructive">
+                  {item.error}
+                </p>
+              )}
+              {item.phase === "done" && (item.duplicates.length > 0 || clash) && (
                 <p className="text-sm text-muted-foreground">
-                  书库中已有同名同作者的书
-                  {item.duplicates.map((d) => `《${d.title}》（${d.chapterCount} 章）`).join("、")}。
+                  {item.duplicates.length > 0
+                    ? `书库中已有同名同作者的书${item.duplicates.map((d) => `《${d.title}》（${d.chapterCount} 章）`).join("、")}。`
+                    : "和本批前面的一本书同名同作者。"}
                   {item.importAnyway ? "将作为新书导入，已有的书不变。" : "默认跳过。"}
                 </p>
               )}
@@ -257,7 +283,7 @@ export function BatchImport({ files, rejected, onExit }: { files: File[]; reject
                     {checking === item.key ? "收起检查" : "检查"}
                   </Button>
                 )}
-                {item.phase === "done" && item.duplicates.length > 0 && (
+                {item.phase === "done" && (item.duplicates.length > 0 || clash) && (
                   <Button
                     size="sm"
                     variant="outline"
@@ -289,7 +315,7 @@ export function BatchImport({ files, rejected, onExit }: { files: File[]; reject
                 )}
               </div>
               {checking === item.key && item.options && (
-                <CheckPanel item={item} onChange={(options, summary) => update(item.key, { options, summary })} />
+                <CheckPanel item={item} onBusy={setCheckBusy} onChange={(options, summary) => update(item.key, { options, summary })} />
               )}
             </li>
           );
@@ -299,10 +325,19 @@ export function BatchImport({ files, rejected, onExit }: { files: File[]; reject
         <p aria-live="polite" className="text-muted-foreground">
           {(Object.entries(counts) as [BatchStatus, number][]).map(([s, n]) => `${s} ${n}`).join(" · ")}
         </p>
-        <Button disabled={locked || ready === 0 || waiting > 0} className="min-h-11 md:min-h-0" onClick={() => void importAll()}>
+        <Button disabled={locked || checkBusy || ready === 0 || waiting > 0} className="min-h-11 md:min-h-0" onClick={() => void importAll()}>
           {importing ? "导入中…" : `导入全部可导入的（${ready}）`}
         </Button>
       </div>
+      <ConfirmDialog
+        open={confirmExit}
+        onOpenChange={setConfirmExit}
+        title="重新选择文件？"
+        description={`还有 ${left} 本没有导入，重新选择后这个列表会清空。`}
+        confirmLabel="重新选择"
+        confirmVariant="destructive"
+        onConfirm={onExit}
+      />
       <ConfirmDialog
         open={blocker.status === "blocked"}
         onOpenChange={(open) => !open && blocker.reset?.()}
@@ -317,7 +352,16 @@ export function BatchImport({ files, rejected, onExit }: { files: File[]; reject
 }
 
 /** 「检查」：用这本书记下的整理选项重新整理，显示与单本导入相同的选项和预览；修复与忽略记回这本书。 */
-function CheckPanel({ item, onChange }: { item: BatchItem; onChange: (options: ProcessOptions, summary: BatchItem["summary"]) => void }) {
+function CheckPanel({
+  item,
+  onChange,
+  onBusy,
+}: {
+  item: BatchItem;
+  onChange: (options: ProcessOptions, summary: BatchItem["summary"]) => void;
+  /** 检查里正在整理时，列表不能导入，选项还没记回来。 */
+  onBusy: (busy: boolean) => void;
+}) {
   const { options, preview, processing, error, run, patchOptions } = useProcessPreview();
   const [bytes, setBytes] = useState<ArrayBuffer | null>(null);
   const { file } = item;
@@ -340,6 +384,8 @@ function CheckPanel({ item, onChange }: { item: BatchItem; onChange: (options: P
   useEffect(() => {
     if (preview) report.current(preview.options, summarize(preview.version, preview.options));
   }, [preview]);
+  useEffect(() => onBusy(processing || !preview), [processing, preview, onBusy]);
+  useEffect(() => () => onBusy(false), [onBusy]);
   const rerun = (next: ProcessOptions) => bytes && void run(bytes, next);
   return (
     <div className="flex flex-col gap-3 rounded-xl border p-3">

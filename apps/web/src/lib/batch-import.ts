@@ -56,7 +56,24 @@ export interface BatchItem {
 
 export type BatchStatus = "等待" | "整理中" | "需检查" | "缺书名" | "重名" | "可导入" | "导入中" | "已导入" | "失败";
 
-export function batchStatus(item: Pick<BatchItem, "phase" | "summary" | "title" | "duplicates" | "importAnyway">): BatchStatus {
+/** 和本批前面某本书名、作者都相同的书。导入时只有第一本不算重名。 */
+export function batchClashes(items: readonly Pick<BatchItem, "key" | "title" | "author">[]): Set<number> {
+  const seen = new Set<string>();
+  const clashes = new Set<number>();
+  for (const item of items) {
+    if (!item.title.trim()) continue;
+    const id = `${item.title.trim()}\n${item.author.trim()}`;
+    if (seen.has(id)) clashes.add(item.key);
+    seen.add(id);
+  }
+  return clashes;
+}
+
+export function batchStatus(
+  item: Pick<BatchItem, "phase" | "summary" | "title" | "duplicates" | "importAnyway">,
+  /** 和本批前面的书重名（见 batchClashes）。 */
+  clash = false,
+): BatchStatus {
   if (item.phase === "waiting") return "等待";
   if (item.phase === "processing") return "整理中";
   if (item.phase === "importing") return "导入中";
@@ -64,6 +81,6 @@ export function batchStatus(item: Pick<BatchItem, "phase" | "summary" | "title" 
   if (item.phase === "failed") return "失败";
   if (item.summary && item.summary.pending > 0) return "需检查";
   if (!item.title.trim()) return "缺书名";
-  if (item.duplicates.length > 0 && !item.importAnyway) return "重名";
+  if ((item.duplicates.length > 0 || clash) && !item.importAnyway) return "重名";
   return "可导入";
 }

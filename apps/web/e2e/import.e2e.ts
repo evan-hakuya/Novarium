@@ -173,6 +173,40 @@ test("imports a large manuscript", async ({ page }) => {
   expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(390);
 });
 
+test("flags in-batch duplicates and retries a failed batch import", async ({ page }) => {
+  await login(page);
+  await page.goto("/import");
+  const txt = (name: string) => ({ name, mimeType: "text/plain", buffer: Buffer.from("第1章 开端\n　　正文。\n\n第2章 结尾\n　　正文。") });
+  await page.locator("#file").setInputFiles([txt("批量丁.txt"), txt("批量戊.txt")]);
+  const list = page.getByRole("list", { name: "批量导入的书" });
+  const d = list.getByRole("listitem", { name: "批量丁.txt" });
+  const e = list.getByRole("listitem", { name: "批量戊.txt" });
+  await expect(e).toContainText("可导入", { timeout: 60_000 });
+
+  // 改成和本批前一本同名：重名。
+  const title = e.getByRole("textbox", { name: "书名：批量戊.txt" });
+  await title.fill("批量丁");
+  await title.blur();
+  await expect(e).toContainText("重名");
+  await expect(e).toContainText("和本批前面的一本书同名同作者");
+  await title.fill("批量戊");
+  await title.blur();
+  await expect(e).toContainText("可导入");
+
+  // 第一次提交索引失败：只标记这本失败，重试后导入。
+  let failed = false;
+  await page.route("**/api/admin/books", (route) => {
+    if (route.request().method() !== "POST" || failed) return route.fallback();
+    failed = true;
+    return route.fulfill({ status: 500, contentType: "application/json", body: JSON.stringify({ error: "boom" }) });
+  });
+  await page.getByRole("button", { name: /^导入全部可导入的/ }).click();
+  await expect(d).toContainText("失败", { timeout: 60_000 });
+  await expect(e).toContainText("已导入", { timeout: 60_000 });
+  await d.getByRole("button", { name: "重试" }).click();
+  await expect(d).toContainText("已导入", { timeout: 60_000 });
+});
+
 test("an AI review item jumps to and highlights its line", async ({ page }) => {
   const LINE = "请假一天";
   // 第 2 章很长（分成多页），被复核的行在第 2 页。

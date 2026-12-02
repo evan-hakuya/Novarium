@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { batchStatus, MAX_BATCH_FILES, splitBatchFiles } from "./batch-import";
+import { batchClashes, batchStatus, MAX_BATCH_FILES, splitBatchFiles } from "./batch-import";
 
 describe("批量导入", () => {
   it("只收 TXT、单个不超过 100 MB、最多 50 本，其余列出原因", () => {
@@ -29,5 +29,12 @@ describe("批量导入", () => {
     expect(batchStatus({ ...done, duplicates: dup, importAnyway: true })).toBe("可导入");
     expect(batchStatus({ ...done, phase: "waiting" })).toBe("等待");
     expect(batchStatus({ ...done, phase: "failed" })).toBe("失败");
+    expect(batchStatus(done, true)).toBe("重名");
+    expect(batchStatus({ ...done, importAnyway: true }, true)).toBe("可导入");
+  });
+
+  it("本批里书名、作者都相同的，只有第一本不算重名", () => {
+    const book = (key: number, title: string, author = "") => ({ key, title, author });
+    expect(batchClashes([book(0, "甲"), book(1, " 甲 "), book(2, "甲", "某人"), book(3, ""), book(4, "")])).toEqual(new Set([1]));
   });
 });
