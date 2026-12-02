@@ -66,8 +66,18 @@ export function ReprocessPage() {
   }
 
   const loadError = detail.error ?? original.error;
-  if (loadError) return <p className="text-sm text-destructive">{describeError(loadError)}</p>;
-  if (!detail.data || !original.data || !options) return <p className="text-sm text-muted-foreground">读取原稿…</p>;
+  if (loadError || !detail.data || !original.data || !options) {
+    return (
+      <div className="flex flex-col gap-4">
+        <h1 className="font-heading text-3xl font-semibold tracking-tight">重新整理</h1>
+        {loadError ? (
+          <p className="text-sm text-destructive">{describeError(loadError)}</p>
+        ) : (
+          <p className="text-sm text-muted-foreground">读取原稿…</p>
+        )}
+      </div>
+    );
+  }
 
   const saving = saveStep !== null;
   const current = detail.data;

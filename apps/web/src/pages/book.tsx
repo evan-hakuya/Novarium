@@ -26,8 +26,18 @@ export function BookPage() {
   // 加载中或出错离开时也清空一次性导入提示，避免下次打开同一本书残留。
   useEffect(() => () => clearJustImported(bookId), [bookId]);
 
-  if (detail.isPending) return <p className="text-sm text-muted-foreground">加载中</p>;
-  if (detail.isError) return <p className="text-sm text-destructive">{describeError(detail.error)}</p>;
+  if (detail.isPending || detail.isError) {
+    return (
+      <div className="flex flex-col gap-4">
+        <h1 className="font-heading text-3xl font-semibold tracking-tight">书籍详情</h1>
+        {detail.isError ? (
+          <p className="text-sm text-destructive">{describeError(detail.error)}</p>
+        ) : (
+          <p className="text-sm text-muted-foreground">加载中</p>
+        )}
+      </div>
+    );
+  }
   // 按书重新挂载：换书时回到第一章。
   return <BookDetail key={bookId} bookId={bookId} data={detail.data} />;
 }
