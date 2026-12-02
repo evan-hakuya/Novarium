@@ -1,5 +1,5 @@
 import type { BookSummary } from "@/api/books";
-import { formatFacet, platformName, refPlatform, statusText } from "@/api/scrape";
+import { facetText, platformName, refPlatform, statusText } from "@/api/scrape";
 
 /** 书库列表的排序方式。 */
 export type LibrarySort = "updated" | "title" | "health";
@@ -81,7 +81,7 @@ export function filterValues(book: FilterFields): Record<FilterGroup, string[]> 
     genre: present([book.genre, book.subgenre]),
     status: present([book.serialStatus && statusText[book.serialStatus]]),
     platform: present([book.scrapeRef && platformName(refPlatform(book.scrapeRef))]),
-    audience: present((book.facets ?? []).filter((f) => f.key === "audience").map(formatFacet)),
+    audience: present((book.facets ?? []).filter((f) => f.key === "audience").map((f) => facetText(f)?.value)),
     tag: book.tags,
   };
 }

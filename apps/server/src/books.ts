@@ -151,7 +151,7 @@ export function createBookRoutes() {
         serialStatus: books.serialStatus,
         scrapeRef: books.scrapeRef,
         facets: books.facets,
-        tags: sql<string>`(select json_group_array(tag) from (select ${bookTags.tag} as tag from ${bookTags} where ${bookTags.bookId} = ${books.id} order by tag))`,
+        tags: sql<string>`(select json_group_array(${bookTags.tag}) from ${bookTags} where ${bookTags.bookId} = ${books.id})`,
       })
       .from(books)
       .innerJoin(versions, eq(versions.id, books.currentVersionId))
@@ -189,7 +189,8 @@ export function createBookRoutes() {
         await db.run(sql`update versions set health = j.value from json_each(${JSON.stringify(computed)}) j where versions.id = j.key`);
       }
     }
-    return c.json({ books: rows.map(({ versionId, options, tags, ...book }) => ({ ...book, tags: JSON.parse(tags) as string[] })) });
+    // json_group_array 不保证顺序，在 JS 里排。
+    return c.json({ books: rows.map(({ versionId, options, tags, ...book }) => ({ ...book, tags: (JSON.parse(tags) as string[]).sort() })) });
   });
 
   app.get("/books/:bookId", async (c) => {

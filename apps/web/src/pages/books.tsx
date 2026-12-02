@@ -81,12 +81,13 @@ export function BooksPage() {
             onChange={(e) => setQuery(e.target.value)}
             className="max-w-xs flex-1 basis-48"
           />
-          {options.length > 0 && (
+          {/* 已选值可能因删书或改字段而不在任何书上，仍要能打开面板清除。 */}
+          {(options.length > 0 || activeFilters > 0) && (
             <Button
               size="sm"
               variant={activeFilters > 0 ? "secondary" : "outline"}
               aria-expanded={filtersOpen}
-              aria-controls="library-filters"
+              aria-controls={filtersOpen ? "library-filters" : undefined}
               className="pointer-coarse:h-11"
               onClick={() => setFiltersOpen((v) => !v)}
             >
@@ -125,7 +126,7 @@ export function BooksPage() {
           </div>
         </div>
       )}
-      {filtersOpen && options.length > 0 && (
+      {filtersOpen && (options.length > 0 || activeFilters > 0) && (
         <section id="library-filters" aria-label="按书目信息筛选" className="flex flex-col gap-3 rounded-xl border p-3 text-sm">
           {options.map((group) => (
             <div key={group.key} role="group" aria-label={group.label} className="flex flex-wrap items-center gap-1.5">
@@ -138,7 +139,7 @@ export function BooksPage() {
                     size="xs"
                     variant={on ? "secondary" : "ghost"}
                     aria-pressed={on}
-                    className="pointer-coarse:h-9"
+                    className="pointer-coarse:h-11"
                     onClick={() => toggleFilter(group.key, value)}
                   >
                     {value}
