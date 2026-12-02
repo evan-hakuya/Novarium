@@ -585,6 +585,10 @@ test("phones keep book chapter list within two screens and show tab scroll hints
   // Linux CI 无中文字体时标签更窄，用 320px 窄手机宽度确保类型标签行稳定溢出。
   await page.setViewportSize({ width: 320, height: 844 });
   await page.getByRole("tab", { name: /^全部 / }).click();
+  for (const list of await page.getByRole("tablist").all()) {
+    const overflowY = await list.evaluate((el) => el.scrollHeight > el.clientHeight);
+    expect(overflowY).toBe(false);
+  }
   const kindList = page.getByRole("tablist").nth(1);
   const kindWrap = kindList.locator("..");
   await expect(kindWrap.locator('[data-scroll-hint="right"]')).toBeVisible();

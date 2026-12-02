@@ -60,7 +60,8 @@ const KIND_HELP: Record<ReviewKind, string> = {
 const MAX_RENDERED = 300;
 
 /** 标签行放不下时横向滚动，不撑宽页面。 */
-const TAB_ROW = "max-w-full justify-start overflow-x-auto pointer-coarse:h-11!";
+const TAB_ROW =
+  "flex max-w-full justify-start overflow-x-auto overflow-y-hidden [scrollbar-width:none] [&::-webkit-scrollbar]:hidden pointer-coarse:h-11!";
 /** 触屏上行内按钮的可点区域不小于 44px。 */
 const TOUCH = "pointer-coarse:h-11 pointer-coarse:px-3";
 
