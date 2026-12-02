@@ -791,3 +791,62 @@ test("the library filters by scraped genre, status, platform, audience and tags"
   await page.reload();
   await expect(sortSelect).toHaveValue("title");
 });
+
+test("imports several TXT files in one batch", async ({ page }) => {
+  await login(page);
+  await page.goto("/import");
+  const txt = (name: string, titles: string[]) => ({
+    name,
+    mimeType: "text/plain",
+    buffer: Buffer.from(titles.map((t, i) => `${t}\n　　第 ${i + 1} 段正文。`).join("\n\n")),
+  });
+  const files = [
+    txt("批量甲.txt", ["第1章 开端", "第2章 继续", "第3章 结尾"]),
+    txt("批量乙.txt", ["第1章 开端", "第3章 乱序前", "第2章 乱序后", "第4章 结尾"]),
+    { name: "封面.jpg", mimeType: "image/jpeg", buffer: Buffer.from("x") },
+  ];
+  await page.locator("#file").setInputFiles(files);
+
+  await expect(page.getByRole("heading", { name: "批量导入 2 本" })).toBeVisible();
+  await expect(page.getByText("封面.jpg：不是 TXT 文件")).toBeVisible();
+  const list = page.getByRole("list", { name: "批量导入的书" });
+  const a = list.getByRole("listitem", { name: "批量甲.txt" });
+  const b = list.getByRole("listitem", { name: "批量乙.txt" });
+  await expect(a).toContainText("可导入", { timeout: 60_000 });
+  await expect(a).toContainText("3 章");
+  await expect(b).toContainText("需检查", { timeout: 60_000 });
+  await expect(a.getByRole("textbox", { name: "书名：批量甲.txt" })).toHaveValue("批量甲");
+  const importAll = page.getByRole("button", { name: /^导入全部可导入的/ });
+  await expect(importAll).toHaveText("导入全部可导入的（1）");
+
+  // 「检查」里忽略乱序后，这本也可以导入。
+  await b.getByRole("button", { name: "检查", exact: true }).click();
+  await b.getByRole("tab", { name: /^待处理 / }).click();
+  await b.getByRole("checkbox", { name: "全选" }).click();
+  await b.getByRole("button", { name: /^批量忽略/ }).click();
+  await expect(b).toContainText("可导入");
+  await expect(importAll).toHaveText("导入全部可导入的（2）");
+
+  // 离开前确认。
+  await page.getByRole("link", { name: "← 书库" }).click();
+  const leave = page.getByRole("dialog", { name: "离开导入页？" });
+  await expect(leave).toContainText("还有 2 本没有导入");
+  await leave.getByRole("button", { name: "取消", exact: true }).click();
+
+  await importAll.click();
+  await expect(a).toContainText("已导入", { timeout: 60_000 });
+  await expect(b).toContainText("已导入", { timeout: 60_000 });
+  await expect(b.getByRole("link", { name: "查看" })).toBeVisible();
+
+  // 再导入同一份原稿：重名，默认跳过；可改为仍导入为新书。
+  await page.getByRole("button", { name: "重新选择文件" }).click();
+  await page.locator("#file").setInputFiles([files[0]!, txt("批量丙.txt", ["第1章 开端"])]);
+  const again = page.getByRole("list", { name: "批量导入的书" }).getByRole("listitem", { name: "批量甲.txt" });
+  await expect(again).toContainText("重名", { timeout: 60_000 });
+  await expect(page.getByRole("button", { name: /^导入全部可导入的/ })).toHaveText("导入全部可导入的（1）");
+  await again.getByRole("button", { name: "仍导入为新书" }).click();
+  await expect(page.getByRole("button", { name: /^导入全部可导入的/ })).toHaveText("导入全部可导入的（2）");
+
+  await page.setViewportSize({ width: 390, height: 844 });
+  expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(390);
+});
