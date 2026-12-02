@@ -9,6 +9,7 @@ import {
   useNavigate,
   Link,
 } from "@tanstack/react-router";
+import { LogOutIcon } from "lucide-react";
 import { fetchSession, logout, sessionQueryKey } from "./api/auth";
 import { Button } from "./components/ui/button";
 import { BookPage } from "./pages/book";
@@ -69,10 +70,13 @@ function OwnerLayout() {
 
   return (
     <>
-      <header className="flex items-center justify-between border-b px-6 py-4">
-        <div className="flex items-center gap-6">
-          <h1 className="font-heading text-lg font-semibold">Novarium 归藏</h1>
-          <nav className="flex gap-4 text-sm text-muted-foreground">
+      {/* 手机上品牌只显示「归藏」、退出登录只显示图标，导航文字不折行。 */}
+      <header className="flex items-center justify-between gap-3 border-b px-4 py-2 sm:px-6 sm:py-4">
+        <div className="flex min-w-0 items-center gap-4 sm:gap-6">
+          <h1 className="shrink-0 font-heading text-lg font-semibold whitespace-nowrap">
+            <span className="max-sm:hidden">Novarium </span>归藏
+          </h1>
+          <nav className="flex gap-3 text-sm whitespace-nowrap text-muted-foreground sm:gap-4 [&>a]:py-2 pointer-coarse:[&>a]:py-3">
             <Link to="/" activeOptions={{ exact: true }} activeProps={{ className: "text-foreground" }}>
               书库
             </Link>
@@ -84,8 +88,9 @@ function OwnerLayout() {
             </Link>
           </nav>
         </div>
-        <Button variant="ghost" size="sm" onClick={onLogout}>
-          退出登录
+        <Button variant="ghost" size="sm" className="pointer-coarse:min-h-11 max-sm:size-11 max-sm:px-0" aria-label="退出登录" onClick={onLogout}>
+          <LogOutIcon aria-hidden className="size-5 sm:hidden" />
+          <span className="max-sm:hidden">退出登录</span>
         </Button>
       </header>
       <main className="mx-auto max-w-5xl p-6">
