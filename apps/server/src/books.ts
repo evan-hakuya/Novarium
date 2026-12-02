@@ -162,7 +162,10 @@ export function createBookRoutes() {
       .from(chapters)
       .where(eq(chapters.versionId, row.version.id))
       .orderBy(chapters.ord);
-    return c.json({ book: { ...row.book, tags: await getTags(db, bookId) }, version: row.version, chapters: list });
+    // 早期版本保存的整理选项缺少后来新增的字段，读出时按当前规则补齐。
+    const parsed = parseProcessOptions(row.version.options);
+    const version = { ...row.version, options: parsed.ok ? parsed.options : row.version.options };
+    return c.json({ book: { ...row.book, tags: await getTags(db, bookId) }, version, chapters: list });
   });
 
   // 原稿下载，重新整理时浏览器从这里取回原稿。

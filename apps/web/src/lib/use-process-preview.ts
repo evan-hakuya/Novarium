@@ -1,6 +1,6 @@
 import { useRef, useState } from "react";
 import type { ProcessOptions } from "@novarium/core";
-import { describeError, MAX_UPLOAD_BYTES } from "@/api/books";
+import { MAX_UPLOAD_BYTES } from "@/api/books";
 import { processInWorker, type ProcessedVersion } from "@/lib/process";
 
 /** 一次整理的结果，连同生成它的整理选项。保存时版本记录这份选项。 */
@@ -36,7 +36,9 @@ export function useProcessPreview() {
       }
       setPreview({ version, options: opts });
     } catch (e) {
-      if (id === runId.current) setError(`整理失败：${describeError(e)}`);
+      // 整理出错时的原始报错对所有者没有用，只写到控制台。
+      console.error(e);
+      if (id === runId.current) setError("整理没有完成。原稿没有改动；可以检查整理选项（例如本书章节正则）后再试。");
     } finally {
       if (id === runId.current) setProcessing(false);
     }

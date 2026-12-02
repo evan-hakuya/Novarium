@@ -32,11 +32,10 @@ export function ReprocessPage() {
     [preview, review.pendingCount],
   );
 
-  // 初始值为当前版本记录的整理选项。早期版本没有 AI 修正的记录。
+  // 初始值为当前版本记录的整理选项（服务端已补齐早期版本缺少的字段）。
   useEffect(() => {
     if (detail.data && original.data && !options) {
-      const saved = detail.data.version.options;
-      void run(original.data, { ...saved, lineOverrides: saved.lineOverrides ?? [], lineIgnores: saved.lineIgnores ?? [] });
+      void run(original.data, detail.data.version.options);
     }
   }, [detail.data, original.data, options, run]);
 
