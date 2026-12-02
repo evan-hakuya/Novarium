@@ -398,3 +398,62 @@ test("phones import one step per screen", async ({ page }) => {
   await expect(page).toHaveURL(/\/books\/[^/]+$/, { timeout: 60_000 });
   await expect(page.getByText("一步一屏").first()).toBeVisible();
 });
+
+test("deletes a book and manages tokens through accessible confirmation dialogs", async ({ page }) => {
+  await login(page);
+
+  // 导入一本测试书，验证通过可访问 Dialog 取消与确认删除。
+  await page.goto("/import");
+  await page.locator("#file").setInputFiles({
+    name: "待删测试书.txt",
+    mimeType: "text/plain",
+    buffer: Buffer.from("第1章 开端\n　　测试正文。\n"),
+  });
+  await expect(page.getByText("1 章 · 整理后")).toBeVisible({ timeout: 60_000 });
+  await page.getByRole("button", { name: "导入这本书", exact: true }).click();
+  await expect(page).toHaveURL(/\/books\/[^/]+$/, { timeout: 60_000 });
+
+  const deleteBookBtn = page.getByRole("button", { name: "删除这本书", exact: true });
+  await expect(deleteBookBtn).toHaveAttribute("data-variant", "destructive");
+  await deleteBookBtn.click();
+  const bookDialog = page.getByRole("dialog", { name: "删除《待删测试书》？" });
+  await expect(bookDialog).toBeVisible();
+  await expect(bookDialog).toContainText("不能恢复");
+  // 按 Escape 关闭弹窗不删除。
+  await page.keyboard.press("Escape");
+  await expect(bookDialog).toBeHidden();
+  await expect(page).toHaveURL(/\/books\/[^/]+$/);
+
+  await deleteBookBtn.click();
+  await expect(bookDialog).toBeVisible();
+  await bookDialog.getByRole("button", { name: "确认删除", exact: true }).click();
+  await expect(page).toHaveURL(/\/$/, { timeout: 30_000 });
+  await expect(page.getByText("待删测试书")).toHaveCount(0);
+
+  // 访问令牌页：删除强于撤销；撤销与删除均通过 Dialog 确认。
+  await page.goto("/tokens");
+  await page.locator("#token-name").fill("测试令牌");
+  await page.getByRole("button", { name: "创建", exact: true }).click();
+  const tokenCard = page.getByRole("listitem").filter({ hasText: "测试令牌" });
+  await expect(tokenCard).toBeVisible();
+  const revokeBtn = tokenCard.getByRole("button", { name: "撤销", exact: true });
+  const deleteTokenBtn = tokenCard.getByRole("button", { name: "删除", exact: true });
+  await expect(revokeBtn).toHaveAttribute("data-variant", "outline");
+  await expect(deleteTokenBtn).toHaveAttribute("data-variant", "destructive");
+
+  await revokeBtn.click();
+  const revokeDialog = page.getByRole("dialog", { name: "撤销「测试令牌」？" });
+  await expect(revokeDialog).toBeVisible();
+  await expect(revokeDialog).toContainText("立即无法读取书库");
+  await revokeDialog.getByRole("button", { name: "撤销", exact: true }).click();
+  await expect(revokeDialog).toBeHidden();
+  await expect(tokenCard.getByText("已撤销")).toBeVisible();
+
+  await deleteTokenBtn.click();
+  const deleteDialog = page.getByRole("dialog", { name: "删除「测试令牌」？" });
+  await expect(deleteDialog).toBeVisible();
+  await expect(deleteDialog).toContainText("不能恢复");
+  await deleteDialog.getByRole("button", { name: "删除", exact: true }).click();
+  await expect(deleteDialog).toBeHidden();
+  await expect(tokenCard).toHaveCount(0);
+});

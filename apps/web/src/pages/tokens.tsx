@@ -15,6 +15,7 @@ import {
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
+import { Dialog, DialogContent, DialogDescription, DialogTitle } from "@/components/ui/dialog";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 
@@ -26,6 +27,8 @@ export function TokensPage() {
   const [name, setName] = useState("");
   // 当前展开书源的访问令牌。
   const [openId, setOpenId] = useState<string | null>(null);
+  // 等待确认的撤销或删除操作。
+  const [pending, setPending] = useState<{ kind: "revoke" | "delete"; token: AccessToken } | null>(null);
 
   const create = useMutation({
     mutationFn: createToken,
@@ -52,22 +55,16 @@ export function TokensPage() {
     create.mutate(name);
   }
 
-  function onRevoke(token: AccessToken) {
-    if (window.confirm(`撤销「${token.name}」后，使用它的阅读客户端会立即无法读取书库。确定撤销？`)) {
-      if (openId === token.id) setOpenId(null);
-      revoke.mutate(token.id);
-    }
-  }
-
-  function onDelete(token: AccessToken) {
-    const effect = token.revokedAt ? "" : "使用它的阅读客户端会立即无法读取书库，";
-    if (window.confirm(`删除「${token.name}」后，${effect}这条记录不能恢复。确定删除？`)) {
-      if (openId === token.id) setOpenId(null);
-      remove.mutate(token.id);
-    }
+  function confirmPending() {
+    if (!pending) return;
+    const { kind, token } = pending;
+    if (openId === token.id) setOpenId(null);
+    const mutation = kind === "revoke" ? revoke : remove;
+    mutation.mutate(token.id, { onSuccess: () => setPending(null) });
   }
 
   const mutationError = [create, revoke, remove].find((m) => m.isError)?.error;
+  const confirming = revoke.isPending || remove.isPending;
 
   return (
     <div className="flex flex-col gap-6">
@@ -128,15 +125,26 @@ export function TokensPage() {
                       )}
                       {active && (
                         <Button
-                          variant="destructive"
+                          variant="outline"
                           size="sm"
                           disabled={revoke.isPending}
-                          onClick={() => onRevoke(token)}
+                          onClick={() => {
+                            revoke.reset();
+                            setPending({ kind: "revoke", token });
+                          }}
                         >
                           撤销
                         </Button>
                       )}
-                      <Button variant="ghost" size="sm" disabled={remove.isPending} onClick={() => onDelete(token)}>
+                      <Button
+                        variant="destructive"
+                        size="sm"
+                        disabled={remove.isPending}
+                        onClick={() => {
+                          remove.reset();
+                          setPending({ kind: "delete", token });
+                        }}
+                      >
                         删除
                       </Button>
                     </div>
@@ -151,6 +159,40 @@ export function TokensPage() {
           );
         })}
       </ul>
+      <Dialog open={pending !== null} onOpenChange={(open) => !open && !confirming && setPending(null)}>
+        {pending && (
+          <DialogContent className="max-w-md">
+            <DialogTitle>{pending.kind === "revoke" ? `撤销「${pending.token.name}」？` : `删除「${pending.token.name}」？`}</DialogTitle>
+            <DialogDescription>
+              {pending.kind === "revoke"
+                ? "撤销后，使用这个访问令牌的阅读客户端会立即无法读取书库。"
+                : `删除后，${pending.token.revokedAt ? "" : "使用这个访问令牌的阅读客户端会立即无法读取书库，"}这条记录不能恢复。`}
+            </DialogDescription>
+            {(pending.kind === "revoke" ? revoke.isError : remove.isError) && (
+              <p className="text-sm text-destructive">{describeError((pending.kind === "revoke" ? revoke.error : remove.error)!)}</p>
+            )}
+            <div className="flex justify-end gap-2">
+              <Button variant="outline" size="sm" disabled={confirming} onClick={() => setPending(null)}>
+                取消
+              </Button>
+              <Button
+                variant={pending.kind === "delete" ? "destructive" : "default"}
+                size="sm"
+                disabled={confirming}
+                onClick={confirmPending}
+              >
+                {pending.kind === "revoke"
+                  ? revoke.isPending
+                    ? "撤销中…"
+                    : "撤销"
+                  : remove.isPending
+                    ? "删除中…"
+                    : "删除"}
+              </Button>
+            </div>
+          </DialogContent>
+        )}
+      </Dialog>
     </div>
   );
 }

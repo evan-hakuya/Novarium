@@ -19,6 +19,7 @@ import { ChipInput } from "@/components/chip-input";
 import { ScrapeDialog } from "@/components/scrape-dialog";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
+import { Dialog, DialogContent, DialogDescription, DialogTitle } from "@/components/ui/dialog";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { Textarea } from "@/components/ui/textarea";
@@ -46,6 +47,7 @@ export function BookMetadataPanel({ book }: { book: Book }) {
   const [editing, setEditing] = useState(false);
   const [draft, setDraft] = useState<BookMetadata>(() => pick(book));
   const [scraping, setScraping] = useState(false);
+  const [confirmDelete, setConfirmDelete] = useState(false);
   // 没有填写刮削源密钥时不显示刮削入口。
   const scrapeStatus = useQuery({ queryKey: scrapeStatusQueryKey, queryFn: fetchScrapeStatus, staleTime: 60_000 });
   const refresh = () => queryClient.invalidateQueries({ queryKey: booksQueryKey });
@@ -80,16 +82,13 @@ export function BookMetadataPanel({ book }: { book: Book }) {
     }
     cover.mutate(file);
   }
-  function onDelete() {
-    const ok = window.confirm(`删除《${book.title}》？原稿、正文、封面与章节都会被删除，不能恢复。阅读客户端将读不到这本书。`);
-    if (ok) remove.mutate();
-  }
 
   const busy = save.isPending || cover.isPending || uncover.isPending || remove.isPending;
 
   return (
-    <section className="flex flex-col gap-4 rounded-xl border p-4 sm:flex-row">
-      <div className="flex flex-col items-center gap-2">
+    <section className="flex flex-col gap-4 rounded-xl border p-4">
+      <div className="flex flex-col gap-4 sm:flex-row">
+        <div className="flex flex-col items-center gap-2">
         <BookCover book={book} className="h-40 w-28" />
         <label className="cursor-pointer text-xs text-primary hover:underline">
           {book.coverKey ? "更换封面" : "上传封面"}
@@ -251,14 +250,42 @@ export function BookMetadataPanel({ book }: { book: Book }) {
                   刮削
                 </Button>
               )}
-              <Button size="sm" variant="destructive" disabled={busy} onClick={onDelete}>
-                {remove.isPending ? "删除中…" : "删除这本书"}
-              </Button>
             </div>
           </>
         )}
         {error && <p className="text-sm text-destructive">{describeError(error)}</p>}
       </div>
+      </div>
+      {!editing && (
+        <div className="flex justify-end border-t pt-3">
+          <Button
+            size="sm"
+            variant="destructive"
+            disabled={busy}
+            onClick={() => {
+              remove.reset();
+              setConfirmDelete(true);
+            }}
+          >
+            {remove.isPending ? "删除中…" : "删除这本书"}
+          </Button>
+        </div>
+      )}
+      <Dialog open={confirmDelete} onOpenChange={(open) => !open && !remove.isPending && setConfirmDelete(false)}>
+        <DialogContent className="max-w-md">
+          <DialogTitle>删除《{book.title}》？</DialogTitle>
+          <DialogDescription>原稿、正文、封面与章节都会被删除，不能恢复。阅读客户端将读不到这本书。</DialogDescription>
+          {remove.isError && <p className="text-sm text-destructive">{describeError(remove.error)}</p>}
+          <div className="flex justify-end gap-2">
+            <Button variant="outline" size="sm" disabled={remove.isPending} onClick={() => setConfirmDelete(false)}>
+              取消
+            </Button>
+            <Button variant="destructive" size="sm" disabled={remove.isPending} onClick={() => remove.mutate()}>
+              {remove.isPending ? "删除中…" : "确认删除"}
+            </Button>
+          </div>
+        </DialogContent>
+      </Dialog>
       <ScrapeDialog
         target={{ ...book, coverUrl: coverUrl(book) }}
         onApply={async (scraped, fields) => {
