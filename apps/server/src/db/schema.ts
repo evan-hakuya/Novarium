@@ -1,5 +1,6 @@
 import { sqliteTable, text, integer, primaryKey, index } from "drizzle-orm/sqlite-core";
 import type { Released, ScrapeSnapshot } from "../scrape";
+import type { BookHealth } from "../books";
 
 // 访问令牌。鉴权按 tokenHash 查找；token 存明文，供所有者再次查看书源（迁移 0004 之前创建的令牌为空）。
 // 撤销后保留记录，revokedAt 非空；所有者可以删除记录。
@@ -87,6 +88,8 @@ export const versions = sqliteTable(
     options: text("options", { mode: "json" }).notNull(),
     textSize: integer("text_size").notNull(),
     chapterCount: integer("chapter_count").notNull(),
+    // 整理健康度（GLOSSARY「整理健康度」，BookHealth），新建版本时算好；早于 #145 的版本为 null，书库列表第一次读到时补上。
+    health: text("health", { mode: "json" }).$type<BookHealth>(),
     createdAt: integer("created_at", { mode: "timestamp_ms" }).notNull(),
   },
   (t) => [index("versions_book_id_idx").on(t.bookId)],

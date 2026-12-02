@@ -14,7 +14,7 @@ export interface BookSummary {
   coverKey: string | null;
   /** 当前版本生成的时间，即最近一次整理。 */
   processedAt: string;
-  /** 整理健康度（GLOSSARY「整理健康度」），服务端从保存的章节索引算出；刚切换版本时可能暂时为 null。 */
+  /** 整理健康度（GLOSSARY「整理健康度」），随版本保存，每次整理后更新；早期版本补算时恰好切换了版本，这次可能为 null。 */
   health: {
     anomalies: Partial<Record<Exclude<NumberAnomalyKind, "sectionReset">, number>>;
     emptyChapters: number;

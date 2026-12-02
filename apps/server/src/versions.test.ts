@@ -87,6 +87,30 @@ describe("重新整理", () => {
     expect(book).not.toHaveProperty("options");
   });
 
+  it("整理健康度随版本保存；早于此的版本在书库列表第一次读到时补上并写回", async () => {
+    const stored = async (id: string) => (await app.deps.db.select({ health: versions.health }).from(versions).where(eq(versions.id, id)).get())!.health;
+    // 导入时已算好。
+    expect(await stored(oldVersionId)).toEqual({ anomalies: {}, emptyChapters: 0 });
+    // 模拟迁移前的版本。
+    await app.deps.db.update(versions).set({ health: null }).where(eq(versions.id, oldVersionId));
+    const list = async () =>
+      ((await (await app.fetchApi("/api/admin/books", { headers: { cookie } })).json()) as { books: { health: unknown }[] }).books[0]!.health;
+    expect(await list()).toEqual({ anomalies: {}, emptyChapters: 0 });
+    expect(await stored(oldVersionId)).toEqual({ anomalies: {}, emptyChapters: 0 });
+    // 新版本保存时同样算好。
+    const v = await uploadVersion(newChapters);
+    expect((await post(`/api/admin/books/${bookId}/versions`, { versionId: v.versionId, options: newOptions, chapters: v.chapters })).status).toBe(201);
+    expect(await stored(v.versionId)).toEqual({ anomalies: {}, emptyChapters: 0 });
+  });
+
+  it("补算时章节数与版本记录不符（刚切换了版本）时，这次不给健康度，也不写回", async () => {
+    await app.deps.db.update(versions).set({ health: null, chapterCount: 99 }).where(eq(versions.id, oldVersionId));
+    const res = await app.fetchApi("/api/admin/books", { headers: { cookie } });
+    expect(((await res.json()) as { books: { health: unknown }[] }).books[0]!.health).toBeNull();
+    const row = await app.deps.db.select({ health: versions.health }).from(versions).where(eq(versions.id, oldVersionId)).get();
+    expect(row!.health).toBeNull();
+  });
+
   it("书详情补齐早期版本整理选项中缺少的字段", async () => {
     // 早期版本没有序号修复、行级修正与本书正则模式的记录，还带着已废弃的 reorderByNumber。
     const old: Record<string, unknown> = { ...DEFAULT_PROCESS_OPTIONS, filterWords: ["加群"], reorderByNumber: true };
