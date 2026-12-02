@@ -1,7 +1,7 @@
 import { Hono } from "hono";
 import type { BatchItem } from "drizzle-orm/batch";
 import { and, desc, eq, inArray, sql } from "drizzle-orm";
-import { parseProcessOptions, validateChapterIndex } from "@novarium/core/validate";
+import { DEFAULT_PROCESS_OPTIONS, parseProcessOptions, validateChapterIndex } from "@novarium/core/validate";
 import type { AppDeps } from "./app";
 import { books, chapters, pendingUploads, versions } from "./db/schema";
 import { deleteStaleFiles, getTags, MAX_INTRO_LENGTH, staleFileEntries } from "./metadata";
@@ -164,7 +164,9 @@ export function createBookRoutes() {
       .orderBy(chapters.ord);
     // 早期版本保存的整理选项缺少后来新增的字段，读出时按当前规则补齐。
     const parsed = parseProcessOptions(row.version.options);
-    const version = { ...row.version, options: parsed.ok ? parsed.options : row.version.options };
+    if (!parsed.ok) console.warn(`version ${row.version.id} has invalid options: ${parsed.error}`);
+    const options = parsed.ok ? parsed.options : { ...DEFAULT_PROCESS_OPTIONS, ...(row.version.options as object) };
+    const version = { ...row.version, options };
     return c.json({ book: { ...row.book, tags: await getTags(db, bookId) }, version, chapters: list });
   });
 

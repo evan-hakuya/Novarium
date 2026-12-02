@@ -285,7 +285,9 @@ export function describeError(error: unknown): string {
     const text = errorText[error.code] ?? `请求失败：${error.code}`;
     return error.details?.length ? `${text}\n${error.details.join("\n")}` : text;
   }
-  return error instanceof Error ? error.message : String(error);
+  // 非接口错误（网络中断、脚本异常）的原文对所有者没有用，只写到控制台。
+  console.error(error);
+  return "出了意外错误，请刷新页面后重试。";
 }
 
 export function formatBytes(n: number): string {

@@ -38,7 +38,7 @@ export function useProcessPreview() {
     } catch (e) {
       // 整理出错时的原始报错对所有者没有用，只写到控制台。
       console.error(e);
-      if (id === runId.current) setError("整理没有完成。原稿没有改动；可以检查整理选项（例如本书章节正则）后再试。");
+      if (id === runId.current) setError("整理没有完成，可以调整整理选项（例如本书章节正则）后再试。");
     } finally {
       if (id === runId.current) setProcessing(false);
     }
