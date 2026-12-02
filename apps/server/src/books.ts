@@ -108,6 +108,7 @@ export function createBookRoutes() {
         options: parsedOptions.options,
         textSize,
         chapterCount: index.length,
+        health: bookHealth(index, parsedOptions.options),
         createdAt: now,
       }),
       insertChapters(db, versionId, index),
@@ -137,6 +138,7 @@ export function createBookRoutes() {
         coverKey: books.coverKey,
         versionId: versions.id,
         options: versions.options,
+        health: versions.health,
         processedAt: versions.createdAt,
         chapterCount: versions.chapterCount,
         textSize: versions.textSize,
@@ -145,32 +147,18 @@ export function createBookRoutes() {
       .from(books)
       .innerJoin(versions, eq(versions.id, books.currentVersionId))
       .orderBy(desc(books.createdAt));
-    // shortcut: 每次列表都读出所有当前版本的章节索引来算整理健康度；书库很大（几十万章）时改为保存版本时算好存下。
-    const index = await db
-      .select({
-        versionId: chapters.versionId,
-        order: chapters.ord,
-        title: chapters.title,
-        number: chapters.number,
-        volume: chapters.volume,
-        byteLength: chapters.byteLength,
-      })
-      .from(chapters)
-      .innerJoin(books, eq(books.currentVersionId, chapters.versionId))
-      .orderBy(chapters.versionId, chapters.ord);
-    const byVersion = new Map<string, typeof index>();
-    for (const row of index) {
-      const list = byVersion.get(row.versionId);
-      if (list) list.push(row);
-      else byVersion.set(row.versionId, [row]);
+    // 整理健康度随版本保存（#145）。早于此的版本没有，读出它的章节索引补算一次并写回，之后不再读。
+    for (const row of rows) {
+      if (row.health) continue;
+      const index = await db
+        .select({ order: chapters.ord, title: chapters.title, number: chapters.number, volume: chapters.volume, byteLength: chapters.byteLength })
+        .from(chapters)
+        .where(eq(chapters.versionId, row.versionId))
+        .orderBy(chapters.ord);
+      row.health = bookHealth(index, row.options);
+      await db.update(versions).set({ health: row.health }).where(eq(versions.id, row.versionId));
     }
-    return c.json({
-      // 两次查询之间刚切换了当前版本时找不到这个版本的章节，这次不给健康度，不把它当作正常。
-      books: rows.map(({ versionId, options, ...book }) => {
-        const index = byVersion.get(versionId);
-        return { ...book, health: index ? bookHealth(index, options) : null };
-      }),
-    });
+    return c.json({ books: rows.map(({ versionId, options, ...book }) => book) });
   });
 
   app.get("/books/:bookId", async (c) => {
@@ -269,6 +257,7 @@ export function createBookRoutes() {
         options: parsedOptions.options,
         textSize,
         chapterCount: index.length,
+        health: bookHealth(index, parsedOptions.options),
         createdAt: now,
       }),
       insertChapters(db, versionId, index),
@@ -309,7 +298,7 @@ export interface BookHealth {
 
 /** 从保存的章节索引算出整理健康度，不重新整理。已忽略的异常不算；已修复的异常已经不在索引中。 */
 export function bookHealth(
-  index: { order: number; title: string; number: number | null; volume: string | null; byteLength: number }[],
+  index: { order: number; title: string; number: number | null; volume?: string | null; byteLength: number }[],
   storedOptions: unknown,
 ): BookHealth {
   const parsed = parseProcessOptions(storedOptions);

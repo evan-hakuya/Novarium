@@ -87,6 +87,8 @@ export const versions = sqliteTable(
     options: text("options", { mode: "json" }).notNull(),
     textSize: integer("text_size").notNull(),
     chapterCount: integer("chapter_count").notNull(),
+    // 整理健康度（GLOSSARY「整理健康度」，BookHealth），新建版本时算好；早于 #145 的版本为 null，书库列表第一次读到时补上。
+    health: text("health", { mode: "json" }),
     createdAt: integer("created_at", { mode: "timestamp_ms" }).notNull(),
   },
   (t) => [index("versions_book_id_idx").on(t.bookId)],
