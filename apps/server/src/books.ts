@@ -1,7 +1,13 @@
 import { Hono } from "hono";
 import type { BatchItem } from "drizzle-orm/batch";
 import { and, desc, eq, inArray, sql } from "drizzle-orm";
-import { DEFAULT_PROCESS_OPTIONS, parseProcessOptions, validateChapterIndex } from "@novarium/core/validate";
+import {
+  DEFAULT_PROCESS_OPTIONS,
+  findNumberAnomalies,
+  parseProcessOptions,
+  validateChapterIndex,
+  type NumberAnomalyKind,
+} from "@novarium/core/validate";
 import type { AppDeps } from "./app";
 import { books, chapters, pendingUploads, versions } from "./db/schema";
 import { deleteStaleFiles, getTags, MAX_INTRO_LENGTH, staleFileEntries } from "./metadata";
@@ -129,6 +135,9 @@ export function createBookRoutes() {
         title: books.title,
         author: books.author,
         coverKey: books.coverKey,
+        versionId: versions.id,
+        options: versions.options,
+        processedAt: versions.createdAt,
         chapterCount: versions.chapterCount,
         textSize: versions.textSize,
         createdAt: books.createdAt,
@@ -136,7 +145,32 @@ export function createBookRoutes() {
       .from(books)
       .innerJoin(versions, eq(versions.id, books.currentVersionId))
       .orderBy(desc(books.createdAt));
-    return c.json({ books: rows });
+    // shortcut: 每次列表都读出所有当前版本的章节索引来算整理健康度；书库很大（几十万章）时改为保存版本时算好存下。
+    const index = await db
+      .select({
+        versionId: chapters.versionId,
+        order: chapters.ord,
+        title: chapters.title,
+        number: chapters.number,
+        volume: chapters.volume,
+        byteLength: chapters.byteLength,
+      })
+      .from(chapters)
+      .innerJoin(books, eq(books.currentVersionId, chapters.versionId))
+      .orderBy(chapters.versionId, chapters.ord);
+    const byVersion = new Map<string, typeof index>();
+    for (const row of index) {
+      const list = byVersion.get(row.versionId);
+      if (list) list.push(row);
+      else byVersion.set(row.versionId, [row]);
+    }
+    return c.json({
+      // 两次查询之间刚切换了当前版本时找不到这个版本的章节，这次不给健康度，不把它当作正常。
+      books: rows.map(({ versionId, options, ...book }) => {
+        const index = byVersion.get(versionId);
+        return { ...book, health: index ? bookHealth(index, options) : null };
+      }),
+    });
   });
 
   app.get("/books/:bookId", async (c) => {
@@ -263,6 +297,29 @@ export function createBookRoutes() {
   });
 
   return app;
+}
+
+/** 书库列表中一本书的整理健康度（GLOSSARY「整理健康度」）：当前版本未处理的章节异常与空章节。 */
+export interface BookHealth {
+  /** 各类未忽略的章节异常条数；分卷边界无需处理，不算。 */
+  anomalies: Partial<Record<Exclude<NumberAnomalyKind, "sectionReset">, number>>;
+  /** 没有正文的章节数。 */
+  emptyChapters: number;
+}
+
+/** 从保存的章节索引算出整理健康度，不重新整理。已忽略的异常不算；已修复的异常已经不在索引中。 */
+export function bookHealth(
+  index: { order: number; title: string; number: number | null; volume: string | null; byteLength: number }[],
+  storedOptions: unknown,
+): BookHealth {
+  const parsed = parseProcessOptions(storedOptions);
+  const ignored = new Set((parsed.ok ? parsed.options : DEFAULT_PROCESS_OPTIONS).numberIgnores);
+  const anomalies: BookHealth["anomalies"] = {};
+  for (const a of findNumberAnomalies(index)) {
+    if (a.kind === "sectionReset" || ignored.has(a.key)) continue;
+    anomalies[a.kind] = (anomalies[a.kind] ?? 0) + 1;
+  }
+  return { anomalies, emptyChapters: index.filter((c) => c.byteLength === 0).length };
 }
 
 interface CreateBookBody {

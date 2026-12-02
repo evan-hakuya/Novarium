@@ -1,4 +1,4 @@
-import type { ChapterDraft, ProcessOptions } from "@novarium/core";
+import type { ChapterDraft, NumberAnomalyKind, ProcessOptions } from "@novarium/core";
 import type { Facet } from "./scrape";
 
 /** 单个上传文件的上限，与服务端一致。 */
@@ -12,6 +12,13 @@ export interface BookSummary {
   textSize: number;
   createdAt: string;
   coverKey: string | null;
+  /** 当前版本生成的时间，即最近一次整理。 */
+  processedAt: string;
+  /** 整理健康度（GLOSSARY「整理健康度」），服务端从保存的章节索引算出；刚切换版本时可能暂时为 null。 */
+  health: {
+    anomalies: Partial<Record<Exclude<NumberAnomalyKind, "sectionReset">, number>>;
+    emptyChapters: number;
+  } | null;
 }
 
 /** 首发日期。date 为 YYYY-MM-DD、YYYY-MM 或 YYYY；precision 现在为 day、month 或 year，刮削源以后可能增加新值；estimated 表示是估算。 */

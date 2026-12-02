@@ -134,6 +134,12 @@ test("imports a large manuscript", async ({ page }) => {
   await expect(page.locator("ol button").filter({ hasText: `第${MISSING - 1}章 测试` })).toContainText("供参考");
   // 作者公告随章节索引保存，书详情页同样标出。
   await expect(page.getByRole("button", { name: "上架感言 作者公告", exact: true })).toBeVisible();
+
+  // 书库列表显示整理健康度：缺号只供参考。
+  await page.goto("/");
+  const card = page.getByRole("listitem").filter({ hasText: "E2E 测试书" });
+  await expect(card).toContainText("供参考：1 处缺号");
+  await expect(card).not.toContainText("整理正常");
 });
 
 test("an AI review item jumps to and highlights its line", async ({ page }) => {

@@ -105,7 +105,7 @@ export const detectChapterUnit = (lines: string[]): string | null => {
     // 竞技文里干净的「第N章」961 条、正文句的「第N节」里不带句号的也有 70 余条，
     // 不把章算进去就会被那 70 条把单位投成「节」，一条正文都判不掉了。
     if (sentenceEndRegex.test(t) && innerCommaRegex.test(t.slice(0, -1))) continue;
-    tally.set(head[1], (tally.get(head[1]) ?? 0) + 1);
+    tally.set(head[1]!, (tally.get(head[1]!) ?? 0) + 1);
   }
   let unit: string | null = null;
   let max = 0;
