@@ -7,7 +7,7 @@ import { BookCover } from "@/components/book-metadata";
 import { Button } from "@/components/ui/button";
 import { Card, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
 import { Input } from "@/components/ui/input";
-import { filterBooks, healthTexts, LIBRARY_SORTS, sortBooks, type LibrarySort } from "@/lib/library";
+import { filterBooks, hasHealthIssues, healthTexts, LIBRARY_SORTS, sortBooks, type LibrarySort } from "@/lib/library";
 
 /** 本次会话中记住的排序方式。 */
 const SORT_KEY = "novarium.library.sort";
@@ -20,7 +20,12 @@ export function BooksPage() {
   const books = useQuery({ queryKey: booksQueryKey, queryFn: fetchBooks });
   const [query, setQuery] = useState("");
   const [sort, setSort] = useState<LibrarySort>(savedSort);
-  const shown = useMemo(() => sortBooks(filterBooks(books.data ?? [], query), sort), [books.data, query, sort]);
+  const [issuesOnly, setIssuesOnly] = useState(false);
+  const issueCount = useMemo(() => (books.data ?? []).filter(hasHealthIssues).length, [books.data]);
+  const shown = useMemo(() => {
+    const filtered = filterBooks(books.data ?? [], query);
+    return sortBooks(issuesOnly ? filtered.filter(hasHealthIssues) : filtered, sort);
+  }, [books.data, query, issuesOnly, sort]);
 
   return (
     <div className="flex flex-col gap-4">
@@ -30,7 +35,14 @@ export function BooksPage() {
           <Link to="/import">导入</Link>
         </Button>
       </div>
-      {books.isError && <p className="text-sm text-destructive">{describeError(books.error)}</p>}
+      {books.isError && (
+        <div role="alert" className="flex flex-wrap items-center gap-2 text-sm text-destructive">
+          <span>{describeError(books.error)}</span>
+          <Button size="xs" variant="outline" disabled={books.isFetching} onClick={() => void books.refetch()}>
+            重试
+          </Button>
+        </div>
+      )}
       {books.data?.length === 0 && (
         <Card>
           <CardHeader>
@@ -49,6 +61,17 @@ export function BooksPage() {
             onChange={(e) => setQuery(e.target.value)}
             className="max-w-xs flex-1 basis-48"
           />
+          {(issueCount > 0 || issuesOnly) && (
+            <Button
+              size="sm"
+              variant={issuesOnly ? "secondary" : "outline"}
+              aria-pressed={issuesOnly}
+              className="pointer-coarse:h-11"
+              onClick={() => setIssuesOnly((v) => !v)}
+            >
+              只看有异常（{issueCount}）
+            </Button>
+          )}
           {/* 排序是一组互斥的按钮（aria-pressed），不是切换面板的标签页。 */}
           <div role="group" aria-label="排序" className="flex items-center gap-1 text-sm">
             <span className="mr-1 text-muted-foreground">排序</span>
@@ -71,7 +94,11 @@ export function BooksPage() {
         </div>
       )}
       {!!books.data?.length && shown.length === 0 && (
-        <p className="text-sm text-muted-foreground">没有书名、作者或别名包含「{query.trim()}」的书。</p>
+        <p className="text-sm text-muted-foreground">
+          {query.trim()
+            ? `没有书名、作者或别名包含「${query.trim()}」${issuesOnly ? "且有异常" : ""}的书。`
+            : "当前没有有异常的书。"}
+        </p>
       )}
       {shown.length > 0 && (
         <ul className="flex flex-col divide-y rounded-xl border">

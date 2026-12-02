@@ -47,11 +47,13 @@ export function BookMetadataPanel({
   scrapeOpen,
   onScrapeOpenChange,
   header,
+  extraActions,
 }: {
   book: Book;
   scrapeOpen: boolean;
   onScrapeOpenChange: (open: boolean) => void;
   header?: ReactNode;
+  extraActions?: ReactNode;
 }) {
   const queryClient = useQueryClient();
   const navigate = useNavigate();
@@ -304,7 +306,7 @@ export function BookMetadataPanel({
                 {book.scrapedAt && `（${new Date(book.scrapedAt).toLocaleDateString("zh-CN")} 刮削）`}
               </p>
             )}
-            <div className="flex gap-2">
+            <div className="flex flex-wrap gap-2">
               <Button
                 size="sm"
                 variant="outline"
@@ -321,6 +323,7 @@ export function BookMetadataPanel({
                   刮削
                 </Button>
               )}
+              {extraActions}
             </div>
           </>
         )}
