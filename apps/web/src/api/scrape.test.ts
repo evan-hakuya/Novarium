@@ -54,7 +54,8 @@ describe("刮削错误文字", () => {
   it("未填写密钥与其他错误", () => {
     expect(scrapeFailureReason(new ApiError(409, "scrape_not_configured"))).toBe("还没有填写 DaoSearch 密钥");
     expect(scrapeFailureReason(new ApiError(401, "unauthorized"))).not.toContain("DaoSearch");
-    expect(scrapeFailureReason(new TypeError("Failed to fetch"))).toBe("Failed to fetch");
+    // 非接口错误不显示英文原文（#128）。
+    expect(scrapeFailureReason(new TypeError("Failed to fetch"))).toBe("出了意外错误，请刷新页面后重试。");
   });
 
   it("等待时间分秒、分钟、小时三档", () => {
