@@ -627,3 +627,53 @@ test("phones keep book chapter list within two screens and show tab scroll hints
   await collapse.click();
   await expect(expand).toBeVisible();
 });
+
+test("admin UI polish: 24h dates, collapsed details, unified settings save, and no-AI leave-note hint", async ({ page }) => {
+  await login(page);
+
+  // 书库不再显示「服务状态」页脚。
+  await page.goto("/");
+  await expect(page.getByRole("heading", { level: 1, name: "书库" })).toBeVisible();
+  await expect(page.getByText("服务状态")).toHaveCount(0);
+
+  // 访问令牌：24 小时制日期，书源 JSON 默认折叠、网络导入直接可见。
+  await page.goto("/tokens");
+  await page.locator("#token-name").fill("格式验证");
+  await page.getByRole("button", { name: "创建", exact: true }).click();
+  await expect(page.getByText(/创建于 \d{4}-\d{2}-\d{2} \d{2}:\d{2}/)).toBeVisible();
+  await expect(page.getByRole("heading", { level: 3, name: "网络导入" })).toBeVisible();
+  const jsonSummary = page.locator("summary", { hasText: "书源 JSON" });
+  await expect(jsonSummary).toBeVisible();
+  await expect(page.getByRole("button", { name: "复制书源 JSON" })).toBeHidden();
+  await jsonSummary.click();
+  await expect(page.getByRole("button", { name: "复制书源 JSON" })).toBeVisible();
+
+  // 设置页：每张卡片底部的保存按钮未修改时禁用，修改后可保存并内联显示「已保存」。
+  await page.goto("/settings");
+  const saveButtons = page.getByRole("button", { name: "保存", exact: true });
+  await expect(saveButtons).toHaveCount(4);
+  for (const button of await saveButtons.all()) {
+    await expect(button).toBeDisabled();
+  }
+  await page.getByLabel("段首缩进").click();
+  await expect(saveButtons.first()).toBeEnabled();
+  await saveButtons.first().click();
+  await expect(page.getByText("已保存")).toBeVisible();
+  await expect(saveButtons.first()).toBeDisabled();
+
+  // 无 AI 且正文中含独立请假条时，异常面板提示一次；导入后书页「整理选项」默认折叠。
+  await page.goto("/import");
+  await page.locator("#file").setInputFiles({
+    name: "请假条提示测试.txt",
+    mimeType: "text/plain",
+    buffer: Buffer.from("第1章 开端\n　　第一段正文。\n请假条\n　　今天停更一天。\n第2章 继续\n　　第二段正文。\n"),
+  });
+  await expect(page.getByText(/正文中发现 \d+ 处疑似请假条或作者公告短行/)).toBeVisible({ timeout: 60_000 });
+  await page.getByRole("button", { name: "导入这本书", exact: true }).click();
+  await expect(page).toHaveURL(/\/books\/[^/]+$/, { timeout: 60_000 });
+  const optionsSummary = page.locator("summary", { hasText: "整理选项" });
+  await expect(optionsSummary).toBeVisible();
+  await expect(page.getByText(/章节正则：内置规则/)).toBeHidden();
+  await optionsSummary.click();
+  await expect(page.getByText(/章节正则：内置规则/)).toBeVisible();
+});

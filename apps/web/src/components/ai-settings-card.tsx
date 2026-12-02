@@ -14,15 +14,25 @@ const modeText = { binding: "Workers AI 绑定", rest: "REST 接口（账户 ID 
 export function AiSettingsCard() {
   const queryClient = useQueryClient();
   const status = useQuery({ queryKey: aiStatusQueryKey, queryFn: fetchAiStatus });
+  const [draftEnabled, setDraftEnabled] = useState<boolean | null>(null);
+  const [done, setDone] = useState(false);
   const [confirmEnable, setConfirmEnable] = useState(false);
   const toggle = useMutation({
     mutationFn: saveAiEnabled,
-    onSuccess: (next) => queryClient.setQueryData(aiStatusQueryKey, next),
+    onSuccess: (next) => {
+      queryClient.setQueryData(aiStatusQueryKey, next);
+      setDraftEnabled(null);
+      setDone(true);
+    },
   });
   const check = useMutation({ mutationFn: checkAi });
 
-  const onToggle = (enabled: boolean) => {
-    if (enabled) {
+  const savedEnabled = !!status.data?.enabled;
+  const enabled = draftEnabled ?? savedEnabled;
+  const dirty = status.data !== undefined && enabled !== savedEnabled;
+
+  const onSave = () => {
+    if (enabled && !savedEnabled) {
       toggle.reset();
       setConfirmEnable(true);
       return;
@@ -54,13 +64,15 @@ export function AiSettingsCard() {
         <div className="flex items-center gap-2">
           <Checkbox
             id="ai-enabled"
-            checked={!!status.data?.enabled}
+            checked={enabled}
             disabled={!status.data?.configured || toggle.isPending}
-            onCheckedChange={(checked) => onToggle(checked === true)}
+            onCheckedChange={(checked) => {
+              setDraftEnabled(checked === true);
+              setDone(false);
+            }}
           />
           <Label htmlFor="ai-enabled">开启 AI 复核</Label>
         </div>
-        {!confirmEnable && toggle.isError && <p className="text-sm text-destructive">{describeError(toggle.error)}</p>}
         {status.data?.configured && status.data.mode && (
           <div className="flex flex-wrap items-center gap-3 text-sm">
             <span className="text-muted-foreground">调用方式：{modeText[status.data.mode]}</span>
@@ -71,6 +83,13 @@ export function AiSettingsCard() {
             {check.isError && <span className="text-destructive">连接失败：{aiFailureReason(check.error)}</span>}
           </div>
         )}
+        <div className="flex items-center gap-3">
+          <Button disabled={!status.data?.configured || toggle.isPending || !dirty} onClick={onSave}>
+            {toggle.isPending ? "保存中…" : "保存"}
+          </Button>
+          {done && <span className="text-sm text-muted-foreground">已保存</span>}
+          {!confirmEnable && toggle.isError && <span className="text-sm text-destructive">{describeError(toggle.error)}</span>}
+        </div>
       </CardContent>
       <ConfirmDialog
         open={confirmEnable}

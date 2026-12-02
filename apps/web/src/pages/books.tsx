@@ -2,10 +2,8 @@ import { useMemo, useState } from "react";
 import { useQuery } from "@tanstack/react-query";
 import { Link } from "@tanstack/react-router";
 import { booksQueryKey, describeError, fetchBooks, formatBytes, type BookSummary } from "@/api/books";
-import { fetchHealth } from "@/api/health";
 import { formatDate } from "@/api/scrape";
 import { BookCover } from "@/components/book-metadata";
-import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { Card, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
 import { Input } from "@/components/ui/input";
@@ -106,7 +104,6 @@ export function BooksPage() {
           ))}
         </ul>
       )}
-      <HealthFooter />
     </div>
   );
 }
@@ -130,22 +127,5 @@ function HealthLine({ book }: { book: BookSummary }) {
         </span>
       )}
     </>
-  );
-}
-
-function HealthFooter() {
-  const health = useQuery({ queryKey: ["health"], queryFn: fetchHealth });
-  return (
-    <footer className="flex flex-wrap items-center gap-2 text-xs text-muted-foreground">
-      服务状态
-      {health.isPending && <Badge variant="outline">检查中</Badge>}
-      {health.isError && <Badge variant="destructive">无法连接</Badge>}
-      {health.data && (
-        <>
-          <Badge variant={health.data.ok ? "outline" : "destructive"}>{health.data.ok ? "正常" : "异常"}</Badge>
-          <span>{health.data.runtime}</span>
-        </>
-      )}
-    </footer>
   );
 }

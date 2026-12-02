@@ -80,6 +80,7 @@ export function NumberReviewPanel({
   onChangeOptions,
   onPatchOptions,
   toolbar,
+  note,
   disabled,
 }: {
   items: ReviewItem[];
@@ -91,6 +92,8 @@ export function NumberReviewPanel({
   onPatchOptions: (next: ProcessOptions) => void;
   /** 标题右侧的操作区，例如 AI 复核。 */
   toolbar?: ReactNode;
+  /** 面板顶部的补充说明（如未开启 AI 时的请假条提示）。 */
+  note?: ReactNode;
   disabled?: boolean;
 }) {
   const counts = useMemo(() => {
@@ -217,6 +220,7 @@ export function NumberReviewPanel({
         {announcement.text && <span key={announcement.seq}>{announcement.text}</span>}
       </p>
       {header(items.length === 0 ? "没有发现异常" : pendingSummary(countPending(items), counts.pending))}
+      {note}
       {items.length > 0 && (
         <>
       <Tabs value={tab} onValueChange={(v) => setTab(v as Tab)} className="min-w-0">
