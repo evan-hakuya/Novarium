@@ -581,7 +581,6 @@ test("phones keep book chapter list within two screens and show tab scroll hints
   await bar.getByRole("button", { name: "下一步", exact: true }).click();
   await expect(bar).toContainText("3 / 4 检查章节");
 
-  // 状态标签行在 390px 上横向溢出时显示右侧渐隐提示，滚到最右后切换为左侧提示。
   // 类型标签行在 390px 上横向溢出时显示右侧渐隐提示，滚到最右后切换为左侧提示。
   await page.getByRole("tab", { name: /^全部 / }).click();
   const kindList = page.getByRole("tablist").nth(1);

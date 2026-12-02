@@ -62,7 +62,8 @@ export function BookMetadataPanel({
   const [confirmDelete, setConfirmDelete] = useState(false);
   const [coverError, setCoverError] = useState<string | null>(null);
   const introRef = useRef<HTMLParagraphElement>(null);
-  const [introExpanded, setIntroExpanded] = useState(false);
+  const [expandedIntro, setExpandedIntro] = useState<string | null>(null);
+  const introExpanded = expandedIntro === book.intro;
   const [introOverflow, setIntroOverflow] = useState(false);
   // 没有填写刮削源密钥时不显示刮削入口。
   const scrapeStatus = useQuery({ queryKey: scrapeStatusQueryKey, queryFn: fetchScrapeStatus, staleTime: 60_000 });
@@ -71,7 +72,10 @@ export function BookMetadataPanel({
   useLayoutEffect(() => {
     if (introExpanded || editing) return;
     const el = introRef.current;
-    if (!el) return;
+    if (!el) {
+      setIntroOverflow(false);
+      return;
+    }
     const check = () => setIntroOverflow(el.scrollHeight > el.clientHeight + 1);
     check();
     const observer = new ResizeObserver(check);
@@ -281,7 +285,7 @@ export function BookMetadataPanel({
                     type="button"
                     aria-expanded={introExpanded}
                     className="text-xs font-medium text-primary hover:underline pointer-coarse:py-1"
-                    onClick={() => setIntroExpanded((open) => !open)}
+                    onClick={() => setExpandedIntro(introExpanded ? null : book.intro)}
                   >
                     {introExpanded ? "收起" : "展开"}
                   </button>

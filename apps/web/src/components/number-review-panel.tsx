@@ -513,13 +513,15 @@ function ScrollableTabsList({
     const observer = new ResizeObserver(update);
     observer.observe(el);
     return () => observer.disconnect();
+  }, [update]);
+
+  useLayoutEffect(() => {
+    update();
   }, [update, watchKey]);
 
   const fadeFrom = variant === "line" ? "from-background" : "from-muted";
   return (
     <div
-      data-scroll-left={edges.left ? "" : undefined}
-      data-scroll-right={edges.right ? "" : undefined}
       className={cn("relative w-fit max-w-full overflow-hidden", variant !== "line" && "rounded-lg")}
     >
       <TabsList ref={listRef} variant={variant} className={TAB_ROW} onScroll={update}>
