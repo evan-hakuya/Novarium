@@ -1,4 +1,4 @@
-import { useCallback, useMemo, useState, type ChangeEvent, type ReactNode } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState, type ChangeEvent, type ReactNode } from "react";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { manuscriptHead, type ProcessOptions } from "@novarium/core";
 import { Link, useNavigate } from "@tanstack/react-router";
@@ -129,6 +129,7 @@ export function ImportPage() {
       });
       const src = { file, bytes };
       setSource(src);
+      focusStep.current = true;
       setPhoneStep(2);
       await run(src.bytes, { ...defaults, chapterPattern: null });
     } catch (e) {
@@ -274,15 +275,37 @@ export function ImportPage() {
   const errorLine = error && <p className="whitespace-pre-wrap text-sm text-destructive">{error}</p>;
   // 没有原稿时（还没选或导入后被清空）只能停在第 1 步。
   const step = source ? phoneStep : 1;
-  const nextBlocked = [!source, !options, blockers.length > 0][step - 1] ?? true;
+  const nextBlocked = step === 1 ? !source : step === 2 ? !options : !version || blockers.length > 0;
   const goStep = (n: number) => {
+    focusStep.current = true;
     setPhoneStep(n);
-    window.scrollTo(0, 0);
-    document.getElementById(`import-step-${n}`)?.focus({ preventScroll: true });
   };
+  // 换步后（渲染完、新的一步可见时）回到顶部并聚焦这一步的标题。只在手机上，桌面不抢焦点。
+  const focusStep = useRef(false);
+  useEffect(() => {
+    if (!focusStep.current) return;
+    focusStep.current = false;
+    if (!window.matchMedia("(max-width: 767.98px)").matches) return;
+    window.scrollTo(0, 0);
+    document.getElementById(`import-step-${step}`)?.focus({ preventScroll: true });
+  }, [step]);
+  // 底栏的实际高度（原因文字会折行）写进 --phone-bar-h：页面底部留出同样的空白，章节翻页栏停在它上方。
+  const barRef = useRef<HTMLElement>(null);
+  const hasSource = !!source;
+  useEffect(() => {
+    const bar = barRef.current;
+    if (!bar) return;
+    const root = document.documentElement.style;
+    const observer = new ResizeObserver(() => root.setProperty("--phone-bar-h", `${bar.offsetHeight}px`));
+    observer.observe(bar);
+    return () => {
+      observer.disconnect();
+      root.removeProperty("--phone-bar-h");
+    };
+  }, [hasSource]);
 
   return (
-    <div className={cn("flex flex-col gap-8", source && "max-md:pb-28")}>
+    <div className="flex flex-col gap-8 max-md:pb-[var(--phone-bar-h,0px)]">
       <div className="flex flex-col gap-2">
         <Link to="/" className="text-sm text-muted-foreground hover:underline">
           ← 书库
@@ -296,7 +319,7 @@ export function ImportPage() {
           <Input id="file" type="file" accept=".txt,text/plain" disabled={busy} onChange={onFile} />
         </div>
         {processing && <p className="text-sm text-muted-foreground">整理中：{source?.file.name}</p>}
-        {!version && errorLine}
+        {!options && errorLine}
         {scrapeFailure && (
           <p className="text-sm text-destructive">
             书已导入，但{scrapeFailure.what}失败：{scrapeFailure.reason}。请到
@@ -406,7 +429,7 @@ export function ImportPage() {
               disabled={busy}
             />
           )}
-          {version && errorAt === "process" && errorLine}
+          {errorAt === "process" && errorLine}
         </Step>
       )}
 
@@ -418,7 +441,7 @@ export function ImportPage() {
                 {version.chapters.length} 章
                 {volumeCount > 0 && ` · ${volumeCount} 卷`} · 整理后{" "}
                 {formatBytes(version.text.byteLength)} · 原稿原样保留
-                {blockers.length > 0 && <span className="text-destructive"> · {blockers.join(" · ")}</span>}
+                {blockers.length > 0 && <span className="text-destructive max-md:hidden"> · {blockers.join(" · ")}</span>}
               </p>
               <Button className="max-md:hidden" aria-describedby="import-status" onClick={onSubmit} disabled={blockers.length > 0}>
                 导入这本书
@@ -463,16 +486,17 @@ export function ImportPage() {
 
       {source && (
         <nav
+          ref={barRef}
           aria-label="导入步骤"
           className="fixed inset-x-0 bottom-0 z-10 flex flex-col gap-1 border-t bg-background px-4 pt-3 pb-[max(0.75rem,env(safe-area-inset-bottom))] md:hidden"
         >
-          {step >= 3 && blockers.length > 0 && (
+          {(step >= 3 || processing) && blockers.length > 0 && (
             <p id="phone-step-blockers" className="text-xs text-destructive">
               {blockers.join(" · ")}
             </p>
           )}
           <div className="flex items-center gap-2">
-            <span className="mr-auto text-sm text-muted-foreground tabular-nums">
+            <span aria-current="step" className="mr-auto text-sm text-muted-foreground tabular-nums">
               {step} / 4 {stepTitles[step - 1]}
             </span>
             <Button variant="outline" className="min-h-11" disabled={step === 1 || uploading} onClick={() => goStep(step - 1)}>
@@ -480,6 +504,7 @@ export function ImportPage() {
             </Button>
             {step < 4 ? (
               <Button
+                key="next"
                 className="min-h-11"
                 disabled={nextBlocked}
                 aria-describedby={step === 3 && blockers.length > 0 ? "phone-step-blockers" : undefined}
@@ -489,6 +514,7 @@ export function ImportPage() {
               </Button>
             ) : (
               <Button
+                key="import"
                 className="min-h-11"
                 disabled={blockers.length > 0}
                 aria-describedby={blockers.length > 0 ? "phone-step-blockers" : undefined}

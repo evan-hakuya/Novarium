@@ -322,7 +322,9 @@ test("the header stays on one line on phones", async ({ page }) => {
 
 test("phones import one step per screen", async ({ page }) => {
   const body = ["　　第一段。", "　　第二段。"];
-  const text = ["第1章 开端", ...body, "第2章 继续", ...body].join("\n");
+  // 第 1 章很长（分成多页），用来检查翻页栏不被底栏挡住。
+  const long = Array.from({ length: 1200 }, (_, k) => `　　这是第1章的第${k + 1}段，用来测试手机上的翻页栏。`);
+  const text = ["第1章 开端", ...long, "第2章 继续", ...body].join("\n");
   await page.setViewportSize({ width: 390, height: 844 });
   await login(page);
   await page.goto("/import");
@@ -341,9 +343,9 @@ test("phones import one step per screen", async ({ page }) => {
 
   // 清空书名：检查章节一步的下一步禁用，并说明原因。
   await page.locator("#title").fill("");
-  await expect(next).toBeEnabled({ timeout: 60_000 });
   await next.click();
   await expect(heading("3检查章节")).toBeVisible();
+  await expect(heading("3检查章节")).toBeFocused();
   await expect(page.getByRole("button", { name: "第1章 开端", exact: true })).toBeVisible();
   await expect(next).toBeDisabled();
   await expect(next).toHaveAccessibleDescription(/填写书名后才能导入/);
@@ -355,6 +357,18 @@ test("phones import one step per screen", async ({ page }) => {
   await page.setViewportSize({ width: 844, height: 390 });
   await page.setViewportSize({ width: 390, height: 844 });
   await expect(bar).toContainText("3 / 4 检查章节");
+  await page.getByRole("button", { name: "第1章 开端", exact: true }).click();
+  await expect(page.locator("article[data-chapter-scroll] h2")).toBeVisible();
+  // 读到章节中间时，翻页栏停在底栏上方，可以直接点（被挡住时点击会失败）。
+  await page.evaluate(() => window.scrollTo(0, document.documentElement.scrollHeight / 2));
+  await page.locator("article[data-chapter-scroll]").getByRole("button", { name: "下一页" }).click();
+  await expect(page.getByText(/第 2 \/ \d 页/)).toBeVisible();
+  await next.click();
+  await expect(page.locator("#title")).toBeHidden();
+  await bar.getByRole("button", { name: "上一步", exact: true }).click();
+  await bar.getByRole("button", { name: "上一步", exact: true }).click();
+  await expect(page.locator("#title")).toHaveValue("一步一屏");
+  await next.click();
   await next.click();
   await expect(page.getByText("2 章 · 整理后")).toBeVisible();
   expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(390);
