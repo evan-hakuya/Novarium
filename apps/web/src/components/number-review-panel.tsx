@@ -99,6 +99,7 @@ export function NumberReviewPanel({
   const [tab, setTab] = useState<Tab>(counts.pending > 0 ? "pending" : "all");
   const [kind, setKind] = useState<KindTab>("all");
   const [checked, setChecked] = useState<Set<string>>(new Set());
+  const [announcement, setAnnouncement] = useState("");
   const rowId = useId();
   // 第一行按处理状态筛选，第二行在其中按异常类型筛选。
   const inStatus = useMemo(() => items.filter((i) => inTab(tab, i)), [items, tab]);
@@ -126,9 +127,10 @@ export function NumberReviewPanel({
     </div>
   );
 
-  if (items.length === 0) {
-    return <section className="flex flex-col gap-3 rounded-xl border p-4 text-sm">{header("没有发现异常")}</section>;
-  }
+  const announce = (verb: string, list: ReviewItem[]) => {
+    if (list.length === 0) return;
+    setAnnouncement(list.length === 1 ? `${verb}：${itemLabel(list[0]!, chapterTitle)}` : `${verb} ${list.length} 处异常`);
+  };
 
   // 章节序号异常按 key 记录；AI 复核结果按行记录（见 lib/ai-review.ts）。
   const split = (list: ReviewItem[]) => {
@@ -147,7 +149,8 @@ export function NumberReviewPanel({
     return next;
   };
   // 修复会改变分章，需要重新整理；忽略只改记录。
-  const fix = (list: ReviewItem[]) =>
+  const fix = (list: ReviewItem[]) => {
+    announce("已修复", list);
     onChangeOptions(
       apply(
         list,
@@ -155,17 +158,27 @@ export function NumberReviewPanel({
         fixAiLines,
       ),
     );
+  };
   const unfixed = (list: ReviewItem[], base = options) =>
     apply(list, (o, keys) => ({ ...o, numberFixes: without(o.numberFixes, new Set(keys)) }), unfixAiLines, base);
   const unignored = (list: ReviewItem[], base = options) =>
     apply(list, (o, keys) => ({ ...o, numberIgnores: without(o.numberIgnores, new Set(keys)) }), unignoreAiLines, base);
-  const unfix = (list: ReviewItem[]) => onChangeOptions(unfixed(list));
-  const ignore = (list: ReviewItem[]) =>
+  const unfix = (list: ReviewItem[]) => {
+    announce("已撤销修复", list);
+    onChangeOptions(unfixed(list));
+  };
+  const ignore = (list: ReviewItem[]) => {
+    announce("已忽略", list);
     onPatchOptions(apply(list, (o, keys) => ({ ...o, numberIgnores: union(o.numberIgnores, keys) }), ignoreAiLines));
-  const unignore = (list: ReviewItem[]) => onPatchOptions(unignored(list));
+  };
+  const unignore = (list: ReviewItem[]) => {
+    announce("已撤销忽略", list);
+    onPatchOptions(unignored(list));
+  };
 
   /** 批量撤销：先撤销忽略再撤销修复，合成一次修改，避免两次修改互相覆盖；含已修复的才需要重新整理。 */
   const undo = (list: ReviewItem[]) => {
+    announce("已撤销", list);
     const fixed = list.filter((i) => i.status === "fixed");
     const next = unfixed(fixed, unignored(list.filter((i) => i.status === "ignored")));
     (fixed.length > 0 ? onChangeOptions : onPatchOptions)(next);
@@ -198,7 +211,12 @@ export function NumberReviewPanel({
 
   return (
     <section className="flex flex-col gap-3 rounded-xl border p-4 text-sm">
-      {header(pendingSummary(countPending(items), counts.pending))}
+      <p role="status" aria-live="polite" aria-atomic="true" className="sr-only">
+        {announcement}
+      </p>
+      {header(items.length === 0 ? "没有发现异常" : pendingSummary(countPending(items), counts.pending))}
+      {items.length > 0 && (
+        <>
       <Tabs value={tab} onValueChange={(v) => setTab(v as Tab)} className="min-w-0">
         <TabsList className={TAB_ROW}>
           {TABS.map((t) => (
@@ -338,8 +356,20 @@ export function NumberReviewPanel({
           )}
         </div>
       )}
+        </>
+      )}
     </section>
   );
+}
+
+/** 读屏播报用的简短异常名称。 */
+function itemLabel(item: ReviewItem, chapterTitle: (order: number) => string): string {
+  if (isAiItem(item)) return item.ai.text;
+  if (item.status === "fixed") return item.order !== null ? chapterTitle(item.order) : item.title;
+  const a = item.anomaly;
+  if (a.kind === "missing") return `缺少第 ${a.from === a.to ? `${a.from}` : `${a.from}–${a.to}`} 章`;
+  if (a.kind === "duplicate") return `第 ${a.number} 章重复编号`;
+  return chapterTitle(a.order);
 }
 
 /** 面板标题：先说挡住继续的条数，再说只供参考的缺号、重复编号与序号笔误。 */

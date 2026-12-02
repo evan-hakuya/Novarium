@@ -1,7 +1,7 @@
 import { useCallback, useEffect, useMemo, useRef, useState, type ChangeEvent, type ReactNode } from "react";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { manuscriptHead, type ProcessOptions } from "@novarium/core";
-import { Link, useNavigate } from "@tanstack/react-router";
+import { Link, useBlocker, useNavigate } from "@tanstack/react-router";
 import {
   booksQueryKey,
   describeError,
@@ -9,6 +9,7 @@ import {
   findDuplicates,
   formatBytes,
   importBook,
+  markJustImported,
   MAX_UPLOAD_BYTES,
   saveNewVersion,
   type DuplicateBook,
@@ -29,6 +30,7 @@ import { OptionsPanel } from "@/components/options-panel";
 import { PreviewBrowser } from "@/components/preview-browser";
 import { ScrapeDialog, type ScrapeApply } from "@/components/scrape-dialog";
 import { Button } from "@/components/ui/button";
+import { ConfirmDialog } from "@/components/ui/dialog";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { Textarea } from "@/components/ui/textarea";
@@ -105,10 +107,19 @@ export function ImportPage() {
   const [scrapeFailure, setScrapeFailure] = useState<{ bookId: string; what: string; reason: string } | null>(null);
   // 手机上显示的那一步（1–4）。其他步骤只是隐藏、不卸载，换步或旋转屏幕不丢状态。
   const [phoneStep, setPhoneStep] = useState(1);
+  // 导入完成后立即置 true，让跳转书详情页不触发离开确认。
+  const importedRef = useRef(false);
+  const blocker = useBlocker({
+    shouldBlockFn: () => !!preview && !importedRef.current,
+    enableBeforeUnload: () => !!preview && !importedRef.current,
+    disabled: !preview,
+    withResolver: true,
+  });
 
   async function onFile(event: ChangeEvent<HTMLInputElement>) {
     const file = event.target.files?.[0];
     if (!file) return;
+    importedRef.current = false;
     reset();
     setSource(null);
     setScrapePick(null);
@@ -167,6 +178,8 @@ export function ImportPage() {
       await review.clearCache();
       await queryClient.invalidateQueries({ queryKey: booksQueryKey });
       if (!(await applyPickAfterImport(id))) return;
+      importedRef.current = true;
+      markJustImported(id, "book");
       await navigate({ to: "/books/$bookId", params: { bookId: id } });
     } catch (e) {
       setError(describeError(e));
@@ -192,6 +205,8 @@ export function ImportPage() {
       await review.clearCache();
       await queryClient.invalidateQueries({ queryKey: ["books"] });
       if (!(await applyPickAfterImport(bookId))) return;
+      importedRef.current = true;
+      markJustImported(bookId, "version");
       await navigate({ to: "/books/$bookId", params: { bookId } });
     } catch (e) {
       setError(describeError(e));
@@ -526,6 +541,15 @@ export function ImportPage() {
           </div>
         </nav>
       )}
+      <ConfirmDialog
+        open={blocker.status === "blocked"}
+        onOpenChange={(open) => !open && blocker.reset?.()}
+        title="离开导入页？"
+        description="当前整理结果尚未导入，离开后会丢失已做的修改。"
+        confirmLabel="离开"
+        confirmVariant="destructive"
+        onConfirm={() => blocker.proceed?.()}
+      />
     </div>
   );
 }

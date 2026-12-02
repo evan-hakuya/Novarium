@@ -41,12 +41,22 @@ export function BookCover({ book, className }: { book: { id: string; title: stri
 }
 
 /** 书的元数据：查看、编辑书名、作者、简介、标签与封面，以及删除书。 */
-export function BookMetadataPanel({ book }: { book: Book }) {
+export function BookMetadataPanel({
+  book,
+  scrapeOpen,
+  onScrapeOpenChange,
+}: {
+  book: Book;
+  scrapeOpen?: boolean;
+  onScrapeOpenChange?: (open: boolean) => void;
+}) {
   const queryClient = useQueryClient();
   const navigate = useNavigate();
   const [editing, setEditing] = useState(false);
   const [draft, setDraft] = useState<BookMetadata>(() => pick(book));
-  const [scraping, setScraping] = useState(false);
+  const [ownScraping, setOwnScraping] = useState(false);
+  const scraping = scrapeOpen ?? ownScraping;
+  const setScraping = onScrapeOpenChange ?? setOwnScraping;
   const [confirmDelete, setConfirmDelete] = useState(false);
   const [coverError, setCoverError] = useState<string | null>(null);
   // 没有填写刮削源密钥时不显示刮削入口。
