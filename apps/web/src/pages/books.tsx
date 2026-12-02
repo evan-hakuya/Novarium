@@ -9,7 +9,6 @@ import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { Card, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
 import { Input } from "@/components/ui/input";
-import { Tabs, TabsList, TabsTrigger } from "@/components/ui/tabs";
 import { filterBooks, healthTexts, LIBRARY_SORTS, sortBooks, type LibrarySort } from "@/lib/library";
 
 /** 本次会话中记住的排序方式。 */
@@ -52,21 +51,25 @@ export function BooksPage() {
             onChange={(e) => setQuery(e.target.value)}
             className="max-w-xs flex-1 basis-48"
           />
-          <Tabs
-            value={sort}
-            onValueChange={(v) => {
-              setSort(v as LibrarySort);
-              sessionStorage.setItem(SORT_KEY, v);
-            }}
-          >
-            <TabsList variant="line" aria-label="排序" className="pointer-coarse:h-11!">
-              {LIBRARY_SORTS.map((s) => (
-                <TabsTrigger key={s.value} value={s.value}>
-                  {s.label}
-                </TabsTrigger>
-              ))}
-            </TabsList>
-          </Tabs>
+          {/* 排序是一组互斥的按钮（aria-pressed），不是切换面板的标签页。 */}
+          <div role="group" aria-label="排序" className="flex items-center gap-1 text-sm">
+            <span className="mr-1 text-muted-foreground">排序</span>
+            {LIBRARY_SORTS.map((s) => (
+              <Button
+                key={s.value}
+                size="sm"
+                variant={sort === s.value ? "secondary" : "ghost"}
+                aria-pressed={sort === s.value}
+                className="pointer-coarse:h-11"
+                onClick={() => {
+                  setSort(s.value);
+                  sessionStorage.setItem(SORT_KEY, s.value);
+                }}
+              >
+                {s.label}
+              </Button>
+            ))}
+          </div>
         </div>
       )}
       {!!books.data?.length && shown.length === 0 && (
@@ -86,7 +89,10 @@ export function BooksPage() {
                 <div className="flex min-w-0 flex-1 flex-col gap-0.5">
                   <p className="flex flex-wrap items-baseline gap-x-2">
                     <span className="font-medium">{book.title}</span>
-                    <span className="text-sm whitespace-nowrap text-muted-foreground">{book.author || "佚名"}</span>
+                    {/* 作者名不折行；比整行还长时截断，不撑出横向滚动。 */}
+                    <span title={book.author || undefined} className="max-w-full truncate text-sm text-muted-foreground">
+                      {book.author || "佚名"}
+                    </span>
                   </p>
                   <p className="flex flex-wrap gap-x-3 text-xs text-muted-foreground">
                     <span>
