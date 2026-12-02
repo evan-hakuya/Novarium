@@ -27,7 +27,9 @@ export function assembleText(source: ReadableStream<Uint8Array>, head: string, c
     const newVolume = c.volume !== null && c.volume !== volume;
     volume = c.volume;
     const lead = last === 10 ? "\n" : "\n\n";
-    emit(ctl, encoder.encode(`${lead}${newVolume ? `${c.volume}\n\n` : ""}${c.title}\n\n`));
+    // 卷名后、第一章前的正文以卷名为标题，卷名已写过，不再重复。
+    const title = newVolume && c.title === c.volume ? "" : `${c.title}\n\n`;
+    emit(ctl, encoder.encode(`${lead}${newVolume ? `${c.volume}\n\n` : ""}${title}`));
     headed = true;
   };
   return source.pipeThrough(

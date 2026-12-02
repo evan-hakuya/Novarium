@@ -42,4 +42,11 @@ describe("assembleText", () => {
     const out = await new Response(assembleText(streamOf(text, 5), "书名\n", withEmpty)).text();
     expect(out.endsWith("　　正文三。\n\n后记\n\n")).toBe(true);
   });
+
+  it("以卷名为标题的卷首章节不重复写卷名", async () => {
+    const src = "第一卷 起\n　　卷首语。\n第1章 开端\n　　正文一。";
+    const list = [at(src, "　　卷首语。\n", "第一卷 起", "第一卷 起"), at(src, "　　正文一。", "第1章 开端", "第一卷 起")];
+    const out = await new Response(assembleText(streamOf(src, 4), "书名\n", list)).text();
+    expect(out).toBe("书名\n\n第一卷 起\n\n　　卷首语。\n\n第1章 开端\n\n　　正文一。");
+  });
 });
