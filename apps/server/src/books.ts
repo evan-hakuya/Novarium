@@ -135,6 +135,7 @@ export function createBookRoutes() {
         id: books.id,
         title: books.title,
         author: books.author,
+        aliases: books.aliases,
         coverKey: books.coverKey,
         versionId: versions.id,
         options: versions.options,
@@ -143,6 +144,7 @@ export function createBookRoutes() {
         chapterCount: versions.chapterCount,
         textSize: versions.textSize,
         createdAt: books.createdAt,
+        updatedAt: books.updatedAt,
       })
       .from(books)
       .innerJoin(versions, eq(versions.id, books.currentVersionId))

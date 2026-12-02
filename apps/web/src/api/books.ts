@@ -8,9 +8,12 @@ export interface BookSummary {
   id: string;
   title: string;
   author: string;
+  aliases: string[];
   chapterCount: number;
   textSize: number;
   createdAt: string;
+  /** 书目信息或版本最近一次修改的时间。 */
+  updatedAt: string;
   coverKey: string | null;
   /** 当前版本生成的时间，即最近一次整理。 */
   processedAt: string;
