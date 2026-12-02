@@ -326,7 +326,7 @@ export function ImportPage() {
         <Link to="/" className="text-sm text-muted-foreground hover:underline">
           ← 书库
         </Link>
-        <h2 className="font-heading text-xl font-semibold">导入</h2>
+        <h1 className="font-heading text-3xl font-semibold tracking-tight">导入</h1>
       </div>
 
       <Step n={1} current={step}>
@@ -559,10 +559,10 @@ export function ImportPage() {
 function Step({ n, current, children }: { n: number; current: number; children: ReactNode }) {
   return (
     <section aria-labelledby={`import-step-${n}`} className={cn("flex flex-col gap-3", n !== current && "max-md:hidden")}>
-      <h3 id={`import-step-${n}`} tabIndex={-1} className="font-heading text-base font-semibold outline-none">
+      <h2 id={`import-step-${n}`} tabIndex={-1} className="font-heading text-xl font-semibold outline-none">
         <span className="mr-2 text-muted-foreground tabular-nums">{n}</span>
         {stepTitles[n - 1]}
-      </h3>
+      </h2>
       {children}
     </section>
   );

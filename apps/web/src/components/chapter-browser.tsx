@@ -206,7 +206,7 @@ export function ChapterBrowser({
         <BackToListContext.Provider value={() => setReading(false)}>
           {current && (
             <>
-              <h2 ref={headingRef} tabIndex={-1} className="mb-4 font-heading text-lg font-semibold outline-none">
+              <h2 ref={headingRef} tabIndex={-1} className="mb-4 font-heading text-xl font-semibold outline-none">
                 {current.title}
               </h2>
               {renderContent(current)}
@@ -253,25 +253,23 @@ function VolumeRow({
   onToggle: () => void;
 }) {
   return (
-    <h3>
-      <button
-        type="button"
-        aria-expanded={open}
-        onClick={onToggle}
-        className={cn(
-          "flex w-full items-center gap-1 px-2 pt-3 pb-1.5 text-left text-base font-semibold hover:bg-muted pointer-coarse:py-3",
-          flagged && !open && "text-amber-700 dark:text-amber-400",
-        )}
-      >
-        <ChevronRightIcon aria-hidden className={cn("size-4 shrink-0 transition-transform", open && "rotate-90")} />
-        <span className="truncate">
-          {flagged && !open && <WarningMark label="含序号异常" />}
-          {!flagged && noted && !open && <InfoMark />}
-          {title}
-        </span>
-        <span className="ml-auto shrink-0 text-xs font-normal text-muted-foreground">{count} 章</span>
-      </button>
-    </h3>
+    <button
+      type="button"
+      aria-expanded={open}
+      onClick={onToggle}
+      className={cn(
+        "flex w-full items-center gap-1 px-2 pt-3 pb-1.5 text-left text-base font-semibold hover:bg-muted pointer-coarse:py-3",
+        flagged && !open && "text-amber-700 dark:text-amber-400",
+      )}
+    >
+      <ChevronRightIcon aria-hidden className={cn("size-4 shrink-0 transition-transform", open && "rotate-90")} />
+      <span className="truncate">
+        {flagged && !open && <WarningMark label="含序号异常" />}
+        {!flagged && noted && !open && <InfoMark />}
+        {title}
+      </span>
+      <span className="ml-auto shrink-0 text-xs font-normal text-muted-foreground">{count} 章</span>
+    </button>
   );
 }
 

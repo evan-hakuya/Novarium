@@ -73,9 +73,9 @@ function OwnerLayout() {
       {/* 手机上品牌只显示「归藏」、退出登录只显示图标，导航文字不折行。 */}
       <header className="flex items-center justify-between gap-3 border-b px-4 py-2 sm:px-6 sm:py-4">
         <div className="flex min-w-0 items-center gap-4 sm:gap-6">
-          <h1 className="shrink-0 font-heading text-lg font-semibold whitespace-nowrap">
+          <span className="shrink-0 font-heading text-lg font-semibold whitespace-nowrap">
             <span className="max-sm:hidden">Novarium </span>归藏
-          </h1>
+          </span>
           <nav className="flex gap-3 text-sm whitespace-nowrap text-muted-foreground sm:gap-4 [&>a]:py-2 pointer-coarse:[&>a]:py-3">
             <Link to="/" activeOptions={{ exact: true }} activeProps={{ className: "text-foreground" }}>
               书库

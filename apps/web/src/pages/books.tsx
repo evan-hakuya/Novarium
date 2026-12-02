@@ -27,7 +27,7 @@ export function BooksPage() {
   return (
     <div className="flex flex-col gap-4">
       <div className="flex items-center justify-between">
-        <h2 className="font-heading text-xl font-semibold">书库</h2>
+        <h1 className="font-heading text-3xl font-semibold tracking-tight">书库</h1>
         <Button asChild>
           <Link to="/import">导入</Link>
         </Button>

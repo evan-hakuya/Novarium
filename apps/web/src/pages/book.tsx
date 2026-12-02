@@ -84,7 +84,7 @@ function BookDetail({ bookId, data }: { bookId: string; data: BookDetailData }) 
       )}
       <div className="flex flex-wrap items-start justify-between gap-3">
         <div>
-          <h2 className="font-heading text-xl font-semibold">{book.title}</h2>
+          <h1 className="font-heading text-3xl font-semibold tracking-tight">{book.title}</h1>
           <p className="text-sm text-muted-foreground">
             {book.author || "佚名"} · {chapters.length} 章 · 原稿 {book.originalName}（{formatBytes(book.originalSize)}）
           </p>

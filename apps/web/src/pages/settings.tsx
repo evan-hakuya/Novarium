@@ -47,7 +47,7 @@ export function SettingsPage() {
 
   return (
     <div className="flex flex-col gap-6">
-      <h2 className="font-heading text-xl font-semibold">设置</h2>
+      <h1 className="font-heading text-3xl font-semibold tracking-tight">设置</h1>
       <Card>
         <CardHeader>
           <CardTitle>默认整理选项</CardTitle>

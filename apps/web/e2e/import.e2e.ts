@@ -123,7 +123,7 @@ test("imports a large manuscript", async ({ page }) => {
   });
 
   await test.step("the page follows the import steps", async () => {
-    const steps = page.getByRole("heading", { level: 3 }).filter({ hasText: /^\d/ });
+    const steps = page.getByRole("heading", { level: 2 }).filter({ hasText: /^\d/ });
     await expect(steps).toHaveText(["1原稿", "2书目信息", "3检查章节", "4确认导入"]);
   });
 
@@ -332,7 +332,7 @@ test("the header stays on one line on phones", async ({ page }) => {
     await page.goto("/");
     const header = page.locator("header");
     // 每个导航项与品牌的文字只占一行：文字范围的行框只有一个（同一行内的多个片段顶边相同）。
-    for (const item of [header.locator("h1"), ...(await header.locator("nav a").all())]) {
+    for (const item of [header.getByText("归藏"), ...(await header.locator("nav a").all())]) {
       const lines = await item.evaluate((el) => {
         const range = document.createRange();
         range.selectNodeContents(el);
@@ -357,7 +357,7 @@ test("phones import one step per screen", async ({ page }) => {
   await page.goto("/import");
   const bar = page.getByRole("navigation", { name: "导入步骤" });
   const next = bar.getByRole("button", { name: "下一步", exact: true });
-  const heading = (name: string) => page.getByRole("heading", { level: 3, name });
+  const heading = (name: string) => page.getByRole("heading", { level: 2, name });
   await page.locator("#file").setInputFiles({ name: "一步一屏.txt", mimeType: "text/plain", buffer: Buffer.from(text) });
 
   // 选好原稿后停在书目信息，其他步骤不显示；操作栏吸底。
