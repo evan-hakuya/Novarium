@@ -275,6 +275,8 @@ test("a chapter number typo is fixed by rewriting the title number", async ({ pa
   await expect(page.getByRole("button", { name: "导入这本书", exact: true })).toBeEnabled();
 
   await panel.getByRole("button", { name: "修复", exact: true }).click();
+  const status = panel.locator('[role="status"][aria-live="polite"]');
+  await expect(status).toHaveText("已修复：第六章 选择");
   const list = page.locator("ol").filter({ has: page.locator("[data-order]") });
   await expect(list.getByRole("button", { name: "第七章 选择", exact: true })).toBeVisible({ timeout: 30_000 });
   await panel.getByRole("tab", { name: /^已处理/ }).click();
@@ -283,8 +285,13 @@ test("a chapter number typo is fixed by rewriting the title number", async ({ pa
   // 批量撤销把它放回待处理。
   await panel.getByRole("checkbox", { name: "全选" }).click();
   await panel.getByRole("button", { name: /^批量撤销/ }).click();
+  await expect(status).toHaveText("已撤销：第七章 选择");
   await expect(list.locator('button[data-order="2"]')).toContainText("第六章 选择", { timeout: 30_000 });
   await expect(panel.getByRole("tab", { name: "待处理 1" })).toBeVisible();
+  // 忽略同样通过 aria-live 播报。
+  await panel.getByRole("tab", { name: "待处理 1" }).click();
+  await panel.getByRole("button", { name: "忽略", exact: true }).click();
+  await expect(status).toHaveText("已忽略：第六章 选择");
 });
 
 test("the scrape dialog tells which requests cost points", async ({ page }) => {
@@ -468,4 +475,69 @@ test("deletes a book and manages tokens through accessible confirmation dialogs"
   await deleteDialog.getByRole("button", { name: "删除", exact: true }).click();
   await expect(deleteDialog).toBeHidden();
   await expect(tokenCard).toHaveCount(0);
+});
+
+test("guards leaving an unsaved import and shows a one-time success message after import", async ({ page }) => {
+  await login(page);
+
+  // 没有载入原稿时直接离开，不弹窗。
+  await page.goto("/import");
+  const beforeUnloadEmpty = await page.evaluate(() => {
+    const event = new Event("beforeunload", { cancelable: true });
+    window.dispatchEvent(event);
+    return event.defaultPrevented;
+  });
+  expect(beforeUnloadEmpty).toBe(false);
+  await page.getByRole("link", { name: "← 书库" }).click();
+  await expect(page).toHaveURL(/\/$/);
+
+  // 载入并整理出预览后离开，必须先确认。
+  await page.goto("/import");
+  await page.locator("#file").setInputFiles({
+    name: "离开拦截测试.txt",
+    mimeType: "text/plain",
+    buffer: Buffer.from("第1章 开端\n　　第一段。\n"),
+  });
+  await expect(page.getByText("1 章 · 整理后")).toBeVisible({ timeout: 60_000 });
+  const beforeUnloadUnsaved = await page.evaluate(() => {
+    const event = new Event("beforeunload", { cancelable: true });
+    window.dispatchEvent(event);
+    return event.defaultPrevented;
+  });
+  expect(beforeUnloadUnsaved).toBe(true);
+
+  await page.getByRole("link", { name: "← 书库" }).click();
+  const leaveDialog = page.getByRole("dialog", { name: "离开导入页？" });
+  await expect(leaveDialog).toBeVisible();
+  await leaveDialog.getByRole("button", { name: "取消", exact: true }).click();
+  await expect(leaveDialog).toBeHidden();
+  await expect(page).toHaveURL(/\/import$/);
+
+  // 确认离开后跳转回书库。
+  await page.getByRole("link", { name: "← 书库" }).click();
+  await expect(leaveDialog).toBeVisible();
+  await leaveDialog.getByRole("button", { name: "离开", exact: true }).click();
+  await expect(page).toHaveURL(/\/$/);
+
+  // 完成导入后跳转书详情页不拦截，且只显示一次导入成功提示与下一步入口。
+  await page.goto("/import");
+  await page.locator("#file").setInputFiles({
+    name: "导入提示测试.txt",
+    mimeType: "text/plain",
+    buffer: Buffer.from("第1章 开端\n　　第一段。\n"),
+  });
+  await expect(page.getByText("1 章 · 整理后")).toBeVisible({ timeout: 60_000 });
+  await page.getByRole("button", { name: "导入这本书", exact: true }).click();
+  await expect(page).toHaveURL(/\/books\/[^/]+$/, { timeout: 60_000 });
+  await expect(leaveDialog).toHaveCount(0);
+
+  const banner = page.getByRole("status").filter({ hasText: "已导入《导入提示测试》" });
+  await expect(banner).toBeVisible();
+  await expect(banner.getByRole("link", { name: "配置书源" })).toBeVisible();
+  await expect(banner.getByRole("link", { name: "配置刮削" })).toBeVisible();
+
+  // 刷新后不再重复显示。
+  await page.reload();
+  await expect(page.getByText("导入提示测试").first()).toBeVisible();
+  await expect(page.getByRole("status").filter({ hasText: "已导入《导入提示测试》" })).toHaveCount(0);
 });

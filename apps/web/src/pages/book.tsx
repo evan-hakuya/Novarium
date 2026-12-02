@@ -1,13 +1,21 @@
-import { useMemo, useState } from "react";
+import { useEffect, useMemo, useState } from "react";
 import { useQuery } from "@tanstack/react-query";
 import { getRouteApi, Link } from "@tanstack/react-router";
 import type { ProcessOptions } from "@novarium/core";
-import { describeError, fetchBook, fetchChapter, formatBytes, type BookDetail as BookDetailData } from "@/api/books";
+import {
+  describeError,
+  fetchBook,
+  fetchChapter,
+  formatBytes,
+  type BookDetail as BookDetailData,
+} from "@/api/books";
+import { fetchScrapeStatus, scrapeStatusQueryKey } from "@/api/scrape";
 import { ChapterBrowser, ChapterText } from "@/components/chapter-browser";
 import { BookMetadataPanel } from "@/components/book-metadata";
 import { ItemText } from "@/components/number-review-panel";
 import { STEPS } from "@/components/process-options-form";
 import { Button } from "@/components/ui/button";
+import { clearJustImported, peekJustImported } from "@/lib/import-notice";
 import { isAdvisory, itemKind, pendingOrders, reviewNumbers, type ReviewKind } from "@/lib/number-review";
 
 const route = getRouteApi("/owner/books/$bookId");
@@ -15,6 +23,8 @@ const route = getRouteApi("/owner/books/$bookId");
 export function BookPage() {
   const { bookId } = route.useParams();
   const detail = useQuery({ queryKey: ["books", bookId], queryFn: () => fetchBook(bookId) });
+  // 加载中或出错离开时也清空一次性导入提示，避免下次打开同一本书残留。
+  useEffect(() => () => clearJustImported(bookId), [bookId]);
 
   if (detail.isPending) return <p className="text-sm text-muted-foreground">加载中</p>;
   if (detail.isError) return <p className="text-sm text-destructive">{describeError(detail.error)}</p>;
@@ -26,6 +36,12 @@ function BookDetail({ bookId, data }: { bookId: string; data: BookDetailData }) 
   const { book, version, chapters } = data;
   const [selected, setSelected] = useState(0);
   const [reveal, setReveal] = useState(0);
+  const [scraping, setScraping] = useState(false);
+  const [importedNotice, setImportedNotice] = useState(() => peekJustImported(bookId));
+  useEffect(() => {
+    clearJustImported(bookId);
+  }, [bookId]);
+  const scrapeStatus = useQuery({ queryKey: scrapeStatusQueryKey, queryFn: fetchScrapeStatus, staleTime: 60_000 });
   // 只在书的数据变化时重算：选中章节会让页面重新渲染，长书每次重算异常与卷分组太慢。
   const advisory = useMemo(
     () => reviewNumbers(chapters, version.options).filter((i) => i.status === "pending" && isAdvisory(i)),
@@ -38,6 +54,34 @@ function BookDetail({ bookId, data }: { bookId: string; data: BookDetailData }) 
       <Link to="/" className="text-sm text-muted-foreground hover:underline">
         ← 书库
       </Link>
+      {importedNotice && (
+        <div
+          role="status"
+          className="flex flex-wrap items-center justify-between gap-2 rounded-xl border border-emerald-500/40 bg-emerald-50/50 px-4 py-3 text-sm dark:bg-emerald-950/20"
+        >
+          <div className="flex flex-wrap items-center gap-x-3 gap-y-1">
+            <span className="font-medium">
+              {importedNotice === "version" ? `已更新《${book.title}》的版本。` : `已导入《${book.title}》。`}
+            </span>
+            <span className="text-muted-foreground">下一步：</span>
+            <Link to="/tokens" className="underline underline-offset-2">
+              配置书源
+            </Link>
+            {scrapeStatus.data?.configured ? (
+              <button type="button" className="underline underline-offset-2" onClick={() => setScraping(true)}>
+                刮削
+              </button>
+            ) : (
+              <Link to="/settings" className="underline underline-offset-2">
+                配置刮削
+              </Link>
+            )}
+          </div>
+          <Button size="xs" variant="ghost" onClick={() => setImportedNotice(null)}>
+            关闭
+          </Button>
+        </div>
+      )}
       <div className="flex flex-wrap items-start justify-between gap-3">
         <div>
           <h2 className="font-heading text-xl font-semibold">{book.title}</h2>
@@ -52,7 +96,12 @@ function BookDetail({ bookId, data }: { bookId: string; data: BookDetailData }) 
           </Link>
         </Button>
       </div>
-      <BookMetadataPanel key={`${book.id}:${book.title}:${book.coverKey}`} book={book} />
+      <BookMetadataPanel
+        key={`${book.id}:${book.title}:${book.coverKey}`}
+        book={book}
+        scrapeOpen={scraping}
+        onScrapeOpenChange={setScraping}
+      />
       <NumberNotice
         bookId={bookId}
         items={advisory}
