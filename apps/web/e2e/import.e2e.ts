@@ -78,10 +78,11 @@ test("imports a large manuscript", async ({ page }) => {
     await expect(page.getByRole("checkbox", { name: `缺号：缺少第 ${MISSING} 章` })).toBeVisible();
     await expect(page.getByRole("tab", { name: "缺号 1" })).toBeVisible();
     await expect(page.getByRole("tab", { name: /^乱序/ })).toHaveCount(0);
-    await expect(page.getByText("1 处缺号或重复编号待检查，不影响继续")).toBeVisible();
-    await expect(page.getByText("选中一种类型，查看它的处理方式。")).toBeVisible();
-    await page.getByRole("tab", { name: "缺号 1" }).click();
-    await expect(page.getByText("无法自动修复，也不挡住导入", { exact: false })).toBeVisible();
+    await expect(page.getByText("章节异常：1 处供参考，不挡住导入")).toBeVisible();
+    // 不挡住导入的异常单独成组；每条都直接写出处理方式，不用先选类型。
+    await expect(page.getByText("供参考，不挡住导入（1）")).toBeVisible();
+    await expect(page.getByText("无法自动修复，多半来自原稿本身", { exact: false })).toBeVisible();
+    await expect(page.getByRole("tab", { name: /^已处理/ })).toBeVisible();
   });
 
   await test.step("a chapter link in the anomaly panel reveals and focuses that chapter", async () => {
@@ -227,8 +228,14 @@ test("a chapter number typo is fixed by rewriting the title number", async ({ pa
   await panel.getByRole("button", { name: "修复", exact: true }).click();
   const list = page.locator("ol").filter({ has: page.locator("[data-order]") });
   await expect(list.getByRole("button", { name: "第七章 选择", exact: true })).toBeVisible({ timeout: 30_000 });
-  await panel.getByRole("tab", { name: /^已修复/ }).click();
+  await panel.getByRole("tab", { name: /^已处理/ }).click();
   await expect(panel.getByText("序号笔误：「第六章 选择」已改为第 7 章")).toBeVisible();
+  await expect(panel.getByText("已修复", { exact: true })).toBeVisible();
+  // 批量撤销把它放回待处理。
+  await panel.getByRole("checkbox", { name: "全选" }).click();
+  await panel.getByRole("button", { name: /^批量撤销/ }).click();
+  await expect(list.locator('button[data-order="2"]')).toContainText("第六章 选择", { timeout: 30_000 });
+  await expect(panel.getByRole("tab", { name: "待处理 1" })).toBeVisible();
 });
 
 test("the scrape dialog tells which requests cost points", async ({ page }) => {
