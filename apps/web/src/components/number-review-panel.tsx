@@ -178,7 +178,17 @@ export function NumberReviewPanel({
   const selected = selectable.filter((i) => checked.has(i.key));
   const selectedFixable = selected.filter(canFix);
   const allChecked = selectable.length > 0 && selected.length === selectable.length;
-  const blockingInView = tab === "pending" ? visible.filter((i) => !isAdvisory(i)).length : 0;
+  // 待处理分两组，每组一个列表；其他标签页只有一组。index 是行在 visible 中的位置，用于关联勾选框与文字。
+  const shown = visible.slice(0, MAX_RENDERED).map((item, index) => ({ item, index }));
+  const blockingCount = tab === "pending" ? visible.filter((i) => !isAdvisory(i)).length : 0;
+  const groups = (
+    tab === "pending"
+      ? [
+          { title: `挡住导入，处理完才能继续（${blockingCount}）`, items: shown.filter((r) => !isAdvisory(r.item)) },
+          { title: `供参考，不挡住导入（${visible.length - blockingCount}）`, items: shown.filter((r) => isAdvisory(r.item)) },
+        ]
+      : [{ title: null, items: shown }]
+  ).filter((g) => g.items.length > 0);
 
   const jump = (order: number, line?: string) => (
     <button type="button" className="text-left underline underline-offset-2 hover:text-foreground" onClick={() => onJump(order, line)}>
@@ -262,71 +272,71 @@ export function NumberReviewPanel({
           {kind === "all" ? "" : `的${ANOMALY_KINDS.find((k) => k.kind === kind)!.label}`}异常。
         </p>
       ) : (
-        <ul className="flex max-h-72 flex-col overflow-y-auto">
-          {visible.slice(0, MAX_RENDERED).map((item, index) => (
-            <li key={item.key} className="contents">
-              {tab === "pending" && (index === 0 || index === blockingInView) && (
-                <p className="pt-2 pb-1 text-xs font-medium text-muted-foreground">
-                  {index < blockingInView ? `挡住导入，处理完才能继续（${blockingInView}）` : `供参考，不挡住导入（${visible.length - blockingInView}）`}
-                </p>
-              )}
-              <div className="flex items-center gap-3 border-b py-1.5">
-              {batchable && checkable(item) && (
-                <Checkbox
-                  aria-labelledby={`${rowId}-${index}`}
-                  className="pointer-coarse:after:-inset-3.5"
-                  checked={checked.has(item.key)}
-                  disabled={disabled}
-                  onCheckedChange={(v) =>
-                    setChecked((prev) => {
-                      const next = new Set(prev);
-                      if (v === true) next.add(item.key);
-                      else next.delete(item.key);
-                      return next;
-                    })
-                  }
-                />
-              )}
-              <div className="min-w-0 flex-1">
-                <span id={`${rowId}-${index}`} className={cn(item.status !== "pending" && "text-muted-foreground")}>
-                  <ItemText item={item} jump={jump} />
-                </span>
-                {item.status === "pending" && <p className="text-xs text-muted-foreground">{KIND_HELP[itemKind(item)]}</p>}
-              </div>
-              {tab !== "pending" && (
-                <Badge variant={item.status === "pending" ? (isAdvisory(item) ? "secondary" : "destructive") : "outline"}>
-                  {STATUS_TEXT[item.status]}
-                </Badge>
-              )}
-              <div className="flex shrink-0 gap-1">
-                {canFix(item) && (
-                  <Button size="xs" className={TOUCH} disabled={disabled} onClick={() => fix([item])}>
-                    修复
-                  </Button>
-                )}
-                {item.status === "pending" && (
-                  <Button size="xs" variant="outline" className={TOUCH} disabled={disabled} onClick={() => ignore([item])}>
-                    忽略
-                  </Button>
-                )}
-                {item.status === "ignored" && (
-                  <Button size="xs" variant="ghost" className={TOUCH} disabled={disabled} onClick={() => unignore([item])}>
-                    撤销忽略
-                  </Button>
-                )}
-                {item.status === "fixed" && (
-                  <Button size="xs" variant="ghost" className={TOUCH} disabled={disabled} onClick={() => unfix([item])}>
-                    撤销修复
-                  </Button>
-                )}
-              </div>
-              </div>
-            </li>
+        <div className="flex max-h-72 flex-col overflow-y-auto">
+          {groups.map((group) => (
+            <div key={group.title ?? "all"}>
+              {group.title && <p className="pt-2 pb-1 text-xs font-medium text-muted-foreground">{group.title}</p>}
+              <ul className="flex flex-col">
+                {group.items.map(({ item, index }) => (
+                  <li key={item.key} className="flex items-center gap-3 border-b py-1.5 last:border-b-0">
+                    {batchable && checkable(item) && (
+                      <Checkbox
+                        aria-labelledby={`${rowId}-${index}`}
+                        className="pointer-coarse:after:-inset-3.5"
+                        checked={checked.has(item.key)}
+                        disabled={disabled}
+                        onCheckedChange={(v) =>
+                          setChecked((prev) => {
+                            const next = new Set(prev);
+                            if (v === true) next.add(item.key);
+                            else next.delete(item.key);
+                            return next;
+                          })
+                        }
+                      />
+                    )}
+                    <div className="min-w-0 flex-1">
+                      <span id={`${rowId}-${index}`} className={cn(item.status !== "pending" && "text-muted-foreground")}>
+                        <ItemText item={item} jump={jump} />
+                      </span>
+                      {item.status === "pending" && <p className="text-xs text-muted-foreground">{KIND_HELP[itemKind(item)]}</p>}
+                    </div>
+                    {tab !== "pending" && (
+                      <Badge variant={item.status === "pending" ? (isAdvisory(item) ? "secondary" : "destructive") : "outline"}>
+                        {STATUS_TEXT[item.status]}
+                      </Badge>
+                    )}
+                    <div className="flex shrink-0 gap-1">
+                      {canFix(item) && (
+                        <Button size="xs" className={TOUCH} disabled={disabled} onClick={() => fix([item])}>
+                          修复
+                        </Button>
+                      )}
+                      {item.status === "pending" && (
+                        <Button size="xs" variant="outline" className={TOUCH} disabled={disabled} onClick={() => ignore([item])}>
+                          忽略
+                        </Button>
+                      )}
+                      {item.status === "ignored" && (
+                        <Button size="xs" variant="ghost" className={TOUCH} disabled={disabled} onClick={() => unignore([item])}>
+                          撤销忽略
+                        </Button>
+                      )}
+                      {item.status === "fixed" && (
+                        <Button size="xs" variant="ghost" className={TOUCH} disabled={disabled} onClick={() => unfix([item])}>
+                          撤销修复
+                        </Button>
+                      )}
+                    </div>
+                  </li>
+                ))}
+              </ul>
+            </div>
           ))}
           {visible.length > MAX_RENDERED && (
-            <li className="py-1.5 text-muted-foreground">另有 {visible.length - MAX_RENDERED} 条未显示，全选与批量操作包含它们。</li>
+            <p className="py-1.5 text-muted-foreground">另有 {visible.length - MAX_RENDERED} 条未显示，全选与批量操作包含它们。</p>
           )}
-        </ul>
+        </div>
       )}
     </section>
   );

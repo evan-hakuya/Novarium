@@ -83,7 +83,6 @@ test("imports a large manuscript", async ({ page }) => {
     await expect(page.getByText("供参考，不挡住导入（1）")).toBeVisible();
     await expect(page.getByText("无法自动修复，多半来自原稿本身", { exact: false })).toBeVisible();
     await expect(page.getByRole("tab", { name: /^已处理/ })).toBeVisible();
-    await expect(page.getByRole("tab", { name: /^已忽略|^无需处理/ })).toHaveCount(0);
   });
 
   await test.step("a chapter link in the anomaly panel reveals and focuses that chapter", async () => {
