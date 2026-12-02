@@ -1,0 +1,45 @@
+import { describe, expect, it } from "vitest";
+import { assembleText, type AssembleChapter } from "./assemble-text";
+
+const encoder = new TextEncoder();
+
+/** 按给定的字节大小切块，模拟存储返回的数据流。 */
+function streamOf(text: string, size: number) {
+  const bytes = encoder.encode(text);
+  return new ReadableStream<Uint8Array>({
+    start(ctl) {
+      for (let at = 0; at < bytes.byteLength; at += size) ctl.enqueue(bytes.slice(at, at + size));
+      ctl.close();
+    },
+  });
+}
+
+/** 按原文里的正文片段算出章节的字节区间。 */
+function at(text: string, body: string, title: string, volume: string | null = null): AssembleChapter {
+  const start = encoder.encode(text.slice(0, text.indexOf(body))).byteLength;
+  return { title, volume, byteOffset: start, byteLength: body ? encoder.encode(body).byteLength : 0 };
+}
+
+describe("assembleText", () => {
+  const text = "第一卷 起\n第1张 开端\n　　正文一。\n第2章 继续\n　　正文二，\n　　还有一行。\n第二卷 承\n第3章 结尾\n　　正文三。";
+  const chapters = [
+    at(text, "　　正文一。\n", "第1章 开端", "第一卷 起"),
+    at(text, "　　正文二，\n　　还有一行。\n", "第2章 继续", "第一卷 起"),
+    at(text, "　　正文三。", "第3章 结尾", "第二卷 承"),
+  ];
+  const expected =
+    "书名\n作者：某人\n\n第一卷 起\n\n第1章 开端\n\n　　正文一。\n\n第2章 继续\n\n　　正文二，\n　　还有一行。\n\n第二卷 承\n\n第3章 结尾\n\n　　正文三。";
+
+  it("用索引里的标题，卷名只在卷开始处写一次，不论数据怎么切块", async () => {
+    for (const size of [1, 2, 3, 7, 1000]) {
+      const out = await new Response(assembleText(streamOf(text, size), "书名\n作者：某人\n", chapters)).text();
+      expect(out, `size ${size}`).toBe(expected);
+    }
+  });
+
+  it("空章节在结尾也写出标题", async () => {
+    const withEmpty = [...chapters, { title: "后记", volume: "第二卷 承", byteOffset: encoder.encode(text).byteLength, byteLength: 0 }];
+    const out = await new Response(assembleText(streamOf(text, 5), "书名\n", withEmpty)).text();
+    expect(out.endsWith("　　正文三。\n\n后记\n\n")).toBe(true);
+  });
+});

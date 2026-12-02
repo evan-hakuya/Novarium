@@ -9,6 +9,7 @@ import {
   type NumberAnomalyKind,
 } from "@novarium/core/validate";
 import type { AppDeps } from "./app";
+import { assembleText } from "./assemble-text";
 import { books, bookTags, chapters, pendingUploads, versions } from "./db/schema";
 import { deleteStaleFiles, getTags, MAX_INTRO_LENGTH, staleFileEntries } from "./metadata";
 import { currentOriginalKey, isUuid, originalKey, replacementOriginalKey, versionTextKey } from "./storage/keys";
@@ -233,6 +234,33 @@ export function createBookRoutes() {
     const stream = await storage.get(currentOriginalKey(book));
     if (!stream) return c.json({ error: "original_missing" }, 500);
     return new Response(stream, { headers: { "content-type": "application/octet-stream" } });
+  });
+
+  // 整理稿下载：按当前版本的章节索引把标题和正文拼成一份 TXT。
+  app.get("/books/:bookId/text", async (c) => {
+    const bookId = c.req.param("bookId");
+    const { db, storage } = c.get("deps");
+    const book = await db
+      .select({ title: books.title, author: books.author, versionId: books.currentVersionId })
+      .from(books)
+      .where(eq(books.id, bookId))
+      .get();
+    if (!book) return c.json({ error: "not_found" }, 404);
+    const list = await db
+      .select({ title: chapters.title, volume: chapters.volume, byteOffset: chapters.byteOffset, byteLength: chapters.byteLength })
+      .from(chapters)
+      .where(eq(chapters.versionId, book.versionId))
+      .orderBy(chapters.ord);
+    const stream = await storage.get(versionTextKey(bookId, book.versionId));
+    if (!stream) return c.json({ error: "text_missing" }, 500);
+    const head = `${book.title}\n${book.author ? `作者：${book.author}\n` : ""}`;
+    const name = `${book.title}${book.author ? ` - ${book.author}` : ""}.txt`;
+    return new Response(assembleText(stream, head, list), {
+      headers: {
+        "content-type": "text/plain; charset=utf-8",
+        "content-disposition": `attachment; filename*=UTF-8''${encodeURIComponent(name)}`,
+      },
+    });
   });
 
   // 重新整理：浏览器先 PUT 新版本正文，再提交章节索引。

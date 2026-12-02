@@ -253,6 +253,34 @@ test("an AI review item jumps to and highlights its line", async ({ page }) => {
   await expect(mark).toHaveCount(0);
 });
 
+test("the book page downloads the original and the processed text", async ({ page }) => {
+  const text = ["第一卷 风起", "第1章 开端", "　　风吹过山岗。", "第2章 继续", "　　雨落在城里。", "第二卷 云涌", "第3章 天明", "　　天终于亮了。"].join("\n");
+  await login(page);
+  await page.goto("/import");
+  await page.locator("#file").setInputFiles({ name: "下载测试.txt", mimeType: "text/plain", buffer: Buffer.from(text) });
+  await expect(page.getByText("3 章 · 2 卷 · 整理后")).toBeVisible({ timeout: 60_000 });
+  await page.locator("#title").fill("下载测试");
+  await page.locator("#author").fill("某人");
+  await page.getByRole("button", { name: "导入这本书", exact: true }).click();
+  await expect(page).toHaveURL(/\/books\/[^/]+$/, { timeout: 60_000 });
+
+  const original = page.getByRole("link", { name: "下载原稿" });
+  await expect(original).toBeHidden();
+  await page.getByRole("button", { name: "下载", exact: true }).hover();
+  await expect(original).toBeVisible();
+
+  const read = async (name: string) => {
+    const [download] = await Promise.all([page.waitForEvent("download"), page.getByRole("link", { name }).click()]);
+    return { file: download.suggestedFilename(), text: Buffer.concat(await (await download.createReadStream()).toArray()).toString() };
+  };
+  expect(await read("下载原稿")).toEqual({ file: "下载测试.txt", text });
+  // 菜单点过后收起；键盘聚焦也能展开。
+  await page.getByRole("button", { name: "下载", exact: true }).focus();
+  const processed = await read("下载整理稿");
+  expect(processed.file).toBe("下载测试 - 某人.txt");
+  expect(processed.text).toBe("下载测试\n作者：某人\n\n第一卷 风起\n\n第1章 开端\n\n　　风吹过山岗。\n\n第2章 继续\n\n　　雨落在城里。\n\n第二卷 云涌\n\n第3章 天明\n\n　　天终于亮了。");
+});
+
 test("volumes fold their chapters and unfold on a jump", async ({ page }) => {
   // 第二卷缺第 2 章，异常面板可以跳到「第1章 雨夜」。
   const text = ["第一卷 风起", "第1章 开端", "　　正文。", "第2章 继续", "　　正文。", "第二卷 云涌", "第1章 雨夜", "　　正文。", "第3章 天明", "　　正文。"].join("\n");

@@ -14,7 +14,7 @@ import { ChapterBrowser, ChapterText } from "@/components/chapter-browser";
 import { BookMetadataPanel } from "@/components/book-metadata";
 import { ItemText } from "@/components/number-review-panel";
 import { STEPS } from "@/components/process-options-form";
-import { Button } from "@/components/ui/button";
+import { Button, buttonVariants } from "@/components/ui/button";
 import { clearJustImported, peekJustImported } from "@/lib/import-notice";
 import { isAdvisory, itemKind, pendingOrders, reviewNumbers, type ReviewKind } from "@/lib/number-review";
 
@@ -112,11 +112,14 @@ function BookDetail({ bookId, data }: { bookId: string; data: BookDetailData }) 
           </div>
         }
         extraActions={
-          <Button size="sm" variant="outline" asChild>
-            <Link to="/books/$bookId/reprocess" params={{ bookId }}>
-              重新整理
-            </Link>
-          </Button>
+          <>
+            <DownloadMenu bookId={bookId} originalName={book.originalName} />
+            <Button size="sm" variant="outline" asChild>
+              <Link to="/books/$bookId/reprocess" params={{ bookId }}>
+                重新整理
+              </Link>
+            </Button>
+          </>
         }
       />
       <NumberNotice
@@ -137,6 +140,37 @@ function BookDetail({ bookId, data }: { bookId: string; data: BookDetailData }) 
         revealTarget="list"
         renderContent={(c) => <RemoteChapter bookId={bookId} order={c.order} />}
       />
+    </div>
+  );
+}
+
+/** 「下载」：悬停、键盘聚焦或点按时展开「下载原稿」「下载整理稿」。 */
+function DownloadMenu({ bookId, originalName }: { bookId: string; originalName: string }) {
+  const [open, setOpen] = useState(false);
+  const item = `${buttonVariants({ variant: "ghost", size: "sm" })} justify-start pointer-coarse:h-11`;
+  return (
+    <div
+      className="group/download relative"
+      onBlur={(e) => !e.currentTarget.contains(e.relatedTarget) && setOpen(false)}
+      onKeyDown={(e) => e.key === "Escape" && setOpen(false)}
+    >
+      <Button size="sm" variant="outline" aria-expanded={open} aria-controls="download-menu" onClick={() => setOpen((o) => !o)}>
+        下载
+      </Button>
+      {/* pt-1 让鼠标从按钮移到菜单时不离开悬停区域。 */}
+      <div
+        id="download-menu"
+        className={`absolute top-full left-0 z-20 pt-1 group-hover/download:visible group-focus-within/download:visible ${open ? "visible" : "invisible"}`}
+      >
+        <div className="flex w-max flex-col rounded-lg border bg-popover p-1 text-popover-foreground shadow-md">
+          <a className={item} href={`/api/admin/books/${bookId}/original`} download={originalName} onClick={() => setOpen(false)}>
+            下载原稿
+          </a>
+          <a className={item} href={`/api/admin/books/${bookId}/text`} download onClick={() => setOpen(false)}>
+            下载整理稿
+          </a>
+        </div>
+      </div>
     </div>
   );
 }
