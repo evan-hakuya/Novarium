@@ -3,12 +3,10 @@ import { useQuery } from "@tanstack/react-query";
 import { getRouteApi, Link } from "@tanstack/react-router";
 import type { ProcessOptions } from "@novarium/core";
 import {
-  clearJustImported,
   describeError,
   fetchBook,
   fetchChapter,
   formatBytes,
-  peekJustImported,
   type BookDetail as BookDetailData,
 } from "@/api/books";
 import { fetchScrapeStatus, scrapeStatusQueryKey } from "@/api/scrape";
@@ -17,6 +15,7 @@ import { BookMetadataPanel } from "@/components/book-metadata";
 import { ItemText } from "@/components/number-review-panel";
 import { STEPS } from "@/components/process-options-form";
 import { Button } from "@/components/ui/button";
+import { clearJustImported, peekJustImported } from "@/lib/import-notice";
 import { isAdvisory, itemKind, pendingOrders, reviewNumbers, type ReviewKind } from "@/lib/number-review";
 
 const route = getRouteApi("/owner/books/$bookId");
@@ -24,6 +23,8 @@ const route = getRouteApi("/owner/books/$bookId");
 export function BookPage() {
   const { bookId } = route.useParams();
   const detail = useQuery({ queryKey: ["books", bookId], queryFn: () => fetchBook(bookId) });
+  // 加载中或出错离开时也清空一次性导入提示，避免下次打开同一本书残留。
+  useEffect(() => () => clearJustImported(bookId), [bookId]);
 
   if (detail.isPending) return <p className="text-sm text-muted-foreground">加载中</p>;
   if (detail.isError) return <p className="text-sm text-destructive">{describeError(detail.error)}</p>;
@@ -68,7 +69,7 @@ function BookDetail({ bookId, data }: { bookId: string; data: BookDetailData }) 
             </Link>
             {scrapeStatus.data?.configured ? (
               <button type="button" className="underline underline-offset-2" onClick={() => setScraping(true)}>
-                刮削资料
+                刮削
               </button>
             ) : (
               <Link to="/settings" className="underline underline-offset-2">

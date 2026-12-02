@@ -9,7 +9,6 @@ import {
   findDuplicates,
   formatBytes,
   importBook,
-  markJustImported,
   MAX_UPLOAD_BYTES,
   saveNewVersion,
   type DuplicateBook,
@@ -35,6 +34,7 @@ import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { Textarea } from "@/components/ui/textarea";
 import { guessBookName } from "@/lib/book-name";
+import { markJustImported } from "@/lib/import-notice";
 import { countPending, reviewNumbers } from "@/lib/number-review";
 import { volumeNames } from "@/lib/process";
 import { useAiReview } from "@/lib/use-ai-review";
@@ -109,9 +109,10 @@ export function ImportPage() {
   const [phoneStep, setPhoneStep] = useState(1);
   // 导入完成后立即置 true，让跳转书详情页不触发离开确认。
   const importedRef = useRef(false);
+  const shouldBlockLeave = useCallback(() => !!preview && !importedRef.current, [preview]);
   const blocker = useBlocker({
-    shouldBlockFn: () => !!preview && !importedRef.current,
-    enableBeforeUnload: () => !!preview && !importedRef.current,
+    shouldBlockFn: shouldBlockLeave,
+    enableBeforeUnload: shouldBlockLeave,
     disabled: !preview,
     withResolver: true,
   });

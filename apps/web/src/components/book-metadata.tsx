@@ -47,16 +47,15 @@ export function BookMetadataPanel({
   onScrapeOpenChange,
 }: {
   book: Book;
-  scrapeOpen?: boolean;
-  onScrapeOpenChange?: (open: boolean) => void;
+  scrapeOpen: boolean;
+  onScrapeOpenChange: (open: boolean) => void;
 }) {
   const queryClient = useQueryClient();
   const navigate = useNavigate();
   const [editing, setEditing] = useState(false);
   const [draft, setDraft] = useState<BookMetadata>(() => pick(book));
-  const [ownScraping, setOwnScraping] = useState(false);
-  const scraping = scrapeOpen ?? ownScraping;
-  const setScraping = onScrapeOpenChange ?? setOwnScraping;
+  const scraping = scrapeOpen;
+  const setScraping = onScrapeOpenChange;
   const [confirmDelete, setConfirmDelete] = useState(false);
   const [coverError, setCoverError] = useState<string | null>(null);
   // 没有填写刮削源密钥时不显示刮削入口。

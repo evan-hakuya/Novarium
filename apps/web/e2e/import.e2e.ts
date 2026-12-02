@@ -482,6 +482,12 @@ test("guards leaving an unsaved import and shows a one-time success message afte
 
   // 没有载入原稿时直接离开，不弹窗。
   await page.goto("/import");
+  const beforeUnloadEmpty = await page.evaluate(() => {
+    const event = new Event("beforeunload", { cancelable: true });
+    window.dispatchEvent(event);
+    return event.defaultPrevented;
+  });
+  expect(beforeUnloadEmpty).toBe(false);
   await page.getByRole("link", { name: "← 书库" }).click();
   await expect(page).toHaveURL(/\/$/);
 
@@ -493,6 +499,12 @@ test("guards leaving an unsaved import and shows a one-time success message afte
     buffer: Buffer.from("第1章 开端\n　　第一段。\n"),
   });
   await expect(page.getByText("1 章 · 整理后")).toBeVisible({ timeout: 60_000 });
+  const beforeUnloadUnsaved = await page.evaluate(() => {
+    const event = new Event("beforeunload", { cancelable: true });
+    window.dispatchEvent(event);
+    return event.defaultPrevented;
+  });
+  expect(beforeUnloadUnsaved).toBe(true);
 
   await page.getByRole("link", { name: "← 书库" }).click();
   const leaveDialog = page.getByRole("dialog", { name: "离开导入页？" });

@@ -99,7 +99,7 @@ export function NumberReviewPanel({
   const [tab, setTab] = useState<Tab>(counts.pending > 0 ? "pending" : "all");
   const [kind, setKind] = useState<KindTab>("all");
   const [checked, setChecked] = useState<Set<string>>(new Set());
-  const [announcement, setAnnouncement] = useState("");
+  const [announcement, setAnnouncement] = useState({ text: "", seq: 0 });
   const rowId = useId();
   // 第一行按处理状态筛选，第二行在其中按异常类型筛选。
   const inStatus = useMemo(() => items.filter((i) => inTab(tab, i)), [items, tab]);
@@ -129,7 +129,8 @@ export function NumberReviewPanel({
 
   const announce = (verb: string, list: ReviewItem[]) => {
     if (list.length === 0) return;
-    setAnnouncement(list.length === 1 ? `${verb}：${itemLabel(list[0]!, chapterTitle)}` : `${verb} ${list.length} 处异常`);
+    const text = list.length === 1 ? `${verb}：${itemLabel(list[0]!, chapterTitle)}` : `${verb} ${list.length} 处异常`;
+    setAnnouncement((prev) => ({ text, seq: prev.seq + 1 }));
   };
 
   // 章节序号异常按 key 记录；AI 复核结果按行记录（见 lib/ai-review.ts）。
@@ -212,7 +213,7 @@ export function NumberReviewPanel({
   return (
     <section className="flex flex-col gap-3 rounded-xl border p-4 text-sm">
       <p role="status" aria-live="polite" aria-atomic="true" className="sr-only">
-        {announcement}
+        {announcement.text && <span key={announcement.seq}>{announcement.text}</span>}
       </p>
       {header(items.length === 0 ? "没有发现异常" : pendingSummary(countPending(items), counts.pending))}
       {items.length > 0 && (
