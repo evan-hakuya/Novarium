@@ -1,5 +1,7 @@
 import { DEFAULT_PROCESS_OPTIONS } from "@novarium/core/validate";
+import { eq } from "drizzle-orm";
 import { beforeEach, describe, expect, it } from "vitest";
+import { versions } from "./db/schema";
 import { originalKey, replacementOriginalKey, versionTextKey } from "./storage/keys";
 import { createTestApp, ownerCookieHeader } from "./test-app";
 
@@ -74,6 +76,19 @@ describe("重新整理", () => {
     const res = await app.fetchApi(`/api/admin/books/${bookId}/original`, { headers: { cookie } });
     expect(new Uint8Array(await res.arrayBuffer())).toEqual(original);
     expect((await app.fetchApi(`/api/admin/books/${bookId}/original`)).status).toBe(401);
+  });
+
+  it("书详情补齐早期版本整理选项中缺少的字段", async () => {
+    // 早期版本没有序号修复、行级修正与本书正则模式的记录，还带着已废弃的 reorderByNumber。
+    const old: Record<string, unknown> = { ...DEFAULT_PROCESS_OPTIONS, filterWords: ["加群"], reorderByNumber: true };
+    for (const key of ["numberFixes", "numberIgnores", "lineOverrides", "lineIgnores", "chapterPatternMode"]) delete old[key];
+    await app.deps.db.update(versions).set({ options: old }).where(eq(versions.id, oldVersionId));
+    expect((await detail()).version.options).toEqual({
+      ...DEFAULT_PROCESS_OPTIONS,
+      filterWords: ["加群"],
+      // 那时本书正则会替换内置规则。
+      chapterPatternMode: "replace",
+    });
   });
 
   it("切换到新版本，删除旧版本的正文与索引，原稿不变", async () => {
