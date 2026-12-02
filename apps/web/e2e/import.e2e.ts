@@ -692,3 +692,26 @@ test("admin UI polish: 24h dates, collapsed details, unified settings save, and 
   await issuesToggle.click();
   await expect(page.getByRole("link", { name: "请假条提示测试" })).toBeVisible();
 });
+
+test("the theme follows the browser until the owner picks one", async ({ page }) => {
+  await page.emulateMedia({ colorScheme: "dark" });
+  await login(page);
+  const html = page.locator("html");
+  const toggle = page.getByRole("button", { name: /^主题：/ });
+  await expect(html).toHaveClass(/dark/);
+  await expect(toggle).toHaveAccessibleName("主题：跟随系统，点击切换为浅色");
+  // 跟随系统时，浏览器换成浅色，页面立即跟着变。
+  await page.emulateMedia({ colorScheme: "light" });
+  await expect(html).not.toHaveClass(/dark/);
+
+  await toggle.click();
+  await expect(toggle).toHaveAccessibleName(/^主题：浅色/);
+  await toggle.click();
+  await expect(html).toHaveClass(/dark/);
+  // 手动选的深色在刷新后保留，且不受浏览器设置影响。
+  await page.reload();
+  await expect(html).toHaveClass(/dark/);
+  await expect(toggle).toHaveAccessibleName(/^主题：深色/);
+  await toggle.click();
+  await expect(html).not.toHaveClass(/dark/);
+});

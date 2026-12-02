@@ -9,7 +9,8 @@ import {
   useNavigate,
   Link,
 } from "@tanstack/react-router";
-import { LogOutIcon } from "lucide-react";
+import { LogOutIcon, MonitorIcon, MoonIcon, SunIcon } from "lucide-react";
+import { useTheme, type Theme } from "@/lib/theme";
 import { fetchSession, logout, sessionQueryKey } from "./api/auth";
 import { Button } from "./components/ui/button";
 import { BookPage } from "./pages/book";
@@ -23,6 +24,13 @@ import { TokensPage } from "./pages/tokens";
 interface RouterContext {
   queryClient: QueryClient;
 }
+
+/** 主题按钮依次切换：跟随系统 → 浅色 → 深色。 */
+const themeButton: Record<Theme, { label: string; Icon: typeof SunIcon; next: Theme }> = {
+  system: { label: "跟随系统", Icon: MonitorIcon, next: "light" },
+  light: { label: "浅色", Icon: SunIcon, next: "dark" },
+  dark: { label: "深色", Icon: MoonIcon, next: "system" },
+};
 
 const getSession = (queryClient: QueryClient) =>
   queryClient.fetchQuery({ queryKey: sessionQueryKey, queryFn: fetchSession, staleTime: 30_000 });
@@ -61,6 +69,8 @@ const ownerRoute = createRoute({
 function OwnerLayout() {
   const queryClient = useQueryClient();
   const navigate = useNavigate();
+  const [theme, setTheme] = useTheme();
+  const { label, Icon, next } = themeButton[theme];
 
   async function onLogout() {
     await logout();
@@ -88,10 +98,22 @@ function OwnerLayout() {
             </Link>
           </nav>
         </div>
-        <Button variant="ghost" size="sm" className="pointer-coarse:min-h-11 max-sm:size-11 max-sm:px-0" aria-label="退出登录" onClick={onLogout}>
-          <LogOutIcon aria-hidden className="size-5 sm:hidden" />
-          <span className="max-sm:hidden">退出登录</span>
-        </Button>
+        <div className="flex shrink-0 items-center gap-1">
+          <Button
+            variant="ghost"
+            size="sm"
+            className="size-11 px-0 sm:size-9"
+            aria-label={`主题：${label}，点击切换为${themeButton[next].label}`}
+            title={`主题：${label}`}
+            onClick={() => setTheme(next)}
+          >
+            <Icon aria-hidden className="size-5" />
+          </Button>
+          <Button variant="ghost" size="sm" className="pointer-coarse:min-h-11 max-sm:size-11 max-sm:px-0" aria-label="退出登录" onClick={onLogout}>
+            <LogOutIcon aria-hidden className="size-5 sm:hidden" />
+            <span className="max-sm:hidden">退出登录</span>
+          </Button>
+        </div>
       </header>
       <main className="mx-auto max-w-5xl p-6">
         <Outlet />
