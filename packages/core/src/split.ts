@@ -170,6 +170,7 @@ const MAIN_STYLE_SHARE = 0.9;
 function demoteMixedNumberTitles(lines: string[], kinds: Map<number, TitleKind>, custom: ((line: string) => boolean) | null): number[] {
   const numbered = [...kinds]
     .filter(([i, kind]) => kind === "chapter" && extractChapterOrder(lines[i]!.trim()) !== null)
+    // 内置规则中不以「第」开头、又有序号的标题只有「1.」式（「12章 xxx」「Chapter 12」不算标题）。
     .map(([i]) => ({ i, di: lines[i]!.trim().startsWith("第") }))
     .sort((a, b) => a.i - b.i);
   if (numbered.filter((n) => n.di).length < MAIN_STYLE_SHARE * numbered.length) return [];

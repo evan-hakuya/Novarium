@@ -1,6 +1,7 @@
 import { describe, expect, it } from "vitest";
 import { checkChapterPattern, findCandidateLines, PREFACE_TITLE, splitChapters, WHOLE_BOOK_TITLE } from "./split";
 import { readChapter } from "./test-helpers";
+import { isChapterTitleLine } from "./vendor/novel-processor/regex";
 
 const builtin = { chapterPattern: null };
 
@@ -116,6 +117,9 @@ describe("splitChapters", () => {
     const text = ["第一章 开端", "　　内容。", "第二节是现代文，没有抽背！", "第二部 风起，云涌", "第二章 继续", "　　内容。"].join("\n");
     // 「第二部 风起，云涌」标记后有空格，仍是卷标题。
     expect(splitChapters(text, builtin).map((c) => [c.title, c.volume])).toEqual([["第一章 开端", null], ["第二章 继续", "第二部 风起，云涌"]]);
+    // 走章节判断的反例：「第二节 风起，云涌」标记后有空格，仍是标题。
+    expect(isChapterTitleLine("第二节 风起，云涌", "章")).toBe(true);
+    expect(isChapterTitleLine("第二节是现代文，没有抽背！", "章")).toBe(false);
   });
 
   it("does not treat 章节 as an inline chapter title", () => {
