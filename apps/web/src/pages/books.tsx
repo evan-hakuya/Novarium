@@ -125,7 +125,7 @@ export function BooksPage() {
                     <Button
                       key={value}
                       size="xs"
-                      variant={on ? "secondary" : "ghost"}
+                      variant={on ? "default" : "ghost"}
                       aria-pressed={on}
                       className="pointer-coarse:h-11"
                       onClick={() => toggleFilter(group.key, value)}
