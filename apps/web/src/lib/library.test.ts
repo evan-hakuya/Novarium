@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { filterBooks, hasHealthIssues, healthTexts, sortBooks } from "./library";
+import { filterBooks, filterOptions, hasHealthIssues, healthTexts, matchesFilters, sortBooks } from "./library";
 
 const book = (title: string, updatedAt: string, extra: Partial<Parameters<typeof healthTexts>[0]> & { author?: string; aliases?: string[] } = {}) => ({
   title,
@@ -43,5 +43,40 @@ describe("书库筛选与排序", () => {
     expect(hasHealthIssues(books[1]!)).toBe(true);
     expect(hasHealthIssues(books[2]!)).toBe(true);
     expect(hasHealthIssues({ chapterCount: 3, health: null })).toBe(false);
+  });
+});
+
+describe("按刮削字段筛选", () => {
+  const scraped = (genre: string | null, extra: { subgenre?: string; status?: "ongoing" | "completed"; ref?: string; audience?: string; tags?: string[] } = {}) => ({
+    genre,
+    subgenre: extra.subgenre ?? null,
+    serialStatus: extra.status ?? null,
+    scrapeRef: extra.ref ?? null,
+    facets: extra.audience ? [{ key: "audience", label: "Audience", value: extra.audience, raw: extra.audience.toLowerCase() }, { key: "signed", label: "Signed", value: "Signed", raw: "true" }] : null,
+    tags: extra.tags ?? [],
+  });
+  const a = scraped("玄幻", { subgenre: "异世大陆", status: "completed", ref: "qidian/1", audience: "Male", tags: ["系统", "穿越"] });
+  const b = scraped("言情", { status: "ongoing", ref: "jjwxc/2", tags: ["穿越"] });
+  const c = scraped(null);
+
+  it("列出每组的值与书数，没有值的组不列出", () => {
+    expect(filterOptions([a, b, c])).toEqual([
+      { key: "genre", label: "分类", values: [{ value: "玄幻", count: 1 }, { value: "言情", count: 1 }, { value: "异世大陆", count: 1 }] },
+      { key: "status", label: "连载状态", values: expect.arrayContaining([{ value: "完结", count: 1 }, { value: "连载", count: 1 }]) },
+      { key: "platform", label: "平台", values: expect.arrayContaining([{ value: "起点", count: 1 }, { value: "晋江", count: 1 }]) },
+      { key: "audience", label: "读者", values: [{ value: "男频", count: 1 }] },
+      { key: "tag", label: "标签", values: [{ value: "穿越", count: 2 }, { value: "系统", count: 1 }] },
+    ]);
+    expect(filterOptions([c])).toEqual([]);
+  });
+
+  it("同组任一满足，不同组都要满足；子分类也算分类", () => {
+    const pick = (filters: Parameters<typeof matchesFilters>[1]) => [a, b, c].filter((x) => matchesFilters(x, filters));
+    expect(pick({})).toHaveLength(3);
+    expect(pick({ tag: ["穿越"] })).toEqual([a, b]);
+    expect(pick({ genre: ["异世大陆"] })).toEqual([a]);
+    expect(pick({ genre: ["玄幻", "言情"], status: ["连载"] })).toEqual([b]);
+    expect(pick({ audience: ["男频"], platform: ["晋江"] })).toEqual([]);
+    expect(pick({ tag: [] })).toHaveLength(3);
   });
 });

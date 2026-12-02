@@ -715,3 +715,45 @@ test("the theme follows the browser until the owner picks one", async ({ page })
   await toggle.click();
   await expect(html).not.toHaveClass(/dark/);
 });
+
+test("the library filters by scraped genre, status, platform, audience and tags", async ({ page }) => {
+  const book = (id: string, title: string, extra: Record<string, unknown>) => ({
+    id, title, author: "", aliases: [], chapterCount: 10, textSize: 1000, coverKey: null,
+    createdAt: "2026-12-01T00:00:00Z", updatedAt: "2026-12-01T00:00:00Z", processedAt: "2026-12-01T00:00:00Z",
+    health: { anomalies: {}, emptyChapters: 0 }, genre: null, subgenre: null, serialStatus: null, scrapeRef: null, facets: null, tags: [],
+    ...extra,
+  });
+  // 只拦截书库列表：三本合成的书，刮削字段各不相同。
+  await page.route("**/api/admin/books", (route) =>
+    route.request().method() === "GET"
+      ? route.fulfill({ json: { books: [
+          book("a", "甲书", { genre: "玄幻", serialStatus: "completed", scrapeRef: "qidian/1", tags: ["系统", "穿越"],
+            facets: [{ key: "audience", label: "Audience", value: "Male", raw: "male" }] }),
+          book("b", "乙书", { genre: "言情", serialStatus: "ongoing", scrapeRef: "jjwxc/2", tags: ["穿越"] }),
+          book("c", "丙书", {}),
+        ] } })
+      : route.fallback(),
+  );
+  await login(page);
+  await page.goto("/");
+  const titles = page.getByRole("listitem").locator("span.font-medium");
+  const toggle = page.getByRole("button", { name: /^筛选/ });
+  await expect(toggle).toHaveAttribute("aria-expanded", "false");
+  await toggle.click();
+  const panel = page.getByRole("region", { name: "按书目信息筛选" });
+  await expect(panel.getByRole("group", { name: "读者" })).toContainText("男频");
+
+  await panel.getByRole("group", { name: "标签" }).getByRole("button", { name: /^穿越/ }).click();
+  await expect(titles).toHaveText(["甲书", "乙书"]);
+  // 不同组同时满足。
+  await panel.getByRole("group", { name: "平台" }).getByRole("button", { name: /^晋江/ }).click();
+  await expect(titles).toHaveText(["乙书"]);
+  await expect(toggle).toHaveText("筛选（2）");
+  await panel.getByRole("group", { name: "读者" }).getByRole("button", { name: /^男频/ }).click();
+  await expect(page.getByText("没有符合所选筛选的书。")).toBeVisible();
+  await panel.getByRole("button", { name: "清除筛选" }).click();
+  await expect(titles).toHaveCount(3);
+
+  await page.setViewportSize({ width: 390, height: 844 });
+  expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(390);
+});
