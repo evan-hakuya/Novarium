@@ -261,3 +261,25 @@ test("the scrape dialog tells which requests cost points", async ({ page }) => {
   await expect(dialog.getByRole("button").filter({ hasText: "归藏" }).filter({ hasNotText: "外传" })).toContainText("详情已缓存，不消耗点数");
   await expect(other).not.toContainText("已缓存");
 });
+
+test("the header stays on one line on phones", async ({ page }) => {
+  await login(page);
+  for (const width of [320, 390]) {
+    await page.setViewportSize({ width, height: 800 });
+    await page.goto("/");
+    const header = page.locator("header");
+    // 每个导航项与品牌的文字只占一行：文字范围的行框只有一个（同一行内的多个片段顶边相同）。
+    for (const item of [header.locator("h1"), ...(await header.locator("nav a").all())]) {
+      const lines = await item.evaluate((el) => {
+        const range = document.createRange();
+        range.selectNodeContents(el);
+        return new Set([...range.getClientRects()].filter((r) => r.width > 0).map((r) => Math.round(r.top))).size;
+      });
+      expect(lines, await item.textContent() ?? "").toBe(1);
+    }
+    expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(width);
+    const logout = header.getByRole("button", { name: "退出登录" });
+    const box = (await logout.boundingBox())!;
+    expect(Math.min(box.width, box.height)).toBeGreaterThanOrEqual(44);
+  }
+});
