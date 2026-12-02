@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useRef, useState, type ReactNode } from "react";
+import { createContext, useContext, useEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import { ChevronRightIcon } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { cn } from "@/lib/utils";
@@ -15,6 +15,9 @@ export interface ChapterItem {
 /** 正文区域自己滚动（宽屏两栏）；窄屏一栏时由页面滚动。 */
 const scrollsItself = (el: Element) => getComputedStyle(el).overflowY === "auto";
 
+/** 窄屏正文的吸底工具栏通过此上下文返回章节列表。 */
+const BackToListContext = createContext<(() => void) | null>(null);
+
 /**
  * 左侧章节列表、右侧章节正文。正文由调用方按章节渲染。
  * 窄屏（md 以下）只显示一栏：先显示列表，选中章节后显示正文，「← 章节列表」返回。
@@ -23,8 +26,9 @@ const scrollsItself = (el: Element) => getComputedStyle(el).overflowY === "auto"
  * 打开或跳转到收起的卷中的章节时，这一卷自动展开。
  * 传入 selected 与 onSelect 时由调用方控制当前章节；flagged 中的章节（挡住导入的异常）用琥珀色 ⚠ 标出，
  * noted 中的章节（只供参考的异常，如缺号）用中性的 ⓘ 标出。
- * revealKey 每变一次（例如从异常面板跳转），就把正文滚入视口并把焦点移到章节标题。
- * 正文中有高亮行（[data-highlight]，见 ChapterText 的 highlight）时，改为滚到并聚焦这一行。
+ * revealKey 每变一次（例如从异常面板跳转），就滚入视口并聚焦目标：
+ * 宽屏总是滚到正文（有 [data-highlight] 时滚到高亮行，否则滚到章节标题）；
+ * 窄屏按 revealTarget 决定停在章节列表（"list"）还是打开正文（"content"）。
  */
 export function ChapterBrowser({
   chapters,
@@ -34,6 +38,7 @@ export function ChapterBrowser({
   flagged,
   noted,
   revealKey,
+  revealTarget = "content",
 }: {
   chapters: ChapterItem[];
   renderContent: (chapter: ChapterItem) => ReactNode;
@@ -42,6 +47,8 @@ export function ChapterBrowser({
   flagged?: ReadonlySet<number>;
   noted?: ReadonlySet<number>;
   revealKey?: number;
+  /** 窄屏外部跳转时的目标："list" 停在章节列表并聚焦该章；"content" 打开正文（用于正文高亮行）。 */
+  revealTarget?: "list" | "content";
 }) {
   const [own, setOwn] = useState(0);
   const selected = controlled ?? own;
@@ -83,13 +90,12 @@ export function ChapterBrowser({
   const [reading, setReading] = useState(false);
   const shown = useRef({ selected, reading });
 
-  // 换章（含外部跳转）：正文从头开始，列表滚到这一章，窄屏切到正文。首次渲染不滚动，避免页面跳动。
+  // 换章（含外部跳转）：正文从头开始，列表滚到这一章。首次渲染不滚动，避免页面跳动。
   useEffect(() => {
     if (shown.current.selected === selected) return;
     shown.current.selected = selected;
     listRef.current?.querySelector(`[data-order="${selected}"]`)?.scrollIntoView({ block: "nearest" });
     articleRef.current?.scrollTo({ top: 0 });
-    setReading(true);
   }, [selected]);
 
   // 窄屏切换栏后，把页面滚到正文开头，或滚回列表中的当前章。
@@ -101,17 +107,26 @@ export function ChapterBrowser({
     else listRef.current?.querySelector(`[data-order="${selected}"]`)?.scrollIntoView({ block: "center" });
   }, [reading, selected]);
 
-  // 外部跳转：窄屏先切到正文，正文显示后再滚动并聚焦，跳到当前章时也有反馈。
+  // 外部跳转：窄屏按 revealTarget 切到列表或正文，可见后再滚动并聚焦，跳到当前章时也有反馈。
   const reveal = useRef({ seen: revealKey, pending: false });
   useEffect(() => {
-    if (revealKey !== reveal.current.seen) {
-      reveal.current = { seen: revealKey, pending: true };
-      setReading(true);
-    }
-    if (!reveal.current.pending || !reading) return;
-    reveal.current.pending = false;
     const article = articleRef.current;
     if (!article) return;
+    const desktop = scrollsItself(article);
+    const wantReading = revealTarget === "content";
+    if (revealKey !== reveal.current.seen) {
+      reveal.current = { seen: revealKey, pending: true };
+      if (!desktop) setReading(wantReading);
+    }
+    if (!reveal.current.pending) return;
+    if (!desktop && reading !== wantReading) return;
+    reveal.current.pending = false;
+    if (!desktop && !wantReading) {
+      const item = listRef.current?.querySelector<HTMLElement>(`[data-order="${selected}"]`);
+      item?.scrollIntoView({ block: "center" });
+      item?.focus({ preventScroll: true });
+      return;
+    }
     const mark = article.querySelector<HTMLElement>("[data-highlight]");
     if (mark) {
       mark.scrollIntoView({ block: "center" });
@@ -119,19 +134,20 @@ export function ChapterBrowser({
       return;
     }
     // 宽屏正文自己滚动：跳到已选中的章节时 selected 不变，要在这里把正文滚回开头。
-    if (scrollsItself(article)) {
+    if (desktop) {
       article.scrollTo({ top: 0 });
       rootRef.current?.scrollIntoView({ block: "start" });
     } else article.scrollIntoView({ block: "start" });
     headingRef.current?.focus({ preventScroll: true });
-  }, [revealKey, reading]);
+  }, [revealKey, reading, revealTarget, selected]);
 
   return (
     <div
       ref={rootRef}
       className="scroll-mt-4 rounded-xl border md:grid md:h-[70svh] md:grid-cols-[minmax(10rem,16rem)_1fr] md:overflow-hidden"
     >
-      <ol ref={listRef} className={cn("max-h-[60svh] overflow-y-auto py-2 text-sm md:max-h-none md:border-r", reading && "max-md:hidden")}>
+      {/* relative 作为包含块，避免内部 sr-only 绝对定位节点溢出并撑长整页滚动高度。 */}
+      <ol ref={listRef} className={cn("relative max-h-[60svh] overflow-y-auto py-2 text-sm md:max-h-none md:border-r", reading && "max-md:hidden")}>
         {chapters.map((c, i) => {
           const hidden = groups[i] != null && collapsed.has(groups[i]!);
           if (hidden && groups[i] !== i) return null;
@@ -178,19 +194,25 @@ export function ChapterBrowser({
       <article
         ref={articleRef}
         data-chapter-scroll
-        className={cn("scroll-mt-4 px-4 pt-4 md:overflow-y-auto md:px-6 md:pt-6", !reading && "max-md:hidden")}
+        className={cn(
+          "scroll-mt-4 px-4 pt-4 md:overflow-y-auto md:px-6 md:pt-6 [&:has([data-chapter-footer])>[data-fallback-back]]:hidden",
+          !reading && "max-md:hidden",
+        )}
       >
-        <Button variant="ghost" size="sm" className="-ml-2 mb-2 pointer-coarse:h-11 md:hidden" onClick={() => setReading(false)}>
+        {/* 正文加载中或出错时没有吸底工具栏，用此按钮返回章节列表；有吸底工具栏时由 CSS 隐藏。 */}
+        <Button data-fallback-back variant="ghost" size="sm" className="-ml-2 mb-2 pointer-coarse:h-11 md:hidden" onClick={() => setReading(false)}>
           ← 章节列表
         </Button>
-        {current && (
-          <>
-            <h2 ref={headingRef} tabIndex={-1} className="mb-4 font-heading text-lg font-semibold outline-none">
-              {current.title}
-            </h2>
-            {renderContent(current)}
-          </>
-        )}
+        <BackToListContext.Provider value={() => setReading(false)}>
+          {current && (
+            <>
+              <h2 ref={headingRef} tabIndex={-1} className="mb-4 font-heading text-lg font-semibold outline-none">
+                {current.title}
+              </h2>
+              {renderContent(current)}
+            </>
+          )}
+        </BackToListContext.Provider>
       </article>
     </div>
   );
@@ -285,6 +307,7 @@ export function locateLine(text: string, line: string, starts = pageStarts(text)
  * 调用方要在每次跳转时换 key 重新挂载，使初始页指向高亮行。
  */
 export function ChapterText({ text, highlight }: { text: string; highlight?: string }) {
+  const backToList = useContext(BackToListContext);
   const starts = useMemo(() => pageStarts(text), [text]);
   const hit = useMemo(() => (highlight ? locateLine(text, highlight, starts) : null), [text, highlight, starts]);
   const [page, setPage] = useState(() => hit?.page ?? 0);
@@ -296,7 +319,6 @@ export function ChapterText({ text, highlight }: { text: string; highlight?: str
     setPage(0);
   }
 
-  if (!text) return <div className="pb-6 text-muted-foreground">（本章没有正文）</div>;
   const current = Math.min(page, starts.length - 1);
   const pageStart = starts[current]!;
   const pageEnd = starts[current + 1] ?? text.length;
@@ -311,6 +333,46 @@ export function ChapterText({ text, highlight }: { text: string; highlight?: str
     if (scrollsItself(scroller)) scroller.scrollTo({ top: 0 });
     else scroller.scrollIntoView({ block: "start" });
   };
+
+  // 固定在正文区域底部的工具栏，滚动到任何位置都能翻页或在窄屏返回章节列表。
+  // --phone-bar-h：手机导入页底栏的高度，工具栏停在它上方。
+  const footer = (
+    <div
+      data-chapter-footer
+      className="sticky bottom-[var(--phone-bar-h,0px)] -mx-4 flex flex-wrap items-center justify-between gap-2 border-t bg-background/95 px-4 py-2 text-sm text-muted-foreground backdrop-blur md:-mx-6 md:px-6"
+    >
+      <div className="flex items-center gap-2">
+        {backToList && (
+          <Button variant="ghost" size="sm" className="-ml-2 pointer-coarse:h-11 md:hidden" onClick={backToList}>
+            ← 章节列表
+          </Button>
+        )}
+        <span>本章 {text.length.toLocaleString()} 字</span>
+      </div>
+      {pages > 1 && (
+        <div className="flex items-center gap-2">
+          <Button size="sm" variant="outline" disabled={current === 0} onClick={() => go(current - 1)}>
+            上一页
+          </Button>
+          <span>
+            第 {current + 1} / {pages} 页
+          </span>
+          <Button size="sm" variant="outline" disabled={current === pages - 1} onClick={() => go(current + 1)}>
+            下一页
+          </Button>
+        </div>
+      )}
+    </div>
+  );
+
+  if (!text) {
+    return (
+      <div>
+        <div className="pb-6 text-muted-foreground">（本章没有正文）</div>
+        {footer}
+      </div>
+    );
+  }
 
   return (
     <div ref={topRef}>
@@ -327,24 +389,7 @@ export function ChapterText({ text, highlight }: { text: string; highlight?: str
           body
         )}
       </div>
-      {/* 固定在正文区域底部的工具栏，滚动到任何位置都能翻页。 */}
-      {/* --phone-bar-h：手机导入页底栏的高度，工具栏停在它上方。 */}
-      <div className="sticky bottom-[var(--phone-bar-h,0px)] -mx-4 flex items-center justify-between gap-2 border-t bg-background/95 px-4 py-2 text-sm text-muted-foreground backdrop-blur md:-mx-6 md:px-6">
-        <span>本章 {text.length.toLocaleString()} 字</span>
-        {pages > 1 && (
-          <div className="flex items-center gap-2">
-            <Button size="sm" variant="outline" disabled={current === 0} onClick={() => go(current - 1)}>
-              上一页
-            </Button>
-            <span>
-              第 {current + 1} / {pages} 页
-            </span>
-            <Button size="sm" variant="outline" disabled={current === pages - 1} onClick={() => go(current + 1)}>
-              下一页
-            </Button>
-          </div>
-        )}
-      </div>
+      {footer}
     </div>
   );
 }

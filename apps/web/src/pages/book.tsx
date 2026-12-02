@@ -68,6 +68,7 @@ function BookDetail({ bookId, data }: { bookId: string; data: BookDetailData }) 
         onSelect={setSelected}
         noted={noted}
         revealKey={reveal}
+        revealTarget="list"
         renderContent={(c) => <RemoteChapter bookId={bookId} order={c.order} />}
       />
     </div>
