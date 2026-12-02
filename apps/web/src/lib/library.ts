@@ -61,7 +61,7 @@ export function sortBooks<T extends Pick<BookSummary, "title" | "updatedAt" | "c
 
 /** 书库筛选面板的分组：整理异常，以及刮削的字段与标签。 */
 export const FILTER_GROUPS = [
-  { key: "health", label: "异常" },
+  { key: "health", label: "整理" },
   { key: "genre", label: "分类" },
   { key: "status", label: "连载状态" },
   { key: "platform", label: "平台" },
@@ -70,16 +70,18 @@ export const FILTER_GROUPS = [
 ] as const;
 
 export type FilterGroup = (typeof FILTER_GROUPS)[number]["key"];
+/** 这些组的值按固定顺序列出，其余组按书数排。 */
+const FIXED_ORDER: Partial<Record<FilterGroup, readonly string[]>> = { health: ["有异常", "正常"], status: ["连载", "完结"] };
 /** 每组选中的值；没有的组或空数组表示这一组不筛选。 */
 export type LibraryFilters = Partial<Record<FilterGroup, string[]>>;
 
 type FilterFields = Pick<BookSummary, "chapterCount" | "health" | "genre" | "subgenre" | "serialStatus" | "scrapeRef" | "facets" | "tags">;
 
-/** 一本书在每组里的取值（显示用的文字）。异常按 hasHealthIssues 取「有异常」或「无异常」；分类同时含子分类；读者取平台标记 audience（男频、女频）。 */
+/** 一本书在每组里的取值（显示用的文字）。整理按 hasHealthIssues 取「有异常」或「正常」；分类同时含子分类；读者取平台标记 audience（男频、女频）。 */
 export function filterValues(book: FilterFields): Record<FilterGroup, string[]> {
   const present = (items: (string | null | undefined)[]) => items.filter((v): v is string => !!v);
   return {
-    health: [hasHealthIssues(book) ? "有异常" : "无异常"],
+    health: [hasHealthIssues(book) ? "有异常" : "正常"],
     genre: present([book.genre, book.subgenre]),
     status: present([book.serialStatus && statusText[book.serialStatus]]),
     platform: present([book.scrapeRef && platformName(refPlatform(book.scrapeRef))]),
@@ -94,7 +96,7 @@ export function matchesFilters(book: FilterFields, filters: LibraryFilters): boo
   return FILTER_GROUPS.every(({ key }) => !filters[key]?.length || filters[key].some((v) => values[key].includes(v)));
 }
 
-/** 每组可选的值与带这个值的书数，按书数从多到少、再按名称排；没有值的组不列出。 */
+/** 每组可选的值与带这个值的书数；固定顺序的组按 FIXED_ORDER，其余按书数从多到少、再按名称排；没有值的组不列出。 */
 export function filterOptions(books: readonly FilterFields[]) {
   const counts = Object.fromEntries(FILTER_GROUPS.map(({ key }) => [key, new Map<string, number>()])) as Record<FilterGroup, Map<string, number>>;
   for (const book of books) {
@@ -104,6 +106,41 @@ export function filterOptions(books: readonly FilterFields[]) {
   return FILTER_GROUPS.map(({ key, label }) => ({
     key,
     label,
-    values: [...counts[key]].map(([value, count]) => ({ value, count })).sort((a, b) => b.count - a.count || a.value.localeCompare(b.value, "zh-CN")),
+    values: [...counts[key]]
+      .map(([value, count]) => ({ value, count }))
+      .sort((a, b) => {
+        const order = FIXED_ORDER[key];
+        return order ? order.indexOf(a.value) - order.indexOf(b.value) : b.count - a.count || a.value.localeCompare(b.value, "zh-CN");
+      }),
   })).filter((g) => g.values.length > 0);
+}
+
+/** 每组里还选得出书的值：只按其他组的筛选算，所以本组多选不会让同组的值变暗。 */
+export function reachableValues(books: readonly FilterFields[], filters: LibraryFilters): Record<FilterGroup, Set<string>> {
+  const reachable = Object.fromEntries(FILTER_GROUPS.map(({ key }) => [key, new Set<string>()])) as Record<FilterGroup, Set<string>>;
+  for (const book of books) {
+    const values = filterValues(book);
+    for (const { key } of FILTER_GROUPS) {
+      if (matchesFilters(book, { ...filters, [key]: [] })) for (const v of values[key]) reachable[key].add(v);
+    }
+  }
+  return reachable;
+}
+
+/** 从 sessionStorage 读回的筛选：只留已知分组里的字符串，其余（包括坏 JSON）丢掉。 */
+export function parseFilters(raw: string | null): LibraryFilters {
+  let v: unknown;
+  try {
+    v = JSON.parse(raw ?? "{}");
+  } catch {
+    return {};
+  }
+  if (!v || typeof v !== "object") return {};
+  const record = v as Record<string, unknown>;
+  return Object.fromEntries(
+    FILTER_GROUPS.flatMap(({ key }) => {
+      const list = record[key];
+      return Array.isArray(list) ? [[key, list.filter((s): s is string => typeof s === "string")]] : [];
+    }),
+  );
 }

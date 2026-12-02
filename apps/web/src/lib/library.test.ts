@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { filterBooks, filterOptions, hasHealthIssues, healthTexts, matchesFilters, sortBooks } from "./library";
+import { filterBooks, filterOptions, hasHealthIssues, healthTexts, matchesFilters, parseFilters, reachableValues, sortBooks } from "./library";
 
 const book = (title: string, updatedAt: string, extra: Partial<Parameters<typeof healthTexts>[0]> & { author?: string; aliases?: string[] } = {}) => ({
   title,
@@ -64,15 +64,16 @@ describe("按刮削字段筛选", () => {
 
   it("列出每组的值与书数，没有值的组不列出", () => {
     expect(filterOptions([a, b, c])).toEqual([
-      { key: "health", label: "异常", values: [{ value: "无异常", count: 3 }] },
+      { key: "health", label: "整理", values: [{ value: "正常", count: 3 }] },
       { key: "genre", label: "分类", values: [{ value: "玄幻", count: 1 }, { value: "言情", count: 1 }, { value: "异世大陆", count: 1 }] },
-      { key: "status", label: "连载状态", values: expect.arrayContaining([{ value: "完结", count: 1 }, { value: "连载", count: 1 }]) },
+      { key: "status", label: "连载状态", values: [{ value: "连载", count: 1 }, { value: "完结", count: 1 }] },
       { key: "platform", label: "平台", values: expect.arrayContaining([{ value: "起点", count: 1 }, { value: "晋江", count: 1 }]) },
       { key: "audience", label: "读者", values: [{ value: "男频", count: 1 }] },
       { key: "tag", label: "标签", values: [{ value: "穿越", count: 2 }, { value: "系统", count: 1 }] },
     ]);
     expect(filterOptions([])).toEqual([]);
-    expect(filterOptions([c, c, d])).toEqual([{ key: "health", label: "异常", values: [{ value: "无异常", count: 2 }, { value: "有异常", count: 1 }] }]);
+    // 整理组固定「有异常」在前，不按书数排。
+    expect(filterOptions([c, c, d])).toEqual([{ key: "health", label: "整理", values: [{ value: "有异常", count: 1 }, { value: "正常", count: 2 }] }]);
   });
 
   it("同组任一满足，不同组都要满足；子分类也算分类", () => {
@@ -84,7 +85,21 @@ describe("按刮削字段筛选", () => {
     expect(pick({ audience: ["男频"], platform: ["晋江"] })).toEqual([]);
     expect(pick({ tag: [] })).toHaveLength(3);
     expect([a, b, c, d].filter((x) => matchesFilters(x, { health: ["有异常"] }))).toEqual([d]);
-    expect([a, b, c, d].filter((x) => matchesFilters(x, { health: ["无异常"] }))).toEqual([a, b, c]);
-    expect([a, b, c, d].filter((x) => matchesFilters(x, { health: ["有异常", "无异常"] }))).toHaveLength(4);
+    expect([a, b, c, d].filter((x) => matchesFilters(x, { health: ["正常"] }))).toEqual([a, b, c]);
+    expect([a, b, c, d].filter((x) => matchesFilters(x, { health: ["有异常", "正常"] }))).toHaveLength(4);
+  });
+
+  it("可达的值只按其他组算：同组多选不变暗，跨组组合为空的变暗", () => {
+    const r = reachableValues([a, b, c], { platform: ["晋江"] });
+    expect([...r.platform].sort()).toEqual(["晋江", "起点"].sort());
+    expect(r.audience.has("男频")).toBe(false);
+    expect(r.tag).toEqual(new Set(["穿越"]));
+  });
+
+  it("读回的筛选只留已知分组里的字符串", () => {
+    expect(parseFilters(null)).toEqual({});
+    expect(parseFilters("坏")).toEqual({});
+    expect(parseFilters("[1]")).toEqual({});
+    expect(parseFilters(JSON.stringify({ tag: ["穿越", 3], nope: ["x"], status: "完结" }))).toEqual({ tag: ["穿越"] });
   });
 });

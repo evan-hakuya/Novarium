@@ -682,10 +682,10 @@ test("admin UI polish: 24h dates, collapsed details, unified settings save, and 
   await expect(editBtn).toBeVisible();
   await expect(editBtn.locator("..").getByRole("link", { name: "重新整理", exact: true })).toBeVisible();
 
-  // 筛选面板的「有异常」隐藏无异常书籍，「无异常」保留它。
+  // 筛选面板的「有异常」隐藏正常的书，「正常」保留它。
   await page.goto("/");
   await page.getByRole("button", { name: /^筛选/ }).click();
-  const issuesToggle = page.getByRole("group", { name: "异常" }).getByRole("button", { name: /^有异常/ });
+  const issuesToggle = page.getByRole("group", { name: "整理" }).getByRole("button", { name: /^有异常/ });
   await expect(issuesToggle).toHaveAttribute("aria-pressed", "false");
   await issuesToggle.click();
   await expect(issuesToggle).toHaveAttribute("aria-pressed", "true");
@@ -693,7 +693,7 @@ test("admin UI polish: 24h dates, collapsed details, unified settings save, and 
   await expect(page.getByRole("link", { name: "请假条提示测试" })).toHaveCount(0);
   await issuesToggle.click();
   await expect(page.getByRole("link", { name: "请假条提示测试" })).toBeVisible();
-  const cleanToggle = page.getByRole("group", { name: "异常" }).getByRole("button", { name: /^无异常/ });
+  const cleanToggle = page.getByRole("group", { name: "整理" }).getByRole("button", { name: /^正常/ });
   await cleanToggle.click();
   await expect(cleanToggle).toHaveAttribute("aria-pressed", "true");
   await expect(page.getByRole("link", { name: "请假条提示测试" })).toBeVisible();
@@ -734,7 +734,8 @@ test("the library filters by scraped genre, status, platform, audience and tags"
   await page.route("**/api/admin/books", (route) =>
     route.request().method() === "GET"
       ? route.fulfill({ json: { books: [
-          book("a", "甲书", { genre: "玄幻", serialStatus: "completed", scrapeRef: "qidian/1", tags: ["系统", "穿越"],
+          book("a", "甲书", { genre: "玄幻", serialStatus: "completed", scrapeRef: "qidian/1",
+            tags: ["系统", "穿越", "标1", "标2", "标3", "标4", "标5", "标6", "标7", "标8", "标9", "标10", "标11"],
             facets: [{ key: "audience", label: "Audience", value: "Male", raw: "male" }] }),
           book("b", "乙书", { genre: "言情", serialStatus: "ongoing", scrapeRef: "jjwxc/2", tags: ["穿越"] }),
           book("c", "丙书", {}),
@@ -749,16 +750,32 @@ test("the library filters by scraped genre, status, platform, audience and tags"
   await toggle.click();
   const panel = page.getByRole("region", { name: "筛选书库" });
   await expect(panel.getByRole("group", { name: "读者" })).toContainText("男频");
+  // 标签只列 12 个，其余收进「更多」。
+  const tags = panel.getByRole("group", { name: "标签" });
+  await expect(tags.locator("button[aria-pressed]")).toHaveCount(12);
+  await tags.getByRole("button", { name: "更多（1）" }).click();
+  await expect(tags.locator("button[aria-pressed]")).toHaveCount(13);
+  await tags.getByRole("button", { name: "收起" }).click();
 
   await panel.getByRole("group", { name: "标签" }).getByRole("button", { name: /^穿越/ }).click();
   await expect(titles).toHaveText(["甲书", "乙书"]);
+  await expect(page.getByText("显示 2 / 3 本")).toBeVisible();
   // 不同组同时满足。
   await panel.getByRole("group", { name: "平台" }).getByRole("button", { name: /^晋江/ }).click();
   await expect(titles).toHaveText(["乙书"]);
-  await expect(toggle).toHaveText("筛选（2）");
+  await expect(toggle).toHaveAccessibleName("筛选（2）");
+  // 跨组组合后没有书的值变淡，仍可点。
+  await expect(panel.getByRole("group", { name: "读者" }).getByRole("button", { name: /^男频/ })).toHaveClass(/opacity-50/);
+  // 返回书库时筛选还在；收起面板后已选摘要里可以单独移除。
+  await page.reload();
+  await expect(titles).toHaveText(["乙书"]);
+  await page.getByRole("button", { name: "移除筛选：平台 晋江" }).click();
+  await expect(titles).toHaveText(["甲书", "乙书"]);
+  await toggle.click();
+  await panel.getByRole("group", { name: "平台" }).getByRole("button", { name: /^晋江/ }).click();
   await panel.getByRole("group", { name: "读者" }).getByRole("button", { name: /^男频/ }).click();
   await expect(page.getByText("没有符合所选筛选的书。")).toBeVisible();
-  await panel.getByRole("button", { name: "清除筛选" }).click();
+  await page.getByRole("button", { name: "清除筛选" }).click();
   await expect(titles).toHaveCount(3);
 
   await page.setViewportSize({ width: 390, height: 844 });

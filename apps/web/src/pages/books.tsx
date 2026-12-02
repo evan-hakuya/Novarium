@@ -1,37 +1,50 @@
-import { useMemo, useState } from "react";
+import { useEffect, useMemo, useState } from "react";
 import { useQuery } from "@tanstack/react-query";
 import { Link } from "@tanstack/react-router";
+import { Check, ChevronDown, X } from "lucide-react";
 import { booksQueryKey, describeError, fetchBooks, formatBytes, type BookSummary } from "@/api/books";
 import { formatDate } from "@/api/scrape";
 import { BookCover } from "@/components/book-metadata";
+import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { Card, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
 import { Input } from "@/components/ui/input";
+import { cn } from "@/lib/utils";
 import {
   filterBooks,
+  FILTER_GROUPS,
   filterOptions,
   healthTexts,
   LIBRARY_SORTS,
   matchesFilters,
+  parseFilters,
+  reachableValues,
   sortBooks,
   type FilterGroup,
   type LibraryFilters,
   type LibrarySort,
 } from "@/lib/library";
 
-/** 本次会话中记住的排序方式。 */
+/** 本次会话中记住的排序、搜索词与筛选：点进一本书再返回时还在。 */
 const SORT_KEY = "novarium.library.sort";
+const QUERY_KEY = "novarium.library.query";
+const FILTERS_KEY = "novarium.library.filters";
 const savedSort = (): LibrarySort => {
   const v = sessionStorage.getItem(SORT_KEY);
   return LIBRARY_SORTS.some((s) => s.value === v) ? (v as LibrarySort) : "updated";
 };
+/** 标签组默认只列书数最多的这么多个，其余收进「更多」。 */
+const TAG_LIMIT = 12;
 
 export function BooksPage() {
   const books = useQuery({ queryKey: booksQueryKey, queryFn: fetchBooks });
-  const [query, setQuery] = useState("");
+  const [query, setQuery] = useState(() => sessionStorage.getItem(QUERY_KEY) ?? "");
   const [sort, setSort] = useState<LibrarySort>(savedSort);
   const [filtersOpen, setFiltersOpen] = useState(false);
-  const [filters, setFilters] = useState<LibraryFilters>({});
+  const [filters, setFilters] = useState<LibraryFilters>(() => parseFilters(sessionStorage.getItem(FILTERS_KEY)));
+  const [allTags, setAllTags] = useState(false);
+  useEffect(() => sessionStorage.setItem(QUERY_KEY, query), [query]);
+  useEffect(() => sessionStorage.setItem(FILTERS_KEY, JSON.stringify(filters)), [filters]);
   const options = useMemo(() => filterOptions(books.data ?? []), [books.data]);
   const activeFilters = Object.values(filters).reduce((n, v) => n + (v?.length ?? 0), 0);
   const toggleFilter = (group: FilterGroup, value: string) =>
@@ -39,10 +52,14 @@ export function BooksPage() {
       const current = f[group] ?? [];
       return { ...f, [group]: current.includes(value) ? current.filter((v) => v !== value) : [...current, value] };
     });
-  const shown = useMemo(
-    () => sortBooks(filterBooks(books.data ?? [], query).filter((b) => matchesFilters(b, filters)), sort),
-    [books.data, query, filters, sort],
-  );
+  const searched = useMemo(() => filterBooks(books.data ?? [], query), [books.data, query]);
+  const reachable = useMemo(() => reachableValues(searched, filters), [searched, filters]);
+  const shown = useMemo(() => sortBooks(searched.filter((b) => matchesFilters(b, filters)), sort), [searched, filters, sort]);
+  const chooseSort = (value: LibrarySort) => {
+    setSort(value);
+    sessionStorage.setItem(SORT_KEY, value);
+  };
+  const selectedGroups = FILTER_GROUPS.filter(({ key }) => filters[key]?.length);
 
   return (
     <div className="flex flex-col gap-4">
@@ -69,82 +86,142 @@ export function BooksPage() {
         </Card>
       )}
       {!!books.data?.length && (
-        <div className="flex flex-wrap items-center gap-x-4 gap-y-2">
+        <div className="flex flex-wrap items-center gap-x-3 gap-y-2">
           <Input
             type="search"
             aria-label="搜索书库"
             placeholder="搜索书名、作者或别名"
             value={query}
             onChange={(e) => setQuery(e.target.value)}
-            className="max-w-xs flex-1 basis-48"
+            className="basis-full pointer-coarse:h-11 sm:max-w-xs sm:flex-1 sm:basis-48"
           />
           {/* 已选值可能因删书或改字段而不在任何书上，仍要能打开面板清除。 */}
           {(options.length > 0 || activeFilters > 0) && (
             <Button
               size="sm"
-              variant={activeFilters > 0 ? "secondary" : "outline"}
+              variant="outline"
               aria-expanded={filtersOpen}
               aria-controls={filtersOpen ? "library-filters" : undefined}
+              aria-label={activeFilters > 0 ? `筛选（${activeFilters}）` : undefined}
               className="pointer-coarse:h-11"
               onClick={() => setFiltersOpen((v) => !v)}
             >
-              筛选{activeFilters > 0 && `（${activeFilters}）`}
+              筛选
+              {activeFilters > 0 && <Badge className="h-4 min-w-4 px-1 tabular-nums">{activeFilters}</Badge>}
+              <ChevronDown className={cn("transition-transform", filtersOpen && "rotate-180")} aria-hidden />
             </Button>
           )}
-          {/* 排序是一组互斥的按钮（aria-pressed），不是切换面板的标签页。 */}
-          <div role="group" aria-label="排序" className="flex items-center gap-1 text-sm">
-            <span className="mr-1 text-muted-foreground">排序</span>
-            {LIBRARY_SORTS.map((s) => (
-              <Button
-                key={s.value}
-                size="sm"
-                variant={sort === s.value ? "secondary" : "ghost"}
-                aria-pressed={sort === s.value}
-                className="pointer-coarse:h-11"
-                onClick={() => {
-                  setSort(s.value);
-                  sessionStorage.setItem(SORT_KEY, s.value);
-                }}
-              >
-                {s.label}
-              </Button>
-            ))}
+          {/* 排序是三选一的分段控件（aria-pressed），不是切换面板的标签页；靠右放，筛选按钮变宽时不挤动它。 */}
+          <div role="group" aria-label="排序" className="ml-auto hidden items-center gap-2 text-sm sm:flex">
+            <span className="text-muted-foreground">排序</span>
+            <div className="inline-flex rounded-lg bg-muted p-[3px]">
+              {LIBRARY_SORTS.map((s) => (
+                <button
+                  key={s.value}
+                  type="button"
+                  aria-pressed={sort === s.value}
+                  className={cn(
+                    "h-7 rounded-md border border-transparent px-2.5 text-[0.8rem] font-medium whitespace-nowrap transition-colors outline-none focus-visible:border-ring focus-visible:ring-3 focus-visible:ring-ring/50 pointer-coarse:h-10",
+                    sort === s.value
+                      ? "bg-background text-foreground shadow-sm dark:border-input dark:bg-input/30"
+                      : "text-muted-foreground hover:text-foreground",
+                  )}
+                  onClick={() => chooseSort(s.value)}
+                >
+                  {s.label}
+                </button>
+              ))}
+            </div>
           </div>
+          {/* 手机上排序收成下拉，和「筛选」同一行。 */}
+          <label className="ml-auto flex items-center gap-2 text-sm text-muted-foreground sm:hidden">
+            排序
+            <select
+              value={sort}
+              onChange={(e) => chooseSort(e.target.value as LibrarySort)}
+              className="h-8 rounded-lg border bg-transparent px-2 text-sm text-foreground pointer-coarse:h-11 dark:bg-input/30"
+            >
+              {LIBRARY_SORTS.map((s) => (
+                <option key={s.value} value={s.value}>
+                  {s.label}
+                </option>
+              ))}
+            </select>
+          </label>
+        </div>
+      )}
+      {!!books.data?.length && (activeFilters > 0 || query.trim()) && (
+        <div className="flex flex-wrap items-center gap-x-1.5 gap-y-1 text-sm">
+          {selectedGroups.map(({ key, label }, i) => (
+            <span key={key} className="contents">
+              {i > 0 && <span className="px-0.5 text-muted-foreground">且</span>}
+              {filters[key]!.map((value, j) => (
+                <span key={value} className="contents">
+                  {j > 0 && <span className="px-0.5 text-muted-foreground">或</span>}
+                  <Button
+                    size="xs"
+                    variant="outline"
+                    aria-label={`移除筛选：${label} ${value}`}
+                    className="pointer-coarse:h-11"
+                    onClick={() => toggleFilter(key, value)}
+                  >
+                    {value}
+                    <X aria-hidden />
+                  </Button>
+                </span>
+              ))}
+            </span>
+          ))}
+          {activeFilters > 0 && (
+            <Button size="xs" variant="ghost" className="text-muted-foreground pointer-coarse:h-11" onClick={() => setFilters({})}>
+              清除
+            </Button>
+          )}
+          <span aria-live="polite" className="ml-auto text-muted-foreground tabular-nums">
+            显示 {shown.length} / {books.data.length} 本
+          </span>
         </div>
       )}
       {filtersOpen && (options.length > 0 || activeFilters > 0) && (
         <section id="library-filters" aria-label="筛选书库" className="flex flex-col gap-3 rounded-xl border p-3 text-sm">
-          {options.map((group) => (
-            <div key={group.key} role="group" aria-label={group.label} className="flex items-start gap-1.5">
-              <span className="flex h-6 w-16 shrink-0 items-center text-muted-foreground pointer-coarse:h-11">{group.label}</span>
-              {/* 选项单独换行，第二行与第一行对齐，不退到组名下。 */}
-              <div className="flex min-w-0 flex-1 flex-wrap gap-1.5">
-                {group.values.map(({ value }) => {
-                  const on = !!filters[group.key]?.includes(value);
-                  return (
-                    <Button
-                      key={value}
-                      size="xs"
-                      variant={on ? "default" : "ghost"}
-                      aria-pressed={on}
-                      className="pointer-coarse:h-11"
-                      onClick={() => toggleFilter(group.key, value)}
-                    >
-                      {value}
+          {options.map((group) => {
+            const capped = group.key === "tag" && !allTags && group.values.length > TAG_LIMIT;
+            const values = capped
+              ? group.values.filter(({ value }, i) => i < TAG_LIMIT || filters.tag?.includes(value))
+              : group.values;
+            return (
+              <div key={group.key} role="group" aria-label={group.label} className="flex items-start gap-1.5">
+                <span className="flex h-6 w-16 shrink-0 items-center text-muted-foreground pointer-coarse:h-11">{group.label}</span>
+                {/* 选项单独换行，第二行与第一行对齐，不退到组名下。 */}
+                <div className="flex min-w-0 flex-1 flex-wrap gap-1.5">
+                  {values.map(({ value }) => {
+                    const on = !!filters[group.key]?.includes(value);
+                    // 和其他组的已选条件组合后没有书：变淡，但仍可以点。
+                    const empty = !on && !reachable[group.key].has(value);
+                    return (
+                      <Button
+                        key={value}
+                        size="xs"
+                        variant={on ? "default" : "outline"}
+                        aria-pressed={on}
+                        title={empty ? "和其他已选条件组合后没有书" : undefined}
+                        className={cn("pointer-coarse:h-11", on && "hover:bg-primary", empty && "opacity-50")}
+                        onClick={() => toggleFilter(group.key, value)}
+                      >
+                        {on && <Check aria-hidden />}
+                        {value}
+                      </Button>
+                    );
+                  })}
+                  {group.key === "tag" && group.values.length > TAG_LIMIT && (
+                    <Button size="xs" variant="ghost" className="text-muted-foreground pointer-coarse:h-11" onClick={() => setAllTags((v) => !v)}>
+                      {allTags ? "收起" : `更多（${group.values.length - values.length}）`}
                     </Button>
-                  );
-                })}
+                  )}
+                </div>
               </div>
-            </div>
-          ))}
-          <p className="flex flex-wrap items-center gap-2 text-xs text-muted-foreground">
-            同一组内满足任一项，不同组同时满足。
-            {activeFilters > 0 && (
-              <Button size="xs" variant="outline" onClick={() => setFilters({})}>
-                清除筛选
-              </Button>
-            )}
-          </p>
+            );
+          })}
         </section>
       )}
       {!!books.data?.length && shown.length === 0 && (
@@ -152,6 +229,11 @@ export function BooksPage() {
           {query.trim()
             ? `没有书名、作者或别名包含「${query.trim()}」${activeFilters > 0 ? "且符合所选筛选" : ""}的书。`
             : "没有符合所选筛选的书。"}
+          {activeFilters > 0 && (
+            <Button variant="link" size="xs" className="pointer-coarse:h-11" onClick={() => setFilters({})}>
+              清除筛选
+            </Button>
+          )}
         </p>
       )}
       {shown.length > 0 && (
