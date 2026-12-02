@@ -113,7 +113,7 @@ export function BooksPage() {
         </div>
       )}
       {filtersOpen && (options.length > 0 || activeFilters > 0) && (
-        <section id="library-filters" aria-label="按书目信息筛选" className="flex flex-col gap-3 rounded-xl border p-3 text-sm">
+        <section id="library-filters" aria-label="筛选书库" className="flex flex-col gap-3 rounded-xl border p-3 text-sm">
           {options.map((group) => (
             <div key={group.key} role="group" aria-label={group.label} className="flex flex-wrap items-center gap-1.5">
               <span className="w-16 shrink-0 text-muted-foreground">{group.label}</span>

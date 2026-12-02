@@ -75,7 +75,7 @@ export type LibraryFilters = Partial<Record<FilterGroup, string[]>>;
 
 type FilterFields = Pick<BookSummary, "chapterCount" | "health" | "genre" | "subgenre" | "serialStatus" | "scrapeRef" | "facets" | "tags">;
 
-/** 一本书在每组里的取值（显示用的文字）。分类同时含子分类；读者取平台标记 audience（男频、女频）。 */
+/** 一本书在每组里的取值（显示用的文字）。异常按 hasHealthIssues 取「有异常」；分类同时含子分类；读者取平台标记 audience（男频、女频）。 */
 export function filterValues(book: FilterFields): Record<FilterGroup, string[]> {
   const present = (items: (string | null | undefined)[]) => items.filter((v): v is string => !!v);
   return {

@@ -742,7 +742,7 @@ test("the library filters by scraped genre, status, platform, audience and tags"
   const toggle = page.getByRole("button", { name: /^筛选/ });
   await expect(toggle).toHaveAttribute("aria-expanded", "false");
   await toggle.click();
-  const panel = page.getByRole("region", { name: "按书目信息筛选" });
+  const panel = page.getByRole("region", { name: "筛选书库" });
   await expect(panel.getByRole("group", { name: "读者" })).toContainText("男频");
 
   await panel.getByRole("group", { name: "标签" }).getByRole("button", { name: /^穿越/ }).click();
