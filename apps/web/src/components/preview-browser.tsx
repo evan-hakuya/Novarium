@@ -71,6 +71,7 @@ export function PreviewBrowser({
         flagged={flagged}
         noted={noted}
         revealKey={reveal}
+        revealTarget={target?.line ? "content" : "list"}
         renderContent={(c) => (
           // 每次跳转换 key 重新挂载，让正文打开高亮行所在的页。
           <ChapterText

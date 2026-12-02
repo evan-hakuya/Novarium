@@ -91,17 +91,33 @@ test("imports a large manuscript", async ({ page }) => {
     const panel = page.locator("section").filter({ hasText: "章节异常" });
     const heading = page.locator("article[data-chapter-scroll] h2");
     const size = page.viewportSize()!;
-    for (const width of [size.width, 390]) {
-      await page.setViewportSize({ width, height: width === 390 ? 844 : size.height });
-      for (let i = 0; i < 2; i++) {
-        // 第二次跳到已选中的章节，且先把正文读到中间，也要回到标题。
-        await page.locator("article[data-chapter-scroll]").evaluate((el) => el.scrollTo({ top: el.scrollHeight }));
-        await page.evaluate(() => window.scrollTo(0, 0));
-        await panel.getByRole("button", { name: `第${MISSING - 1}章 测试`, exact: true }).click();
-        await expect(heading).toHaveText(`第${MISSING - 1}章 测试`);
-        await expect(heading).toBeFocused();
-        await expect(heading).toBeInViewport();
-      }
+    // 桌面端异常章节行里的 sr-only 不得把整页滚动高度撑出 body 之外。
+    const heights = await page.evaluate(() => ({
+      doc: document.documentElement.scrollHeight,
+      body: document.body.scrollHeight,
+    }));
+    expect(heights.doc).toBeLessThanOrEqual(heights.body);
+
+    for (let i = 0; i < 2; i++) {
+      // 桌面端：第二次跳到已选中的章节，且先把正文读到中间，也要回到标题。
+      await page.locator("article[data-chapter-scroll]").evaluate((el) => el.scrollTo({ top: el.scrollHeight }));
+      await page.evaluate(() => window.scrollTo(0, 0));
+      await panel.getByRole("button", { name: `第${MISSING - 1}章 测试`, exact: true }).click();
+      await expect(heading).toHaveText(`第${MISSING - 1}章 测试`);
+      await expect(heading).toBeFocused();
+      await expect(heading).toBeInViewport();
+    }
+
+    // 手机端：点击缺号等序号异常的章节名，只定位到章节列表并聚焦该章，不展开正文。
+    await page.setViewportSize({ width: 390, height: 844 });
+    const listItem = page.locator("ol button").filter({ hasText: `第${MISSING - 1}章 测试` });
+    for (let i = 0; i < 2; i++) {
+      await page.evaluate(() => window.scrollTo(0, 0));
+      await panel.getByRole("button", { name: `第${MISSING - 1}章 测试`, exact: true }).click();
+      await expect(page.locator("article[data-chapter-scroll]")).toBeHidden();
+      await expect(listItem).toBeVisible();
+      await expect(listItem).toBeFocused();
+      await expect(listItem).toBeInViewport();
     }
     await page.setViewportSize(size);
   });
@@ -361,8 +377,14 @@ test("phones import one step per screen", async ({ page }) => {
   await expect(page.locator("article[data-chapter-scroll] h2")).toBeVisible();
   // 读到章节中间时，翻页栏停在底栏上方，可以直接点（被挡住时点击会失败）。
   await page.evaluate(() => window.scrollTo(0, document.documentElement.scrollHeight / 2));
+  expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(390);
   await page.locator("article[data-chapter-scroll]").getByRole("button", { name: "下一页" }).click();
   await expect(page.getByText(/第 2 \/ \d 页/)).toBeVisible();
+  // 在长正文中间不需要滚回顶部，可以直接通过吸底工具栏返回章节列表。
+  await page.evaluate(() => window.scrollTo(0, document.documentElement.scrollHeight / 2));
+  await page.locator("article[data-chapter-scroll]").getByRole("button", { name: "← 章节列表" }).click();
+  await expect(page.locator("article[data-chapter-scroll]")).toBeHidden();
+  await expect(page.getByRole("button", { name: "第1章 开端", exact: true })).toBeVisible();
   await next.click();
   await expect(page.locator("#title")).toBeHidden();
   await bar.getByRole("button", { name: "上一步", exact: true }).click();
