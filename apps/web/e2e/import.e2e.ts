@@ -766,9 +766,13 @@ test("the library filters by scraped genre, status, platform, audience and tags"
   await expect(toggle).toHaveAccessibleName("筛选（2）");
   // 跨组组合后没有书的值变淡，仍可点。
   await expect(panel.getByRole("group", { name: "读者" }).getByRole("button", { name: /^男频/ })).toHaveClass(/opacity-50/);
-  // 返回书库时筛选还在；收起面板后已选摘要里可以单独移除。
+  // 返回书库时搜索词和筛选都还在；收起面板后已选摘要里可以单独移除。
+  const search = page.getByRole("searchbox", { name: "搜索书库" });
+  await search.fill("乙");
   await page.reload();
+  await expect(search).toHaveValue("乙");
   await expect(titles).toHaveText(["乙书"]);
+  await search.fill("");
   await page.getByRole("button", { name: "移除筛选：平台 晋江" }).click();
   await expect(titles).toHaveText(["甲书", "乙书"]);
   await toggle.click();
@@ -780,4 +784,10 @@ test("the library filters by scraped genre, status, platform, audience and tags"
 
   await page.setViewportSize({ width: 390, height: 844 });
   expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(390);
+  // 手机上排序是下拉，分段控件隐藏。
+  await expect(page.getByRole("group", { name: "排序" })).toBeHidden();
+  const sortSelect = page.getByRole("combobox", { name: "排序" });
+  await sortSelect.selectOption({ label: "书名" });
+  await page.reload();
+  await expect(sortSelect).toHaveValue("title");
 });

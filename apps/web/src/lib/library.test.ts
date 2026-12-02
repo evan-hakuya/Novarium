@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { filterBooks, filterOptions, hasHealthIssues, healthTexts, matchesFilters, parseFilters, reachableValues, sortBooks } from "./library";
+import { filterBooks, filterOptions, hasHealthIssues, healthTexts, matchesFilters, parseFilters, reachableValues, sortBooks, visibleTags } from "./library";
 
 const book = (title: string, updatedAt: string, extra: Partial<Parameters<typeof healthTexts>[0]> & { author?: string; aliases?: string[] } = {}) => ({
   title,
@@ -94,6 +94,12 @@ describe("按刮削字段筛选", () => {
     expect([...r.platform].sort()).toEqual(["晋江", "起点"].sort());
     expect(r.audience.has("男频")).toBe(false);
     expect(r.tag).toEqual(new Set(["穿越"]));
+  });
+
+  it("标签收起时列出前几个，再加上排在后面但已选的", () => {
+    const tags = ["甲", "乙", "丙", "丁"].map((value) => ({ value }));
+    expect(visibleTags(tags, [], 2).map((t) => t.value)).toEqual(["甲", "乙"]);
+    expect(visibleTags(tags, ["丁"], 2).map((t) => t.value)).toEqual(["甲", "乙", "丁"]);
   });
 
   it("读回的筛选只留已知分组里的字符串", () => {

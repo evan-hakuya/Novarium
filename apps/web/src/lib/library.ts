@@ -127,6 +127,11 @@ export function reachableValues(books: readonly FilterFields[], filters: Library
   return reachable;
 }
 
+/** 标签组收起时列出的值：前 limit 个，加上排在后面但已选的。 */
+export function visibleTags<T extends { value: string }>(values: readonly T[], selected: readonly string[] = [], limit = 12): T[] {
+  return values.filter(({ value }, i) => i < limit || selected.includes(value));
+}
+
 /** 从 sessionStorage 读回的筛选：只留已知分组里的字符串，其余（包括坏 JSON）丢掉。 */
 export function parseFilters(raw: string | null): LibraryFilters {
   let v: unknown;

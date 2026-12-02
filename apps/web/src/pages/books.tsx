@@ -20,6 +20,7 @@ import {
   parseFilters,
   reachableValues,
   sortBooks,
+  visibleTags,
   type FilterGroup,
   type LibraryFilters,
   type LibrarySort,
@@ -186,9 +187,7 @@ export function BooksPage() {
         <section id="library-filters" aria-label="筛选书库" className="flex flex-col gap-3 rounded-xl border p-3 text-sm">
           {options.map((group) => {
             const capped = group.key === "tag" && !allTags && group.values.length > TAG_LIMIT;
-            const values = capped
-              ? group.values.filter(({ value }, i) => i < TAG_LIMIT || filters.tag?.includes(value))
-              : group.values;
+            const values = capped ? visibleTags(group.values, filters.tag, TAG_LIMIT) : group.values;
             return (
               <div key={group.key} role="group" aria-label={group.label} className="flex items-start gap-1.5">
                 <span className="flex h-6 w-16 shrink-0 items-center text-muted-foreground pointer-coarse:h-11">{group.label}</span>
@@ -210,6 +209,7 @@ export function BooksPage() {
                       >
                         {on && <Check aria-hidden />}
                         {value}
+                        {empty && <span className="sr-only">（和其他已选条件组合后没有书）</span>}
                       </Button>
                     );
                   })}
