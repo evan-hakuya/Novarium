@@ -125,6 +125,7 @@ export function ReprocessPage() {
             onChangeOptions={(next) => void run(original.data, next)}
             onPatchOptions={patchOptions}
             aiItems={review.items}
+            aiAvailable={review.available}
             toolbar={<AiReviewToolbar ai={review} disabled={saving || processing} />}
             disabled={saving || processing}
           />

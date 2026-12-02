@@ -1,5 +1,6 @@
 import { useEffect, useMemo, useState, type ReactNode } from "react";
-import type { ProcessOptions } from "@novarium/core";
+import { NOTICE_WORDS, type ProcessOptions } from "@novarium/core";
+import { Link } from "@tanstack/react-router";
 import { ChapterBrowser, ChapterText } from "@/components/chapter-browser";
 import { NumberReviewPanel } from "@/components/number-review-panel";
 import type { AiReviewItem } from "@/lib/ai-review";
@@ -18,6 +19,7 @@ export function PreviewBrowser({
   onChangeOptions,
   onPatchOptions,
   aiItems = NO_AI_ITEMS,
+  aiAvailable = false,
   toolbar,
   disabled,
 }: {
@@ -27,6 +29,8 @@ export function PreviewBrowser({
   onPatchOptions: (next: ProcessOptions) => void;
   /** AI 复核结果，与章节序号异常一起显示。 */
   aiItems?: AiReviewItem[];
+  /** AI 复核是否已开启。未开启时提示正文中独立请假条/公告短行的存在。 */
+  aiAvailable?: boolean;
   toolbar?: ReactNode;
   disabled?: boolean;
 }) {
@@ -38,6 +42,13 @@ export function PreviewBrowser({
   // 挡住导入的异常所在章节标为警告，只供参考的标为提示。
   const flagged = useMemo(() => pendingOrders(items.filter((i) => !isAdvisory(i))), [items]);
   const noted = useMemo(() => pendingOrders(items.filter(isAdvisory)), [items]);
+  const leaveNoteCount = useMemo(
+    () =>
+      aiAvailable
+        ? 0
+        : version.candidates.filter((c) => c.rule === "body" && c.suspicious && NOTICE_WORDS.test(c.text)).length,
+    [aiAvailable, version.candidates],
+  );
 
   // 重新整理后章节可能变少，越界时回到第一章。
   useEffect(() => {
@@ -58,6 +69,17 @@ export function PreviewBrowser({
         onChangeOptions={onChangeOptions}
         onPatchOptions={onPatchOptions}
         toolbar={toolbar}
+        note={
+          leaveNoteCount > 0 ? (
+            <p className="text-xs text-muted-foreground">
+              正文中发现 {leaveNoteCount} 处疑似请假条或作者公告短行，未开启 AI 复核时会保留在正文中；可在
+              <Link to="/settings" className="underline underline-offset-2 hover:text-foreground">
+                设置
+              </Link>
+              中开启 AI 复核，将其拆分为作者公告章节。
+            </p>
+          ) : undefined
+        }
         disabled={disabled}
       />
       <ChapterBrowser

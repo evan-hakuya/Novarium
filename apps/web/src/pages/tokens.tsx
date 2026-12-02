@@ -1,6 +1,6 @@
 import { useState, type FormEvent } from "react";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
-import { describeError } from "@/api/books";
+import { describeError, formatDateTime } from "@/api/books";
 import {
   bookSourceQueryKey,
   createToken,
@@ -19,7 +19,7 @@ import { ConfirmDialog } from "@/components/ui/dialog";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 
-const formatTime = (iso: string | null) => (iso ? new Date(iso).toLocaleString() : "从未");
+const formatTime = (iso: string | null) => (iso ? formatDateTime(iso) : "从未");
 
 export function TokensPage() {
   const queryClient = useQueryClient();
@@ -229,14 +229,18 @@ function BookSourcePanel({ tokenId }: { tokenId: string }) {
         </div>
       </section>
       <section className="flex flex-col gap-2">
-        <h3 className="text-base font-medium">书源 JSON</h3>
-        <p className="text-xs text-muted-foreground">在「阅读」中选择「书源管理 → 剪贴板导入」。</p>
-        <pre className="max-h-64 overflow-auto rounded-md bg-muted p-3 text-xs">{json}</pre>
-        <div>
-          <Button size="sm" variant="outline" onClick={() => copy("json", json)}>
-            {copied === "json" ? "已复制" : "复制书源 JSON"}
-          </Button>
-        </div>
+        <details>
+          <summary className="cursor-pointer text-base font-medium select-none">书源 JSON</summary>
+          <div className="mt-2 flex flex-col gap-2">
+            <p className="text-xs text-muted-foreground">在「阅读」中选择「书源管理 → 剪贴板导入」。</p>
+            <pre className="max-h-64 overflow-auto rounded-md bg-muted p-3 text-xs">{json}</pre>
+            <div>
+              <Button size="sm" variant="outline" onClick={() => copy("json", json)}>
+                {copied === "json" ? "已复制" : "复制书源 JSON"}
+              </Button>
+            </div>
+          </div>
+        </details>
       </section>
     </div>
   );

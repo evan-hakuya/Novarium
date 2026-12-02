@@ -8,6 +8,7 @@ import {
   emptyDescription,
   findDuplicates,
   formatBytes,
+  formatDateTime,
   importBook,
   MAX_UPLOAD_BYTES,
   saveNewVersion,
@@ -441,6 +442,7 @@ export function ImportPage() {
               onChangeOptions={rerun}
               onPatchOptions={patchOptions}
               aiItems={review.items}
+              aiAvailable={review.available}
               toolbar={<AiReviewToolbar ai={review} disabled={busy} />}
               disabled={busy}
             />
@@ -475,7 +477,7 @@ export function ImportPage() {
                     <li key={book.id} className="flex flex-wrap items-center justify-between gap-2 rounded-lg border bg-background p-3">
                       <span>
                         《{book.title}》{book.author || "佚名"} · {book.chapterCount} 章 · 原稿 {book.originalName} · 更新于{" "}
-                        {new Date(book.updatedAt).toLocaleString()}
+                        {formatDateTime(book.updatedAt)}
                       </span>
                       <Button size="sm" disabled={busy} onClick={() => importAsNewVersion(book.id)}>
                         作为这本书的新版本

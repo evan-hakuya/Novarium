@@ -3,6 +3,7 @@ export { DEFAULT_PROCESS_OPTIONS, parseProcessOptions, type ProcessOptions } fro
 export { decodeManuscript } from "./decode";
 export { manuscriptHead } from "./head";
 export * from "./line-review";
+export { NOTICE_WORDS } from "./notice-words";
 export { cleanText } from "./clean";
 export {
   checkChapterPattern,
