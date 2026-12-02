@@ -48,6 +48,7 @@ export function BookMetadataPanel({ book }: { book: Book }) {
   const [draft, setDraft] = useState<BookMetadata>(() => pick(book));
   const [scraping, setScraping] = useState(false);
   const [confirmDelete, setConfirmDelete] = useState(false);
+  const [coverError, setCoverError] = useState<string | null>(null);
   // 没有填写刮削源密钥时不显示刮削入口。
   const scrapeStatus = useQuery({ queryKey: scrapeStatusQueryKey, queryFn: fetchScrapeStatus, staleTime: 60_000 });
   const refresh = () => queryClient.invalidateQueries({ queryKey: booksQueryKey });
@@ -70,6 +71,7 @@ export function BookMetadataPanel({ book }: { book: Book }) {
     },
   });
   const error = [save, cover, uncover].find((m) => m.isError)?.error;
+  const errorMessage = coverError ?? (error ? describeError(error) : null);
   // 首发月份与描述中的「首发日期」重复，DaoSearch 书页的标签区也不显示它。
   const facets = (book.facets ?? []).filter((f) => f.key !== "first_published");
 
@@ -77,9 +79,10 @@ export function BookMetadataPanel({ book }: { book: Book }) {
     if (!file) return;
     if (file.size > MAX_COVER_BYTES) {
       cover.reset();
-      window.alert("封面不能超过 5 MB。");
+      setCoverError("封面不能超过 5 MB。");
       return;
     }
+    setCoverError(null);
     cover.mutate(file);
   }
 
@@ -109,7 +112,15 @@ export function BookMetadataPanel({ book }: { book: Book }) {
           />
         </label>
         {book.coverKey && (
-          <button type="button" className="text-xs text-muted-foreground hover:underline" disabled={busy} onClick={() => uncover.mutate()}>
+          <button
+            type="button"
+            className="text-xs text-muted-foreground hover:underline"
+            disabled={busy}
+            onClick={() => {
+              setCoverError(null);
+              uncover.mutate();
+            }}
+          >
             移除封面
           </button>
         )}
@@ -258,7 +269,11 @@ export function BookMetadataPanel({ book }: { book: Book }) {
             </div>
           </>
         )}
-        {error && <p className="text-sm text-destructive">{describeError(error)}</p>}
+        {errorMessage && (
+          <p role="alert" className="text-sm text-destructive">
+            {errorMessage}
+          </p>
+        )}
       </div>
       </div>
       {!editing && (
