@@ -1,3 +1,4 @@
+import { useMemo, useState } from "react";
 import { useQuery } from "@tanstack/react-query";
 import { Link } from "@tanstack/react-router";
 import { booksQueryKey, describeError, fetchBooks, formatBytes, type BookSummary } from "@/api/books";
@@ -6,13 +7,26 @@ import { formatDate } from "@/api/scrape";
 import { BookCover } from "@/components/book-metadata";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
-import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
+import { Card, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
+import { Input } from "@/components/ui/input";
+import { Tabs, TabsList, TabsTrigger } from "@/components/ui/tabs";
+import { filterBooks, healthTexts, LIBRARY_SORTS, sortBooks, type LibrarySort } from "@/lib/library";
+
+/** 本次会话中记住的排序方式。 */
+const SORT_KEY = "novarium.library.sort";
+const savedSort = (): LibrarySort => {
+  const v = sessionStorage.getItem(SORT_KEY);
+  return LIBRARY_SORTS.some((s) => s.value === v) ? (v as LibrarySort) : "updated";
+};
 
 export function BooksPage() {
   const books = useQuery({ queryKey: booksQueryKey, queryFn: fetchBooks });
+  const [query, setQuery] = useState("");
+  const [sort, setSort] = useState<LibrarySort>(savedSort);
+  const shown = useMemo(() => sortBooks(filterBooks(books.data ?? [], query), sort), [books.data, query, sort]);
 
   return (
-    <div className="flex flex-col gap-6">
+    <div className="flex flex-col gap-4">
       <div className="flex items-center justify-between">
         <h2 className="font-heading text-xl font-semibold">书库</h2>
         <Button asChild>
@@ -28,54 +42,73 @@ export function BooksPage() {
           </CardHeader>
         </Card>
       )}
-      <ul className="flex flex-col gap-3">
-        {books.data?.map((book) => (
-          <li key={book.id}>
-            <Link to="/books/$bookId" params={{ bookId: book.id }}>
-              <Card className="transition-colors hover:bg-muted/50">
-                <div className="flex items-start gap-4 px-6">
-                  <BookCover book={book} className="h-20 w-14" />
-                  <div className="flex min-w-0 flex-col gap-2">
-                    <CardHeader className="px-0">
-                      <CardTitle>{book.title}</CardTitle>
-                      <CardDescription>{book.author || "佚名"}</CardDescription>
-                    </CardHeader>
-                    <CardContent className="flex flex-col gap-1 px-0 text-sm text-muted-foreground">
-                      <span>
-                        {book.chapterCount} 章 · {formatBytes(book.textSize)} · 整理于 {formatDate(book.processedAt)}
-                      </span>
-                      <HealthLine book={book} />
-                    </CardContent>
-                  </div>
+      {!!books.data?.length && (
+        <div className="flex flex-wrap items-center gap-x-4 gap-y-2">
+          <Input
+            type="search"
+            aria-label="搜索书库"
+            placeholder="搜索书名、作者或别名"
+            value={query}
+            onChange={(e) => setQuery(e.target.value)}
+            className="max-w-xs flex-1 basis-48"
+          />
+          <Tabs
+            value={sort}
+            onValueChange={(v) => {
+              setSort(v as LibrarySort);
+              sessionStorage.setItem(SORT_KEY, v);
+            }}
+          >
+            <TabsList variant="line" aria-label="排序" className="pointer-coarse:h-11!">
+              {LIBRARY_SORTS.map((s) => (
+                <TabsTrigger key={s.value} value={s.value}>
+                  {s.label}
+                </TabsTrigger>
+              ))}
+            </TabsList>
+          </Tabs>
+        </div>
+      )}
+      {!!books.data?.length && shown.length === 0 && (
+        <p className="text-sm text-muted-foreground">没有书名、作者或别名包含「{query.trim()}」的书。</p>
+      )}
+      {shown.length > 0 && (
+        <ul className="flex flex-col divide-y rounded-xl border">
+          {shown.map((book) => (
+            <li key={book.id}>
+              <Link
+                to="/books/$bookId"
+                params={{ bookId: book.id }}
+                className="flex items-center gap-3 px-3 py-2 transition-colors hover:bg-muted/50"
+              >
+                {/* 没有封面时占位框里的书名太挤，书名已在旁边显示。 */}
+                <BookCover book={book} className="h-12 w-9 [&>span]:hidden" />
+                <div className="flex min-w-0 flex-1 flex-col gap-0.5">
+                  <p className="flex flex-wrap items-baseline gap-x-2">
+                    <span className="font-medium">{book.title}</span>
+                    <span className="text-sm whitespace-nowrap text-muted-foreground">{book.author || "佚名"}</span>
+                  </p>
+                  <p className="flex flex-wrap gap-x-3 text-xs text-muted-foreground">
+                    <span>
+                      {book.chapterCount} 章 · {formatBytes(book.textSize)} · 整理于 {formatDate(book.processedAt)}
+                    </span>
+                    <HealthLine book={book} />
+                  </p>
                 </div>
-              </Card>
-            </Link>
-          </li>
-        ))}
-      </ul>
+              </Link>
+            </li>
+          ))}
+        </ul>
+      )}
       <HealthFooter />
     </div>
   );
 }
 
-/**
- * 一本书的整理健康度。一半以上的章节没有正文多半是分章失败，乱序会挡住导入：这两种用警告色；
- * 缺号、重复编号、序号笔误与少量空章节只供参考，用中性颜色；都没有时显示「整理正常」。
- */
+/** 一本书的整理健康度：警告用警告色，供参考的用中性颜色；都没有时显示「整理正常」（规则见 healthTexts）。 */
 function HealthLine({ book }: { book: BookSummary }) {
   if (!book.health) return null;
-  const { anomalies, emptyChapters } = book.health;
-  const splitFailed = book.chapterCount > 0 && emptyChapters * 2 >= book.chapterCount;
-  const warnings = [
-    splitFailed && `分章可能失败：${book.chapterCount} 章中 ${emptyChapters} 章没有正文`,
-    anomalies.outOfOrder && `${anomalies.outOfOrder} 处乱序`,
-  ].filter(Boolean);
-  const notes = [
-    anomalies.missing && `${anomalies.missing} 处缺号`,
-    anomalies.duplicate && `${anomalies.duplicate} 处重复编号`,
-    anomalies.numberTypo && `${anomalies.numberTypo} 处序号笔误`,
-    !splitFailed && emptyChapters > 0 && `${emptyChapters} 个空章节`,
-  ].filter(Boolean);
+  const { warnings, notes } = healthTexts(book);
   if (warnings.length === 0 && notes.length === 0) return <span>整理正常</span>;
   return (
     <>

@@ -140,6 +140,19 @@ test("imports a large manuscript", async ({ page }) => {
   const card = page.getByRole("listitem").filter({ hasText: "E2E 测试书" });
   await expect(card).toContainText("供参考：1 处缺号");
   await expect(card).not.toContainText("整理正常");
+
+  // 搜索与排序：按作者以外的字段也能找到，没有结果时说明原因；排序在本次会话中保留。
+  const search = page.getByRole("searchbox", { name: "搜索书库" });
+  await search.fill("没有这本书");
+  await expect(page.getByText("没有书名、作者或别名包含「没有这本书」的书。")).toBeVisible();
+  await expect(card).toHaveCount(0);
+  await search.fill("e2e 测试");
+  await expect(card).toBeVisible();
+  await page.getByRole("tab", { name: "书名" }).click();
+  await page.reload();
+  await expect(page.getByRole("tab", { name: "书名" })).toHaveAttribute("aria-selected", "true");
+  await page.setViewportSize({ width: 390, height: 844 });
+  expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(390);
 });
 
 test("an AI review item jumps to and highlights its line", async ({ page }) => {
