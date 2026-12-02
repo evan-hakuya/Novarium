@@ -1,4 +1,6 @@
+import { useState } from "react";
 import { Button } from "@/components/ui/button";
+import { ConfirmDialog } from "@/components/ui/dialog";
 import type { AiReview } from "@/lib/use-ai-review";
 
 /**
@@ -6,7 +8,9 @@ import type { AiReview } from "@/lib/use-ai-review";
  * AI 未开启时不显示。
  */
 export function AiReviewToolbar({ ai, disabled }: { ai: AiReview; disabled?: boolean }) {
+  const [scope, setScope] = useState<"suspicious" | "all" | null>(null);
   if (!ai.available) return null;
+  const description = scope ? ai.confirmText(scope) : null;
   if (ai.progress) {
     const percent = Math.round((ai.progress.done / ai.progress.total) * 100);
     return (
@@ -38,7 +42,7 @@ export function AiReviewToolbar({ ai, disabled }: { ai: AiReview; disabled?: boo
             variant="ghost"
             disabled={disabled || !ai.ready}
             title="发送全部还没判断的候选行，包括编号连续、正文正常的章节标题"
-            onClick={() => void ai.start("all")}
+            onClick={() => setScope("all")}
           >
             复核全部（{ai.unjudgedCount} 行）
           </Button>
@@ -46,12 +50,25 @@ export function AiReviewToolbar({ ai, disabled }: { ai: AiReview; disabled?: boo
             size="xs"
             variant="outline"
             disabled={disabled || !ai.ready || ai.unjudgedSuspiciousCount === 0}
-            onClick={() => void ai.start("suspicious")}
+            onClick={() => setScope("suspicious")}
           >
             {ai.unjudgedSuspiciousCount === 0 ? "可疑行已复核" : `AI 复核可疑行（${ai.unjudgedSuspiciousCount} 行）`}
           </Button>
         </>
       )}
+      <ConfirmDialog
+        open={description !== null}
+        onOpenChange={(open) => !open && setScope(null)}
+        title="开始 AI 复核？"
+        description={description ?? ""}
+        confirmLabel="开始复核"
+        onConfirm={() => {
+          if (!scope) return;
+          const chosen = scope;
+          setScope(null);
+          void ai.start(chosen);
+        }}
+      />
     </div>
   );
 }

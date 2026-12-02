@@ -4,6 +4,7 @@ import { describeError } from "@/api/books";
 import { checkScrape, clearScrapeKey, fetchScrapeStatus, saveScrapeKey, scrapeFailureReason, scrapeStatusQueryKey } from "@/api/scrape";
 import { Button } from "@/components/ui/button";
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
+import { ConfirmDialog } from "@/components/ui/dialog";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 
@@ -12,6 +13,7 @@ export function ScrapeSettingsCard() {
   const queryClient = useQueryClient();
   const status = useQuery({ queryKey: scrapeStatusQueryKey, queryFn: fetchScrapeStatus });
   const [key, setKey] = useState("");
+  const [confirmClear, setConfirmClear] = useState(false);
   const check = useMutation({ mutationFn: checkScrape });
   const onSaved = (next: Awaited<ReturnType<typeof fetchScrapeStatus>>) => {
     queryClient.setQueryData(scrapeStatusQueryKey, next);
@@ -22,6 +24,11 @@ export function ScrapeSettingsCard() {
   const clear = useMutation({ mutationFn: clearScrapeKey, onSuccess: onSaved });
   const busy = save.isPending || clear.isPending;
   const quota = check.data;
+  function closeClear() {
+    if (clear.isPending) return;
+    clear.reset();
+    setConfirmClear(false);
+  }
 
   return (
     <Card>
@@ -77,7 +84,8 @@ export function ScrapeSettingsCard() {
               size="sm"
               disabled={busy}
               onClick={() => {
-                if (window.confirm("清除 DaoSearch 密钥？清除后不显示刮削功能。")) clear.mutate();
+                clear.reset();
+                setConfirmClear(true);
               }}
             >
               清除密钥
@@ -89,10 +97,20 @@ export function ScrapeSettingsCard() {
               </span>
             )}
             {check.isError && <span className="text-destructive">连接失败：{scrapeFailureReason(check.error)}</span>}
-            {clear.isError && <span className="text-destructive">{describeError(clear.error)}</span>}
           </div>
         )}
       </CardContent>
+      <ConfirmDialog
+        open={confirmClear}
+        onOpenChange={(open) => !open && closeClear()}
+        title="清除 DaoSearch 密钥？"
+        description="清除后不显示刮削功能。"
+        confirmLabel={clear.isPending ? "清除中…" : "清除密钥"}
+        confirmVariant="destructive"
+        pending={clear.isPending}
+        error={clear.isError ? describeError(clear.error) : null}
+        onConfirm={() => clear.mutate(undefined, { onSuccess: () => setConfirmClear(false) })}
+      />
     </Card>
   );
 }
