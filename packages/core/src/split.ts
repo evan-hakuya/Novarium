@@ -143,18 +143,41 @@ export const isVolumeTitleLine = volumeMatcher(null);
  * 卷标题与第一章之间有正文时（如卷首语），这段正文作为一个以卷标题为标题的章节。
  */
 /** 只按规则（不含行级修正）判断的标题行：行下标 → 章节或卷。 */
-function ruleTitleLines(lines: string[], options: SplitOptions): Map<number, TitleKind> {
+function ruleTitleLines(lines: string[], options: SplitOptions): { kinds: Map<number, TitleKind>; demoted: number[] } {
   const unit = detectChapterUnit(lines);
   const isTitle = titleMatcher(lines, options, unit);
   // 只用本书正则时，所有者完全接管标题识别，不再识别卷。
-  const isVolume = options.chapterPatternMode === "replace" && options.chapterPattern ? () => false : volumeMatcher(unit);
+  const replace = options.chapterPatternMode === "replace" && !!options.chapterPattern;
+  const isVolume = replace ? () => false : volumeMatcher(unit);
   const kinds = new Map<number, TitleKind>();
   lines.forEach((line, i) => {
     if (isVolume(line)) kinds.set(i, "volume");
     else if (isTitle(line)) kinds.set(i, isNoticeTitle(line) ? "notice" : "chapter");
   });
-  if (options.chapterPatternMode !== "replace" || !options.chapterPattern) markLeadVolumes(lines, kinds);
-  return kinds;
+  const demoted = replace ? [] : demoteMixedNumberTitles(lines, kinds, customTitleMatcher(options.chapterPattern));
+  if (!replace) markLeadVolumes(lines, kinds);
+  return { kinds, demoted };
+}
+
+/** 有序号的标题中「第 N 章」写法至少占这个比例时，夹在其中的「1.」式标题视为列表项。 */
+const MAIN_STYLE_SHARE = 0.9;
+
+/**
+ * 主体用「第 N 章」写法的书中，「1.」「2.」式标题后面还有「第 N 章」标题时，多半是作者说明或正文里的列表项，
+ * 不是章节：改为正文，返回这些行，作为可疑的候选行交给 AI 复核。结尾成串的「01.【药尘】」这类（后面没有「第 N 章」）保留。
+ * 本书正则命中的行保留。
+ */
+function demoteMixedNumberTitles(lines: string[], kinds: Map<number, TitleKind>, custom: ((line: string) => boolean) | null): number[] {
+  const numbered = [...kinds]
+    .filter(([i, kind]) => kind === "chapter" && extractChapterOrder(lines[i]!.trim()) !== null)
+    // 内置规则中不以「第」开头、又有序号的标题只有「1.」式（「12章 xxx」「Chapter 12」不算标题）。
+    .map(([i]) => ({ i, di: lines[i]!.trim().startsWith("第") }))
+    .sort((a, b) => a.i - b.i);
+  if (numbered.filter((n) => n.di).length < MAIN_STYLE_SHARE * numbered.length) return [];
+  const lastDi = numbered.findLast((n) => n.di)?.i ?? -1;
+  const demoted = numbered.filter((n) => !n.di && n.i < lastDi && !custom?.(lines[n.i]!)).map((n) => n.i);
+  for (const i of demoted) kinds.delete(i);
+  return demoted;
 }
 
 /**
@@ -190,7 +213,7 @@ function markLeadVolumes(lines: string[], kinds: Map<number, TitleKind>): void {
 /** 整理后正文中交给 AI 复核的候选行（GLOSSARY「候选行」），并标出其中可疑的行。 */
 export function findCandidateLines(text: string, options: SplitOptions): CandidateLine[] {
   const lines = text.split("\n");
-  const kinds = ruleTitleLines(lines, options);
+  const { kinds, demoted } = ruleTitleLines(lines, options);
   const firstChapters = [...kinds].filter(([i, kind]) => kind === "chapter" && extractChapterOrder(lines[i]!.trim()) === 1).map(([i]) => i);
   const chapters = splitChapters(text, options);
   const bytes = encoder.encode(text);
@@ -203,7 +226,7 @@ export function findCandidateLines(text: string, options: SplitOptions): Candida
   const longRanges = ruleChapters
     .filter((_, i) => ruleChars[i]! > LONG_CHAPTER_FACTOR * median)
     .map((c) => [c.byteOffset, c.byteOffset + c.byteLength] as const);
-  const candidates = candidateLines(lines, kinds, firstChapters, longRanges);
+  const candidates = candidateLines(lines, kinds, firstChapters, longRanges, demoted);
   // 涉及序号异常的章节：乱序、重复编号，以及缺号前后的两章。分卷边界系统已自动处理，不算。
   const anomalous = new Set<number>();
   for (const a of findNumberAnomalies(chapters)) {
@@ -224,7 +247,7 @@ export function findCandidateLines(text: string, options: SplitOptions): Candida
 }
 
 function chapterSegments(lines: string[], options: SplitOptions): Segment[] {
-  const kinds = ruleTitleLines(lines, options);
+  const { kinds } = ruleTitleLines(lines, options);
   // 行级修正优先于规则：可以把正文行设为章节或卷，也可以把标题行设为正文。
   const overrides = lineOverrideMap(options.lineOverrides);
   if (overrides.size > 0) {

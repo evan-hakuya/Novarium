@@ -1,6 +1,7 @@
 import { describe, expect, it } from "vitest";
 import { checkChapterPattern, findCandidateLines, PREFACE_TITLE, splitChapters, WHOLE_BOOK_TITLE } from "./split";
 import { readChapter } from "./test-helpers";
+import { isChapterTitleLine } from "./vendor/novel-processor/regex";
 
 const builtin = { chapterPattern: null };
 
@@ -93,6 +94,32 @@ describe("splitChapters", () => {
   it("does not treat numbered lists or bare Chinese number phrases as titles", () => {
     const text = ["第一章 开始", "1，一项清单", "一部优秀的推理小说是需要逻辑性的：", "正文。"].join("\n");
     expect(splitChapters(text, builtin).map((c) => c.title)).toEqual(["第一章 开始"]);
+  });
+
+  it("treats 1. list items inside a 第N章 book as body and offers them to AI review", () => {
+    const ch = (n: number) => [`第${n}章 标题${n}`, "　　内容。"];
+    const main = Array.from({ length: 30 }, (_, k) => ch(k + 1)).flat();
+    const text = [...ch(1), "　　下面是解释：", "1.纪念日是她的回合", "2.清野没打算插手，是母亲的安排", ...main.slice(2)].join("\n");
+    expect(splitChapters(text, builtin).map((c) => c.title)).not.toContain("1.纪念日是她的回合");
+    expect(splitChapters(text, builtin)).toHaveLength(30);
+    const marked = findCandidateLines(text, builtin).filter((c) => c.rule === "body");
+    expect(marked.map((c) => [c.text, c.suspicious])).toEqual([["1.纪念日是她的回合", true], ["2.清野没打算插手，是母亲的安排", true]]);
+    // 结尾成串、后面没有「第 N 章」的仍是章节；本书正则命中的也保留；只用本书正则时不降级。
+    const tail = [...main, "01.【药尘】", "　　内容。", "02.【萧炎】", "　　内容。"].join("\n");
+    expect(splitChapters(tail, builtin).map((c) => c.title).slice(-2)).toEqual(["01.【药尘】", "02.【萧炎】"]);
+    expect(splitChapters(text, { chapterPattern: "^1\\." }).map((c) => c.title)).toContain("1.纪念日是她的回合");
+    expect(splitChapters(text, { chapterPattern: "^(第\\d+章|\\d\\.)", chapterPatternMode: "replace" }).map((c) => c.title)).toContain("1.纪念日是她的回合");
+    // 「1.」写法不占少数时不降级。
+    expect(splitChapters("1. 开始\n内容。\n第2章 继续\n内容。", builtin).map((c) => c.title)).toEqual(["1. 开始", "第2章 继续"]);
+  });
+
+  it("treats a non-unit marker joined to text with a comma as a sentence", () => {
+    const text = ["第一章 开端", "　　内容。", "第二节是现代文，没有抽背！", "第二部 风起，云涌", "第二章 继续", "　　内容。"].join("\n");
+    // 「第二部 风起，云涌」标记后有空格，仍是卷标题。
+    expect(splitChapters(text, builtin).map((c) => [c.title, c.volume])).toEqual([["第一章 开端", null], ["第二章 继续", "第二部 风起，云涌"]]);
+    // 走章节判断的反例：「第二节 风起，云涌」标记后有空格，仍是标题。
+    expect(isChapterTitleLine("第二节 风起，云涌", "章")).toBe(true);
+    expect(isChapterTitleLine("第二节是现代文，没有抽背！", "章")).toBe(false);
   });
 
   it("does not treat 章节 as an inline chapter title", () => {

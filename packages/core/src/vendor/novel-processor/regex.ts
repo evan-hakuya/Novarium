@@ -148,5 +148,8 @@ export const isChapterTitleLine = (line: string, unit?: string | null): boolean 
     (unit || (sentenceEndRegex.test(t) && innerCommaRegex.test(t.slice(0, -1))))
   )
     return false;
+  // 标记不是本书单位、紧接汉字（没有空格或标点隔开）、又含逗号：「第二节是现代文，没有抽背！」是正文句。
+  // 「第二部 无面人」这类标题在标记后有空格，不受影响。
+  if (head && head[1] !== "章" && unit && head[1] !== unit && /^[\u4e00-\u9fff]/.test(t.slice(head[0].length)) && /[，,]/.test(t)) return false;
   return true;
 };
