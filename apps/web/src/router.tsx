@@ -9,8 +9,8 @@ import {
   useNavigate,
   Link,
 } from "@tanstack/react-router";
-import { fetchSession, logout, sessionQueryKey } from "./api/auth";
 import { LogOutIcon } from "lucide-react";
+import { fetchSession, logout, sessionQueryKey } from "./api/auth";
 import { Button } from "./components/ui/button";
 import { BookPage } from "./pages/book";
 import { BooksPage } from "./pages/books";
@@ -88,8 +88,8 @@ function OwnerLayout() {
             </Link>
           </nav>
         </div>
-        <Button variant="ghost" size="sm" className="max-sm:size-11 max-sm:px-0" aria-label="退出登录" onClick={onLogout}>
-          <LogOutIcon aria-hidden className="sm:hidden" />
+        <Button variant="ghost" size="sm" className="pointer-coarse:min-h-11 max-sm:size-11 max-sm:px-0" aria-label="退出登录" onClick={onLogout}>
+          <LogOutIcon aria-hidden className="size-5 sm:hidden" />
           <span className="max-sm:hidden">退出登录</span>
         </Button>
       </header>
