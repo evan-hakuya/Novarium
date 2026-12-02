@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { filterBooks, healthTexts, sortBooks } from "./library";
+import { filterBooks, hasHealthIssues, healthTexts, sortBooks } from "./library";
 
 const book = (title: string, updatedAt: string, extra: Partial<Parameters<typeof healthTexts>[0]> & { author?: string; aliases?: string[] } = {}) => ({
   title,
@@ -36,5 +36,12 @@ describe("书库筛选与排序", () => {
     expect(healthTexts(books[2]!)).toEqual({ warnings: ["分章可能失败：4 章中 4 章没有正文"], notes: [] });
     expect(healthTexts(books[1]!)).toEqual({ warnings: [], notes: ["1 处缺号"] });
     expect(healthTexts({ chapterCount: 3, health: null })).toEqual({ warnings: [], notes: [] });
+  });
+
+  it("判断书籍是否存在整理异常", () => {
+    expect(hasHealthIssues(books[0]!)).toBe(false);
+    expect(hasHealthIssues(books[1]!)).toBe(true);
+    expect(hasHealthIssues(books[2]!)).toBe(true);
+    expect(hasHealthIssues({ chapterCount: 3, health: null })).toBe(false);
   });
 });

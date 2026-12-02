@@ -676,4 +676,19 @@ test("admin UI polish: 24h dates, collapsed details, unified settings save, and 
   await expect(page.getByText(/章节正则：内置规则/)).toBeHidden();
   await optionsSummary.click();
   await expect(page.getByText(/章节正则：内置规则/)).toBeVisible();
+
+  // 非破坏性操作按钮（编辑信息、重新整理）在同一操作区。
+  const editBtn = page.getByRole("button", { name: "编辑信息", exact: true });
+  await expect(editBtn).toBeVisible();
+  await expect(editBtn.locator("..").getByRole("link", { name: "重新整理", exact: true })).toBeVisible();
+
+  // 书库「只看有异常」筛选会隐藏无异常书籍、保留异常书籍。
+  await page.goto("/");
+  const issuesToggle = page.getByRole("button", { name: /^只看有异常（\d+）$/ });
+  await expect(issuesToggle).toHaveAttribute("aria-pressed", "false");
+  await issuesToggle.click();
+  await expect(issuesToggle).toHaveAttribute("aria-pressed", "true");
+  await expect(page.getByRole("link", { name: "请假条提示测试" })).toHaveCount(0);
+  await issuesToggle.click();
+  await expect(page.getByRole("link", { name: "请假条提示测试" })).toBeVisible();
 });

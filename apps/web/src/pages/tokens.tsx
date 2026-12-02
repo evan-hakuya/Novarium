@@ -117,7 +117,14 @@ export function TokensPage() {
         </CardContent>
       </Card>
 
-      {tokens.isError && <p className="text-sm text-destructive">{describeError(tokens.error)}</p>}
+      {tokens.isError && (
+        <div role="alert" className="flex flex-wrap items-center gap-2 text-sm text-destructive">
+          <span>{describeError(tokens.error)}</span>
+          <Button size="xs" variant="outline" disabled={tokens.isFetching} onClick={() => void tokens.refetch()}>
+            重试
+          </Button>
+        </div>
+      )}
       {create.isError && <p className="text-sm text-destructive">{describeError(create.error)}</p>}
       {tokens.data?.length === 0 && <p className="text-sm text-muted-foreground">还没有访问令牌。</p>}
       <ul className="flex flex-col gap-3">

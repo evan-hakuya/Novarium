@@ -71,7 +71,20 @@ export function ReprocessPage() {
       <div className="flex flex-col gap-4">
         <h1 className="font-heading text-3xl font-semibold tracking-tight">重新整理</h1>
         {loadError ? (
-          <p className="text-sm text-destructive">{describeError(loadError)}</p>
+          <div role="alert" className="flex flex-wrap items-center gap-2 text-sm text-destructive">
+            <span>{describeError(loadError)}</span>
+            <Button
+              size="xs"
+              variant="outline"
+              disabled={detail.isFetching || original.isFetching}
+              onClick={() => {
+                if (detail.isError) void detail.refetch();
+                if (original.isError) void original.refetch();
+              }}
+            >
+              重试
+            </Button>
+          </div>
         ) : (
           <p className="text-sm text-muted-foreground">读取原稿…</p>
         )}

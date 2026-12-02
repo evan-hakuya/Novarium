@@ -31,7 +31,12 @@ export function BookPage() {
       <div className="flex flex-col gap-4">
         <h1 className="font-heading text-3xl font-semibold tracking-tight">书籍详情</h1>
         {detail.isError ? (
-          <p className="text-sm text-destructive">{describeError(detail.error)}</p>
+          <div role="alert" className="flex flex-wrap items-center gap-2 text-sm text-destructive">
+            <span>{describeError(detail.error)}</span>
+            <Button size="xs" variant="outline" disabled={detail.isFetching} onClick={() => void detail.refetch()}>
+              重试
+            </Button>
+          </div>
         ) : (
           <p className="text-sm text-muted-foreground">加载中</p>
         )}
@@ -98,20 +103,20 @@ function BookDetail({ bookId, data }: { bookId: string; data: BookDetailData }) 
         scrapeOpen={scraping}
         onScrapeOpenChange={setScraping}
         header={
-          <div className="flex flex-wrap items-start justify-between gap-2 sm:gap-3">
-            <div className="min-w-0">
-              <h1 className="font-heading text-3xl font-semibold tracking-tight">{book.title}</h1>
-              <p className="text-sm text-muted-foreground">
-                {book.author || "佚名"} · {chapters.length} 章 · 原稿 {book.originalName}（{formatBytes(book.originalSize)}）
-              </p>
-              <OptionsSummary options={version.options} />
-            </div>
-            <Button size="sm" variant="outline" asChild>
-              <Link to="/books/$bookId/reprocess" params={{ bookId }}>
-                重新整理
-              </Link>
-            </Button>
+          <div className="min-w-0">
+            <h1 className="font-heading text-3xl font-semibold tracking-tight">{book.title}</h1>
+            <p className="text-sm text-muted-foreground">
+              {book.author || "佚名"} · {chapters.length} 章 · 原稿 {book.originalName}（{formatBytes(book.originalSize)}）
+            </p>
+            <OptionsSummary options={version.options} />
           </div>
+        }
+        extraActions={
+          <Button size="sm" variant="outline" asChild>
+            <Link to="/books/$bookId/reprocess" params={{ bookId }}>
+              重新整理
+            </Link>
+          </Button>
         }
       />
       <NumberNotice
@@ -143,7 +148,16 @@ function RemoteChapter({ bookId, order }: { bookId: string; order: number }) {
     staleTime: Infinity,
   });
   if (chapter.isPending) return <p className="text-sm text-muted-foreground">加载中</p>;
-  if (chapter.isError) return <p className="text-sm text-destructive">{describeError(chapter.error)}</p>;
+  if (chapter.isError) {
+    return (
+      <div role="alert" className="flex flex-wrap items-center gap-2 text-sm text-destructive">
+        <span>{describeError(chapter.error)}</span>
+        <Button size="xs" variant="outline" disabled={chapter.isFetching} onClick={() => void chapter.refetch()}>
+          重试
+        </Button>
+      </div>
+    );
+  }
   return <ChapterText text={chapter.data.content} />;
 }
 

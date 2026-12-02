@@ -45,6 +45,9 @@ const healthRank = (book: Pick<BookSummary, "chapterCount" | "health">) => {
   return warnings.length > 0 ? 0 : notes.length > 0 ? 1 : 2;
 };
 
+/** 这本书是否存在警告或供参考的整理异常。 */
+export const hasHealthIssues = (book: Pick<BookSummary, "chapterCount" | "health">): boolean => healthRank(book) < 2;
+
 const byUpdated = (a: Pick<BookSummary, "updatedAt">, b: Pick<BookSummary, "updatedAt">) => b.updatedAt.localeCompare(a.updatedAt);
 
 /** 排序；同级的按最近更新排在前。 */
