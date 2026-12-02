@@ -21,7 +21,8 @@ const scrollsItself = (el: Element) => getComputedStyle(el).overflowY === "auto"
  * 窄屏正文由页面滚动；列表限高，几百章时不把后面的内容推出页面。
  * 章节有所属卷时，列表按卷分组：卷名行可以展开、收起这一卷的章节，开始时全部展开。
  * 打开或跳转到收起的卷中的章节时，这一卷自动展开。
- * 传入 selected 与 onSelect 时由调用方控制当前章节；flagged 中的章节在列表中标出。
+ * 传入 selected 与 onSelect 时由调用方控制当前章节；flagged 中的章节（挡住导入的异常）用琥珀色 ⚠ 标出，
+ * noted 中的章节（只供参考的异常，如缺号）用中性的 ⓘ 标出。
  * revealKey 每变一次（例如从异常面板跳转），就把正文滚入视口并把焦点移到章节标题。
  * 正文中有高亮行（[data-highlight]，见 ChapterText 的 highlight）时，改为滚到并聚焦这一行。
  */
@@ -31,6 +32,7 @@ export function ChapterBrowser({
   selected: controlled,
   onSelect,
   flagged,
+  noted,
   revealKey,
 }: {
   chapters: ChapterItem[];
@@ -38,6 +40,7 @@ export function ChapterBrowser({
   selected?: number;
   onSelect?: (order: number) => void;
   flagged?: ReadonlySet<number>;
+  noted?: ReadonlySet<number>;
   revealKey?: number;
 }) {
   const [own, setOwn] = useState(0);
@@ -47,16 +50,16 @@ export function ChapterBrowser({
   // groups：每章所属卷的第一章下标，没有卷时为 null（卷名可能重复，用第一章下标区分卷）。volumes：每卷的章数与是否含异常章节。
   const { groups, volumes } = useMemo(() => {
     const starts: (number | null)[] = [];
-    const info = new Map<number, { count: number; flagged: boolean }>();
+    const info = new Map<number, { count: number; flagged: boolean; noted: boolean }>();
     chapters.forEach((c, i) => {
       const g = !c.volume ? null : c.volume === chapters[i - 1]?.volume ? starts[i - 1]! : i;
       starts.push(g);
       if (g === null) return;
-      const v = info.get(g) ?? { count: 0, flagged: false };
-      info.set(g, { count: v.count + 1, flagged: v.flagged || !!flagged?.has(c.order) });
+      const v = info.get(g) ?? { count: 0, flagged: false, noted: false };
+      info.set(g, { count: v.count + 1, flagged: v.flagged || !!flagged?.has(c.order), noted: v.noted || !!noted?.has(c.order) });
     });
     return { groups: starts, volumes: info };
-  }, [chapters, flagged]);
+  }, [chapters, flagged, noted]);
   const [collapsed, setCollapsed] = useState<ReadonlySet<number>>(new Set());
   // 重新整理后卷的划分可能变了，全部重新展开。
   const [shownChapters, setShownChapters] = useState(chapters);
@@ -139,6 +142,7 @@ export function ChapterBrowser({
                 title={c.volume!}
                 count={volumes.get(i)!.count}
                 flagged={volumes.get(i)!.flagged}
+                noted={volumes.get(i)!.noted}
                 open={!collapsed.has(i)}
                 onToggle={() => toggle(i)}
               />
@@ -160,6 +164,7 @@ export function ChapterBrowser({
               >
                 <span className="truncate">
                   {flagged?.has(c.order) && <WarningMark label="序号异常" />}
+                  {!flagged?.has(c.order) && noted?.has(c.order) && <InfoMark />}
                   {c.title}
                 </span>
                 {c.byteLength === 0 && <span className="shrink-0 text-xs text-muted-foreground">空</span>}
@@ -201,8 +206,30 @@ const WarningMark = ({ label }: { label: string }) => (
   </>
 );
 
+/** 只供参考的异常：中性颜色，不用警告符号。 */
+const InfoMark = () => (
+  <>
+    <span aria-hidden className="text-muted-foreground">ⓘ </span>
+    <span className="sr-only">供参考</span>
+  </>
+);
+
 /** 章节列表中的卷名行：点击展开或收起这一卷的章节。收起时如果卷内有异常章节，仍显示提示。 */
-function VolumeRow({ title, count, flagged, open, onToggle }: { title: string; count: number; flagged: boolean; open: boolean; onToggle: () => void }) {
+function VolumeRow({
+  title,
+  count,
+  flagged,
+  noted,
+  open,
+  onToggle,
+}: {
+  title: string;
+  count: number;
+  flagged: boolean;
+  noted: boolean;
+  open: boolean;
+  onToggle: () => void;
+}) {
   return (
     <h3>
       <button
@@ -217,6 +244,7 @@ function VolumeRow({ title, count, flagged, open, onToggle }: { title: string; c
         <ChevronRightIcon aria-hidden className={cn("size-4 shrink-0 transition-transform", open && "rotate-90")} />
         <span className="truncate">
           {flagged && !open && <WarningMark label="含序号异常" />}
+          {!flagged && noted && !open && <InfoMark />}
           {title}
         </span>
         <span className="ml-auto shrink-0 text-xs font-normal text-muted-foreground">{count} 章</span>

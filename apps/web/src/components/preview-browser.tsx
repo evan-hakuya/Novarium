@@ -3,7 +3,7 @@ import type { ProcessOptions } from "@novarium/core";
 import { ChapterBrowser, ChapterText } from "@/components/chapter-browser";
 import { NumberReviewPanel } from "@/components/number-review-panel";
 import type { AiReviewItem } from "@/lib/ai-review";
-import { pendingOrders, reviewNumbers } from "@/lib/number-review";
+import { isAdvisory, pendingOrders, reviewNumbers } from "@/lib/number-review";
 import { chapterText, type ProcessedVersion } from "@/lib/process";
 
 const NO_AI_ITEMS: AiReviewItem[] = [];
@@ -35,7 +35,9 @@ export function PreviewBrowser({
   // 最近一次跳转要高亮的行；只在跳转到的那一章显示，换章后不再显示。
   const [target, setTarget] = useState<{ order: number; line?: string }>();
   const items = useMemo(() => [...reviewNumbers(version.chapters, options), ...aiItems], [version.chapters, options, aiItems]);
-  const flagged = useMemo(() => pendingOrders(items), [items]);
+  // 挡住导入的异常所在章节标为警告，只供参考的标为提示。
+  const flagged = useMemo(() => pendingOrders(items.filter((i) => !isAdvisory(i))), [items]);
+  const noted = useMemo(() => pendingOrders(items.filter(isAdvisory)), [items]);
 
   // 重新整理后章节可能变少，越界时回到第一章。
   useEffect(() => {
@@ -67,6 +69,7 @@ export function PreviewBrowser({
           if (order !== selected) setTarget(undefined);
         }}
         flagged={flagged}
+        noted={noted}
         revealKey={reveal}
         renderContent={(c) => (
           // 每次跳转换 key 重新挂载，让正文打开高亮行所在的页。

@@ -125,7 +125,13 @@ test("imports a large manuscript", async ({ page }) => {
   await importButton.click();
   await expect(page).toHaveURL(/\/books\/[^/]+$/, { timeout: 60_000 });
   await expect(page.getByText("E2E 测试书").first()).toBeVisible();
-  await expect(page.getByText("当前版本有 1 处缺号未忽略")).toBeVisible();
+  // 缺号只供参考：中性提示，逐条列出，点章节名跳到这一章。
+  const notice = page.getByRole("region", { name: "供参考的章节异常" });
+  await expect(notice).toContainText("供参考：当前版本有 1 处缺号");
+  await expect(notice).not.toHaveClass(/amber/);
+  await notice.getByRole("button", { name: `第${MISSING - 1}章 测试`, exact: true }).click();
+  await expect(page.locator("article[data-chapter-scroll] h2")).toHaveText(`第${MISSING - 1}章 测试`);
+  await expect(page.locator("ol button").filter({ hasText: `第${MISSING - 1}章 测试` })).toContainText("供参考");
   // 作者公告随章节索引保存，书详情页同样标出。
   await expect(page.getByRole("button", { name: "上架感言 作者公告", exact: true })).toBeVisible();
 });
@@ -192,7 +198,9 @@ test("volumes fold their chapters and unfold on a jump", async ({ page }) => {
   await expect(rainyNight).toHaveCount(0);
   await expect(list.getByRole("button", { name: "第1章 开端", exact: true })).toBeVisible();
   // 收起的卷内有异常章节时，卷名行仍提示。
-  await expect(volume).toContainText("⚠");
+  // 缺号只供参考，卷名行用中性的 ⓘ，不用 ⚠。
+  await expect(volume).toContainText("ⓘ");
+  await expect(volume).not.toContainText("⚠");
 
   // 跳到收起的卷中的章节时，这一卷自动展开。
   const panel = page.locator("section").filter({ hasText: "章节异常" });
