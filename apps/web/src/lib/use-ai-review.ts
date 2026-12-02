@@ -97,23 +97,29 @@ export function useAiReview({
   );
   const unjudgedSuspicious = useMemo(() => unjudged.filter((c) => c.suspicious), [unjudged]);
 
+  const selectBatch = useCallback(
+    (scope: ReviewScope) => {
+      const pool = scope === "suspicious" ? unjudgedSuspicious : unjudged;
+      return { pool, batch: pool.slice(0, AI_LINES_PER_RUN) };
+    },
+    [unjudged, unjudgedSuspicious],
+  );
+
   const confirmText = useCallback(
     (scope: ReviewScope): string | null => {
-      const pool = scope === "suspicious" ? unjudgedSuspicious : unjudged;
-      const batch = pool.slice(0, AI_LINES_PER_RUN);
+      const { pool, batch } = selectBatch(scope);
       if (batch.length === 0) return null;
       const percent = Math.max(0.1, batch.length * AI_QUOTA_PERCENT_PER_LINE).toFixed(1);
       const what = scope === "suspicious" ? "可疑行" : "候选行";
       const more = pool.length > batch.length ? `（共 ${pool.length} 行未判断，单次最多 ${AI_LINES_PER_RUN} 行，其余可以再次复核）` : "";
       return `AI 复核 ${batch.length} 个${what}${more}，预计占用每日免费额度约 ${percent}%。这些行及其上下文会发送到 Cloudflare 处理。`;
     },
-    [unjudged, unjudgedSuspicious],
+    [selectBatch],
   );
 
   const start = useCallback(async (scope: ReviewScope) => {
     if (!preview || !hash || progress) return;
-    const pool = scope === "suspicious" ? unjudgedSuspicious : unjudged;
-    const batch = pool.slice(0, AI_LINES_PER_RUN);
+    const { batch } = selectBatch(scope);
     if (batch.length === 0) return;
 
     const controller = new AbortController();
@@ -144,7 +150,7 @@ export function useAiReview({
       abort.current = null;
       setProgress(null);
     }
-  }, [preview, hash, progress, unjudged, unjudgedSuspicious]);
+  }, [preview, hash, progress, selectBatch]);
 
   const cancel = useCallback(() => abort.current?.abort(), []);
 

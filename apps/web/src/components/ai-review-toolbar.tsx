@@ -3,14 +3,17 @@ import { Button } from "@/components/ui/button";
 import { ConfirmDialog } from "@/components/ui/dialog";
 import type { AiReview } from "@/lib/use-ai-review";
 
+type Scope = Parameters<AiReview["start"]>[0];
+
 /**
  * 章节异常面板右上的 AI 复核操作：复核可疑行（主要）、复核全部（次要）、进度与取消、撤销全部 AI 修正。
  * AI 未开启时不显示。
  */
 export function AiReviewToolbar({ ai, disabled }: { ai: AiReview; disabled?: boolean }) {
-  const [scope, setScope] = useState<"suspicious" | "all" | null>(null);
+  const [scope, setScope] = useState<Scope | null>(null);
   if (!ai.available) return null;
   const description = scope ? ai.confirmText(scope) : null;
+  if (scope && description === null) setScope(null);
   if (ai.progress) {
     const percent = Math.round((ai.progress.done / ai.progress.total) * 100);
     return (
