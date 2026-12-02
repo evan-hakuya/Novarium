@@ -59,8 +59,9 @@ export function sortBooks<T extends Pick<BookSummary, "title" | "updatedAt" | "c
   return list.sort(byUpdated);
 }
 
-/** 书库筛选面板的分组，按刮削的字段与标签。 */
+/** 书库筛选面板的分组：整理异常，以及刮削的字段与标签。 */
 export const FILTER_GROUPS = [
+  { key: "health", label: "异常" },
   { key: "genre", label: "分类" },
   { key: "status", label: "连载状态" },
   { key: "platform", label: "平台" },
@@ -72,12 +73,13 @@ export type FilterGroup = (typeof FILTER_GROUPS)[number]["key"];
 /** 每组选中的值；没有的组或空数组表示这一组不筛选。 */
 export type LibraryFilters = Partial<Record<FilterGroup, string[]>>;
 
-type FilterFields = Pick<BookSummary, "genre" | "subgenre" | "serialStatus" | "scrapeRef" | "facets" | "tags">;
+type FilterFields = Pick<BookSummary, "chapterCount" | "health" | "genre" | "subgenre" | "serialStatus" | "scrapeRef" | "facets" | "tags">;
 
 /** 一本书在每组里的取值（显示用的文字）。分类同时含子分类；读者取平台标记 audience（男频、女频）。 */
 export function filterValues(book: FilterFields): Record<FilterGroup, string[]> {
   const present = (items: (string | null | undefined)[]) => items.filter((v): v is string => !!v);
   return {
+    health: hasHealthIssues(book) ? ["有异常"] : [],
     genre: present([book.genre, book.subgenre]),
     status: present([book.serialStatus && statusText[book.serialStatus]]),
     platform: present([book.scrapeRef && platformName(refPlatform(book.scrapeRef))]),

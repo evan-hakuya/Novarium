@@ -48,6 +48,8 @@ describe("书库筛选与排序", () => {
 
 describe("按刮削字段筛选", () => {
   const scraped = (genre: string | null, extra: { subgenre?: string; status?: "ongoing" | "completed"; ref?: string; audience?: string; tags?: string[] } = {}) => ({
+    chapterCount: 10,
+    health: { anomalies: {}, emptyChapters: 0 },
     genre,
     subgenre: extra.subgenre ?? null,
     serialStatus: extra.status ?? null,
@@ -58,6 +60,7 @@ describe("按刮削字段筛选", () => {
   const a = scraped("玄幻", { subgenre: "异世大陆", status: "completed", ref: "qidian/1", audience: "Male", tags: ["系统", "穿越"] });
   const b = scraped("言情", { status: "ongoing", ref: "jjwxc/2", tags: ["穿越"] });
   const c = scraped(null);
+  const d = { ...scraped(null), health: { anomalies: { missing: 1 }, emptyChapters: 0 } };
 
   it("列出每组的值与书数，没有值的组不列出", () => {
     expect(filterOptions([a, b, c])).toEqual([
@@ -68,6 +71,7 @@ describe("按刮削字段筛选", () => {
       { key: "tag", label: "标签", values: [{ value: "穿越", count: 2 }, { value: "系统", count: 1 }] },
     ]);
     expect(filterOptions([c])).toEqual([]);
+    expect(filterOptions([c, d])).toEqual([{ key: "health", label: "异常", values: [{ value: "有异常", count: 1 }] }]);
   });
 
   it("同组任一满足，不同组都要满足；子分类也算分类", () => {
@@ -78,5 +82,6 @@ describe("按刮削字段筛选", () => {
     expect(pick({ genre: ["玄幻", "言情"], status: ["连载"] })).toEqual([b]);
     expect(pick({ audience: ["男频"], platform: ["晋江"] })).toEqual([]);
     expect(pick({ tag: [] })).toHaveLength(3);
+    expect([a, b, c, d].filter((x) => matchesFilters(x, { health: ["有异常"] }))).toEqual([d]);
   });
 });

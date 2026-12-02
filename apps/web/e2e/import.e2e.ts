@@ -682,12 +682,14 @@ test("admin UI polish: 24h dates, collapsed details, unified settings save, and 
   await expect(editBtn).toBeVisible();
   await expect(editBtn.locator("..").getByRole("link", { name: "重新整理", exact: true })).toBeVisible();
 
-  // 书库「只看有异常」筛选会隐藏无异常书籍、保留异常书籍。
+  // 筛选面板的「有异常」会隐藏无异常书籍、保留异常书籍。
   await page.goto("/");
-  const issuesToggle = page.getByRole("button", { name: /^只看有异常（\d+）$/ });
+  await page.getByRole("button", { name: /^筛选/ }).click();
+  const issuesToggle = page.getByRole("group", { name: "异常" }).getByRole("button", { name: /^有异常/ });
   await expect(issuesToggle).toHaveAttribute("aria-pressed", "false");
   await issuesToggle.click();
   await expect(issuesToggle).toHaveAttribute("aria-pressed", "true");
+  await expect(page.getByRole("button", { name: "筛选（1）" })).toBeVisible();
   await expect(page.getByRole("link", { name: "请假条提示测试" })).toHaveCount(0);
   await issuesToggle.click();
   await expect(page.getByRole("link", { name: "请假条提示测试" })).toBeVisible();
