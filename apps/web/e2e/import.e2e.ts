@@ -60,6 +60,8 @@ test("imports a large manuscript", async ({ page }) => {
   await test.step("phone width shows one column without horizontal overflow", async () => {
     const size = page.viewportSize()!;
     await page.setViewportSize({ width: 390, height: 844 });
+    // 手机上一屏一步：选好原稿后停在书目信息，下一步进入检查章节。
+    await page.getByRole("button", { name: "下一步", exact: true }).click();
     const article = page.locator("article[data-chapter-scroll]");
     const width = () => page.evaluate(() => document.documentElement.scrollWidth);
     expect(await width()).toBeLessThanOrEqual(390);
@@ -316,4 +318,61 @@ test("the header stays on one line on phones", async ({ page }) => {
     const box = (await logout.boundingBox())!;
     expect(Math.min(box.width, box.height)).toBeGreaterThanOrEqual(44);
   }
+});
+
+test("phones import one step per screen", async ({ page }) => {
+  const body = ["　　第一段。", "　　第二段。"];
+  // 第 1 章很长（分成多页），用来检查翻页栏不被底栏挡住。
+  const long = Array.from({ length: 1200 }, (_, k) => `　　这是第1章的第${k + 1}段，用来测试手机上的翻页栏。`);
+  const text = ["第1章 开端", ...long, "第2章 继续", ...body].join("\n");
+  await page.setViewportSize({ width: 390, height: 844 });
+  await login(page);
+  await page.goto("/import");
+  const bar = page.getByRole("navigation", { name: "导入步骤" });
+  const next = bar.getByRole("button", { name: "下一步", exact: true });
+  const heading = (name: string) => page.getByRole("heading", { level: 3, name });
+  await page.locator("#file").setInputFiles({ name: "一步一屏.txt", mimeType: "text/plain", buffer: Buffer.from(text) });
+
+  // 选好原稿后停在书目信息，其他步骤不显示；操作栏吸底。
+  await expect(bar).toContainText("2 / 4 书目信息");
+  await expect(heading("2书目信息")).toBeVisible();
+  await expect(heading("1原稿")).toBeHidden();
+  await expect(heading("3检查章节")).toBeHidden();
+  const box = (await bar.boundingBox())!;
+  expect(box.y + box.height).toBeGreaterThan(844 - 2);
+
+  // 清空书名：检查章节一步的下一步禁用，并说明原因。
+  await page.locator("#title").fill("");
+  await next.click();
+  await expect(heading("3检查章节")).toBeVisible();
+  await expect(heading("3检查章节")).toBeFocused();
+  await expect(page.getByRole("button", { name: "第1章 开端", exact: true })).toBeVisible();
+  await expect(next).toBeDisabled();
+  await expect(next).toHaveAccessibleDescription(/填写书名后才能导入/);
+
+  // 回到书目信息填书名，换步不丢状态；旋转屏幕也不丢。
+  await bar.getByRole("button", { name: "上一步", exact: true }).click();
+  await page.locator("#title").fill("一步一屏");
+  await next.click();
+  await page.setViewportSize({ width: 844, height: 390 });
+  await page.setViewportSize({ width: 390, height: 844 });
+  await expect(bar).toContainText("3 / 4 检查章节");
+  await page.getByRole("button", { name: "第1章 开端", exact: true }).click();
+  await expect(page.locator("article[data-chapter-scroll] h2")).toBeVisible();
+  // 读到章节中间时，翻页栏停在底栏上方，可以直接点（被挡住时点击会失败）。
+  await page.evaluate(() => window.scrollTo(0, document.documentElement.scrollHeight / 2));
+  await page.locator("article[data-chapter-scroll]").getByRole("button", { name: "下一页" }).click();
+  await expect(page.getByText(/第 2 \/ \d 页/)).toBeVisible();
+  await next.click();
+  await expect(page.locator("#title")).toBeHidden();
+  await bar.getByRole("button", { name: "上一步", exact: true }).click();
+  await bar.getByRole("button", { name: "上一步", exact: true }).click();
+  await expect(page.locator("#title")).toHaveValue("一步一屏");
+  await next.click();
+  await next.click();
+  await expect(page.getByText("2 章 · 整理后")).toBeVisible();
+  expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(390);
+  await bar.getByRole("button", { name: "导入这本书", exact: true }).click();
+  await expect(page).toHaveURL(/\/books\/[^/]+$/, { timeout: 60_000 });
+  await expect(page.getByText("一步一屏").first()).toBeVisible();
 });

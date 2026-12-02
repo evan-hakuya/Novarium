@@ -328,7 +328,8 @@ export function ChapterText({ text, highlight }: { text: string; highlight?: str
         )}
       </div>
       {/* 固定在正文区域底部的工具栏，滚动到任何位置都能翻页。 */}
-      <div className="sticky bottom-0 -mx-4 flex items-center justify-between gap-2 border-t bg-background/95 px-4 py-2 text-sm text-muted-foreground backdrop-blur md:-mx-6 md:px-6">
+      {/* --phone-bar-h：手机导入页底栏的高度，工具栏停在它上方。 */}
+      <div className="sticky bottom-[var(--phone-bar-h,0px)] -mx-4 flex items-center justify-between gap-2 border-t bg-background/95 px-4 py-2 text-sm text-muted-foreground backdrop-blur md:-mx-6 md:px-6">
         <span>本章 {text.length.toLocaleString()} 字</span>
         {pages > 1 && (
           <div className="flex items-center gap-2">
