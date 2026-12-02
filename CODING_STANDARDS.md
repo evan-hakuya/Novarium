@@ -20,6 +20,10 @@ The reviewer reads this file during workflow step 8 (`docs/agents/workflow.md`).
 - **Domain words match `GLOSSARY.md`.** A new UI term or a new identifier for an existing concept uses the glossary word; a new concept gets a glossary entry in the same PR.
 - **Changed meaning updates the docs in the same PR.** When code changes how a glossary term behaves (what it is, how it is handled), the PR updates that `GLOSSARY.md` entry and every ADR that describes the old behaviour. Read the entries for the terms the diff touches, not only the diff.
 
+## UI
+
+- **No browser-native dialogs.** Never call `window.alert`, `window.confirm`, or `window.prompt`. Show validation and action errors inline (with `role="alert"` when triggered by an action) and use the project's `Dialog` / `ConfirmDialog` for confirmations.
+
 ## Tests
 
 - **Behaviour changes come with tests.** Unit tests sit next to the code as `*.test.ts`. A change to the import or preview flow extends `apps/web/e2e/import.e2e.ts`.

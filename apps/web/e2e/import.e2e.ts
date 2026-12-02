@@ -417,6 +417,14 @@ test("deletes a book and manages tokens through accessible confirmation dialogs"
   await page.getByRole("button", { name: "导入这本书", exact: true }).click();
   await expect(page).toHaveURL(/\/books\/[^/]+$/, { timeout: 60_000 });
 
+  // 上传超过 5 MB 的封面时在卡片内用 role="alert" 提示，不弹原生 alert。
+  await page.locator('input[type="file"][accept^="image/"]').setInputFiles({
+    name: "oversized.jpg",
+    mimeType: "image/jpeg",
+    buffer: Buffer.alloc(5 * 1024 * 1024 + 1),
+  });
+  await expect(page.getByRole("alert")).toHaveText("封面不能超过 5 MB。");
+
   const deleteBookBtn = page.getByRole("button", { name: "删除这本书", exact: true });
   await expect(deleteBookBtn).toHaveAttribute("data-variant", "destructive");
   await deleteBookBtn.click();
