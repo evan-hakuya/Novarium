@@ -6,11 +6,15 @@
     <meta name="viewport" content="width=device-width, initial-scale=1.0" />
     <title>Novarium 归藏</title>
     <script>
-      // 在 React 渲染前应用主题，避免深色模式先闪一下浅色。规则与 src/lib/theme.ts 相同。
+      // 在 React 渲染前应用主题，避免深色模式先闪一下浅色；没有手动选择时，所有页面实时跟随浏览器。规则与 src/lib/theme.ts 相同。
       try {
-        var saved = localStorage.getItem("theme");
-        var dark = saved === "dark" || (saved !== "light" && matchMedia("(prefers-color-scheme: dark)").matches);
-        document.documentElement.classList.toggle("dark", dark);
+        var query = matchMedia("(prefers-color-scheme: dark)");
+        var applyTheme = function () {
+          var saved = localStorage.getItem("theme");
+          document.documentElement.classList.toggle("dark", saved === "dark" || (saved !== "light" && query.matches));
+        };
+        applyTheme();
+        query.addEventListener("change", applyTheme);
       } catch (e) {}
     </script>
   </head>

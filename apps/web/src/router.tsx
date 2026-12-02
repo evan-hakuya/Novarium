@@ -102,7 +102,7 @@ function OwnerLayout() {
           <Button
             variant="ghost"
             size="sm"
-            className="size-11 px-0 sm:size-9"
+            className="size-11 px-0 pointer-fine:sm:size-9"
             aria-label={`主题：${label}，点击切换为${themeButton[next].label}`}
             title={`主题：${label}`}
             onClick={() => setTheme(next)}
