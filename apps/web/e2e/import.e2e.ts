@@ -541,3 +541,83 @@ test("guards leaving an unsaved import and shows a one-time success message afte
   await expect(page.getByText("导入提示测试").first()).toBeVisible();
   await expect(page.getByRole("status").filter({ hasText: "已导入《导入提示测试》" })).toHaveCount(0);
 });
+
+test("phones keep book chapter list within two screens and show tab scroll hints", async ({ page }) => {
+  const viewport = { width: 390, height: 844 };
+  await page.setViewportSize(viewport);
+  await login(page);
+
+  await page.goto("/import");
+  const text = [
+    "第1章 开始",
+    "第3章 缺号",
+    "第4章 正常",
+    "第5章 正常",
+    "第6章 正常",
+    "第70章 笔误",
+    "第8章 正常",
+    "第9章 重复甲",
+    "第9章 重复乙",
+    "第10章 正常",
+    "第12章 乱序前",
+    "第11章 乱序后",
+    "第13章 结尾",
+    "第1章 新卷",
+    "第2章 新卷续",
+  ]
+    .map((title, index) => `${title}\n　　第 ${index + 1} 段正文内容。`)
+    .join("\n\n");
+  await page.locator("#file").setInputFiles({
+    name: "手机紧凑测试.txt",
+    mimeType: "text/plain",
+    buffer: Buffer.from(text),
+  });
+
+  // 步骤 2 填入长简介，再推进到步骤 3 验证横向滚动标签提示。
+  const bar = page.getByRole("navigation", { name: "导入步骤" });
+  await expect(bar).toContainText("2 / 4 书目信息", { timeout: 60_000 });
+  const longIntro = Array.from({ length: 12 }, (_, i) => `第 ${i + 1} 行长简介内容，用来验证手机端默认折叠并在展开后显示全文。`).join("\n");
+  await page.getByLabel("简介").fill(longIntro);
+  await bar.getByRole("button", { name: "下一步", exact: true }).click();
+  await expect(bar).toContainText("3 / 4 检查章节");
+
+  // 状态标签行在 390px 上横向溢出时显示右侧渐隐提示，滚到最右后切换为左侧提示。
+  // 类型标签行在 390px 上横向溢出时显示右侧渐隐提示，滚到最右后切换为左侧提示。
+  await page.getByRole("tab", { name: /^全部 / }).click();
+  const kindList = page.getByRole("tablist").nth(1);
+  const kindWrap = kindList.locator("..");
+  await expect(kindWrap.locator('[data-scroll-hint="right"]')).toBeVisible();
+  await expect(kindWrap.locator('[data-scroll-hint="left"]')).toHaveCount(0);
+  await kindList.evaluate((el) => {
+    el.scrollLeft = el.scrollWidth;
+    el.dispatchEvent(new Event("scroll"));
+  });
+  await expect(kindWrap.locator('[data-scroll-hint="left"]')).toBeVisible();
+  await expect(kindWrap.locator('[data-scroll-hint="right"]')).toHaveCount(0);
+
+  // 忽略阻断项后完成导入，检查书页在 390px 下的紧凑布局。
+  await page.getByRole("tab", { name: /^待处理 / }).click();
+  await page.getByRole("checkbox", { name: "全选" }).click();
+  await page.getByRole("button", { name: /^批量忽略/ }).click();
+  await bar.getByRole("button", { name: "下一步", exact: true }).click();
+  await bar.getByRole("button", { name: "导入这本书", exact: true }).click();
+  await expect(page).toHaveURL(/\/books\/[^/]+$/, { timeout: 60_000 });
+
+  const title = page.getByRole("heading", { level: 1, name: "手机紧凑测试" });
+  await expect(title).toBeVisible();
+  const expand = page.getByRole("button", { name: "展开", exact: true });
+  await expect(expand).toBeVisible();
+
+  const chapterList = page.locator("ol").first();
+  const collapsedTop = (await chapterList.boundingBox())!.y;
+  expect(collapsedTop).toBeLessThan(viewport.height * 2);
+
+  await expand.click();
+  const collapse = page.getByRole("button", { name: "收起", exact: true });
+  await expect(collapse).toBeVisible();
+  const expandedTop = (await chapterList.boundingBox())!.y;
+  expect(expandedTop).toBeGreaterThan(collapsedTop);
+
+  await collapse.click();
+  await expect(expand).toBeVisible();
+});

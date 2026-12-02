@@ -1,6 +1,7 @@
-import { useState } from "react";
+import { useLayoutEffect, useRef, useState, type ReactNode } from "react";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { useNavigate } from "@tanstack/react-router";
+import { cn } from "cn";
 import {
   booksQueryKey,
   coverUrl,
@@ -45,10 +46,12 @@ export function BookMetadataPanel({
   book,
   scrapeOpen,
   onScrapeOpenChange,
+  header,
 }: {
   book: Book;
   scrapeOpen: boolean;
   onScrapeOpenChange: (open: boolean) => void;
+  header?: ReactNode;
 }) {
   const queryClient = useQueryClient();
   const navigate = useNavigate();
@@ -58,9 +61,23 @@ export function BookMetadataPanel({
   const setScraping = onScrapeOpenChange;
   const [confirmDelete, setConfirmDelete] = useState(false);
   const [coverError, setCoverError] = useState<string | null>(null);
+  const introRef = useRef<HTMLParagraphElement>(null);
+  const [introExpanded, setIntroExpanded] = useState(false);
+  const [introOverflow, setIntroOverflow] = useState(false);
   // 没有填写刮削源密钥时不显示刮削入口。
   const scrapeStatus = useQuery({ queryKey: scrapeStatusQueryKey, queryFn: fetchScrapeStatus, staleTime: 60_000 });
   const refresh = () => queryClient.invalidateQueries({ queryKey: booksQueryKey });
+
+  useLayoutEffect(() => {
+    if (introExpanded || editing) return;
+    const el = introRef.current;
+    if (!el) return;
+    const check = () => setIntroOverflow(el.scrollHeight > el.clientHeight + 1);
+    check();
+    const observer = new ResizeObserver(check);
+    observer.observe(el);
+    return () => observer.disconnect();
+  }, [book.intro, introExpanded, editing]);
 
   const save = useMutation({
     mutationFn: (m: BookMetadata) => updateBook(book.id, m),
@@ -105,38 +122,38 @@ export function BookMetadataPanel({
 
   return (
     <section className="flex flex-col gap-4 rounded-xl border p-4">
-      <div className="flex flex-col gap-4 sm:flex-row">
-        <div className="flex flex-col items-center gap-2">
-        <BookCover book={book} className="h-40 w-28" />
-        <label className="cursor-pointer text-xs text-primary hover:underline">
-          {book.coverKey ? "更换封面" : "上传封面"}
-          <input
-            type="file"
-            accept="image/jpeg,image/png,image/gif,image/webp"
-            className="hidden"
-            disabled={busy}
-            onChange={(e) => {
-              onCoverFile(e.target.files?.[0]);
-              e.target.value = "";
-            }}
-          />
-        </label>
-        {book.coverKey && (
-          <button
-            type="button"
-            className="text-xs text-muted-foreground hover:underline"
-            disabled={busy}
-            onClick={() => {
-              setCoverError(null);
-              uncover.mutate();
-            }}
-          >
-            移除封面
-          </button>
-        )}
-      </div>
-
-      <div className="flex min-w-0 flex-1 flex-col gap-3">
+      <div className="grid grid-cols-[auto_1fr] gap-x-3 gap-y-3 sm:gap-x-4">
+        <div className="flex flex-col items-center gap-1.5 sm:row-span-2 sm:gap-2">
+          <BookCover book={book} className="h-24 w-16 sm:h-40 sm:w-28" />
+          <label className="cursor-pointer text-xs text-primary hover:underline">
+            {book.coverKey ? "更换封面" : "上传封面"}
+            <input
+              type="file"
+              accept="image/jpeg,image/png,image/gif,image/webp"
+              className="hidden"
+              disabled={busy}
+              onChange={(e) => {
+                onCoverFile(e.target.files?.[0]);
+                e.target.value = "";
+              }}
+            />
+          </label>
+          {book.coverKey && (
+            <button
+              type="button"
+              className="text-xs text-muted-foreground hover:underline"
+              disabled={busy}
+              onClick={() => {
+                setCoverError(null);
+                uncover.mutate();
+              }}
+            >
+              移除封面
+            </button>
+          )}
+        </div>
+        {header && <div className="min-w-0">{header}</div>}
+        <div className={cn("col-span-2 flex min-w-0 flex-col gap-3 sm:col-span-1", !header && "col-span-1")}>
         {editing ? (
           <>
             <div className="grid gap-3 sm:grid-cols-2">
@@ -248,7 +265,31 @@ export function BookMetadataPanel({
                 <span className="text-xs text-muted-foreground">没有标签</span>
               )}
             </div>
-            <p className="whitespace-pre-wrap text-sm text-muted-foreground">{book.intro || "没有简介。"}</p>
+            {book.intro ? (
+              <div className="flex flex-col items-start gap-1">
+                <p
+                  ref={introRef}
+                  className={cn(
+                    "whitespace-pre-wrap text-sm text-muted-foreground",
+                    !introExpanded && "line-clamp-3",
+                  )}
+                >
+                  {book.intro}
+                </p>
+                {(introOverflow || introExpanded) && (
+                  <button
+                    type="button"
+                    aria-expanded={introExpanded}
+                    className="text-xs font-medium text-primary hover:underline pointer-coarse:py-1"
+                    onClick={() => setIntroExpanded((open) => !open)}
+                  >
+                    {introExpanded ? "收起" : "展开"}
+                  </button>
+                )}
+              </div>
+            ) : (
+              <p className="text-sm text-muted-foreground">没有简介。</p>
+            )}
             <BookDescriptionView book={book} />
             {book.scrapeUrl && (
               <p className="text-xs text-muted-foreground">
