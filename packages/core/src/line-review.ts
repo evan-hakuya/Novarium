@@ -97,15 +97,17 @@ const encoder = new TextEncoder();
  * ruleKinds 是规则给出的标题行类别（行下标 → 类别）。
  * firstChapters 是规则判为第 1 章的标题行下标（含序号重置）：它前面的短行可能是规则漏判的卷名，也作为候选行。
  * longRanges 是超长章节正文的字节范围 [起, 止)：其中像标题的短行可能是规则漏判的标题（如不带「番外」的番外），也作为候选行。
+ * demoted 是规则先认作标题、又因与本书标题写法不符而改为正文的行下标（如「第 N 章」书中的「1.」列表项），也作为候选行。
  */
 export function candidateLines(
   lines: readonly string[],
   ruleKinds: ReadonlyMap<number, TitleKind>,
   firstChapters: Iterable<number> = [],
   longRanges: readonly (readonly [number, number])[] = [],
+  demoted: Iterable<number> = [],
 ): CandidateLine[] {
   const ids = lineIds(lines);
-  const leads = new Set<number>();
+  const leads = new Set<number>(demoted);
   for (const t of firstChapters) {
     const j = leadLine(lines, t);
     if (j !== null && !ruleKinds.has(j)) leads.add(j);
