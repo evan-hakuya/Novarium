@@ -55,6 +55,7 @@ export function BookMetadataPanel({ book }: { book: Book }) {
 
   const save = useMutation({
     mutationFn: (m: BookMetadata) => updateBook(book.id, m),
+    onMutate: () => setCoverError(null),
     onSuccess: async () => {
       await refresh();
       setEditing(false);
@@ -305,6 +306,7 @@ export function BookMetadataPanel({ book }: { book: Book }) {
       <ScrapeDialog
         target={{ ...book, coverUrl: coverUrl(book) }}
         onApply={async (scraped, fields) => {
+          setCoverError(null);
           await applyScrape(book.id, scraped.ref, fields);
           await refresh();
         }}
