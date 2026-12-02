@@ -1,22 +1,27 @@
+import { useState } from "react";
 import { useQuery } from "@tanstack/react-query";
 import { getRouteApi, Link } from "@tanstack/react-router";
 import type { ProcessOptions } from "@novarium/core";
 import { describeError, fetchBook, fetchChapter, formatBytes } from "@/api/books";
 import { ChapterBrowser, ChapterText } from "@/components/chapter-browser";
 import { BookMetadataPanel } from "@/components/book-metadata";
+import { ItemText } from "@/components/number-review-panel";
 import { STEPS } from "@/components/process-options-form";
 import { Button } from "@/components/ui/button";
-import { isAdvisory, itemKind, reviewNumbers, type ReviewKind } from "@/lib/number-review";
+import { isAdvisory, itemKind, pendingOrders, reviewNumbers, type ReviewKind } from "@/lib/number-review";
 
 const route = getRouteApi("/owner/books/$bookId");
 
 export function BookPage() {
   const { bookId } = route.useParams();
   const detail = useQuery({ queryKey: ["books", bookId], queryFn: () => fetchBook(bookId) });
+  const [selected, setSelected] = useState(0);
+  const [reveal, setReveal] = useState(0);
 
   if (detail.isPending) return <p className="text-sm text-muted-foreground">加载中</p>;
   if (detail.isError) return <p className="text-sm text-destructive">{describeError(detail.error)}</p>;
   const { book, version, chapters } = detail.data;
+  const advisory = reviewNumbers(chapters, version.options).filter((i) => i.status === "pending" && isAdvisory(i));
 
   return (
     <div className="flex flex-col gap-4">
@@ -38,8 +43,23 @@ export function BookPage() {
         </Button>
       </div>
       <BookMetadataPanel key={`${book.id}:${book.title}:${book.coverKey}`} book={book} />
-      <NumberNotice bookId={bookId} chapters={chapters} options={version.options} />
-      <ChapterBrowser chapters={chapters} renderContent={(c) => <RemoteChapter bookId={bookId} order={c.order} />} />
+      <NumberNotice
+        bookId={bookId}
+        items={advisory}
+        chapterTitle={(order) => chapters[order]?.title ?? `#${order}`}
+        onJump={(order) => {
+          setSelected(order);
+          setReveal((n) => n + 1);
+        }}
+      />
+      <ChapterBrowser
+        chapters={chapters}
+        selected={Math.min(selected, chapters.length - 1)}
+        onSelect={setSelected}
+        noted={pendingOrders(advisory)}
+        revealKey={reveal}
+        renderContent={(c) => <RemoteChapter bookId={bookId} order={c.order} />}
+      />
     </div>
   );
 }
@@ -55,34 +75,51 @@ function RemoteChapter({ bookId, order }: { bookId: string; order: number }) {
   return <ChapterText text={chapter.data.content} />;
 }
 
-/** 当前版本中还没忽略的缺号与重复编号。导入时不挡住，这里提醒所有者到重新整理中检查。 */
+/** 列出的供参考异常条数上限；更多的到重新整理中查看。 */
+const MAX_NOTICE_ITEMS = 20;
+
+/** 当前版本中还没忽略的缺号、重复编号与序号笔误：只供参考，逐条列出并可跳到对应章节。 */
 function NumberNotice({
   bookId,
-  chapters,
-  options,
+  items,
+  chapterTitle,
+  onJump,
 }: {
   bookId: string;
-  chapters: { order: number; title: string; number: number | null; volume: string | null }[];
-  options: Partial<ProcessOptions>;
+  items: ReturnType<typeof reviewNumbers>;
+  chapterTitle: (order: number) => string;
+  onJump: (order: number) => void;
 }) {
-  const advisory = reviewNumbers(chapters, { numberIgnores: options.numberIgnores ?? [], numberFixes: options.numberFixes ?? [] }).filter(
-    (i) => i.status === "pending" && isAdvisory(i),
-  );
-  const count = (kind: ReviewKind) => advisory.filter((i) => itemKind(i) === kind).length;
+  const count = (kind: ReviewKind) => items.filter((i) => itemKind(i) === kind).length;
   const parts = [
     [count("missing"), "缺号"],
     [count("duplicate"), "重复编号"],
     [count("numberTypo"), "序号笔误"],
   ].flatMap(([n, label]) => (n ? [`${n} 处${label}`] : []));
   if (parts.length === 0) return null;
+  const jump = (order: number) => (
+    <button type="button" className="text-left underline underline-offset-2 hover:text-foreground" onClick={() => onJump(order)}>
+      {chapterTitle(order)}
+    </button>
+  );
   return (
-    <p className="text-sm text-amber-700 dark:text-amber-400">
-      当前版本有 {parts.join("、")}未忽略，可能是原稿本身的问题。可以在
-      <Link to="/books/$bookId/reprocess" params={{ bookId }} className="underline underline-offset-2">
-        重新整理
-      </Link>
-      中检查或忽略。
-    </p>
+    <section aria-label="供参考的章节异常" className="flex flex-col gap-1 rounded-xl border p-4 text-sm text-muted-foreground">
+      <p>
+        供参考：当前版本有 {parts.join("、")}，多半来自原稿本身，不影响阅读。点章节名查看；要修复或忽略，到
+        <Link to="/books/$bookId/reprocess" params={{ bookId }} className="underline underline-offset-2">
+          重新整理
+        </Link>
+        。
+      </p>
+      <ul className="flex flex-col gap-0.5">
+        {items.slice(0, MAX_NOTICE_ITEMS).map((item) => (
+          <li key={item.key}>
+            <ItemText item={item} jump={jump} />
+          </li>
+        ))}
+        {items.length > MAX_NOTICE_ITEMS && <li>另有 {items.length - MAX_NOTICE_ITEMS} 处，在重新整理中查看。</li>}
+      </ul>
+    </section>
   );
 }
 

@@ -353,7 +353,8 @@ function pendingSummary(blocking: number, pending: number): string {
 
 type Jump = (order: number, line?: string) => ReactNode;
 
-function ItemText({ item, jump }: { item: ReviewItem; jump: Jump }) {
+/** 一条异常的文字说明；jump 把章节名渲染成跳转链接。书详情页也用它列出供参考的异常。 */
+export function ItemText({ item, jump }: { item: ReviewItem; jump: Jump }) {
   if (isAiItem(item)) return <AiItemText item={item} jump={jump} />;
   if (item.status === "fixed") {
     if (item.kind === "numberTypo") {
