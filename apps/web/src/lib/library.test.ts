@@ -64,14 +64,15 @@ describe("按刮削字段筛选", () => {
 
   it("列出每组的值与书数，没有值的组不列出", () => {
     expect(filterOptions([a, b, c])).toEqual([
+      { key: "health", label: "异常", values: [{ value: "无异常", count: 3 }] },
       { key: "genre", label: "分类", values: [{ value: "玄幻", count: 1 }, { value: "言情", count: 1 }, { value: "异世大陆", count: 1 }] },
       { key: "status", label: "连载状态", values: expect.arrayContaining([{ value: "完结", count: 1 }, { value: "连载", count: 1 }]) },
       { key: "platform", label: "平台", values: expect.arrayContaining([{ value: "起点", count: 1 }, { value: "晋江", count: 1 }]) },
       { key: "audience", label: "读者", values: [{ value: "男频", count: 1 }] },
       { key: "tag", label: "标签", values: [{ value: "穿越", count: 2 }, { value: "系统", count: 1 }] },
     ]);
-    expect(filterOptions([c])).toEqual([]);
-    expect(filterOptions([c, d])).toEqual([{ key: "health", label: "异常", values: [{ value: "有异常", count: 1 }] }]);
+    expect(filterOptions([])).toEqual([]);
+    expect(filterOptions([c, c, d])).toEqual([{ key: "health", label: "异常", values: [{ value: "无异常", count: 2 }, { value: "有异常", count: 1 }] }]);
   });
 
   it("同组任一满足，不同组都要满足；子分类也算分类", () => {
@@ -83,5 +84,7 @@ describe("按刮削字段筛选", () => {
     expect(pick({ audience: ["男频"], platform: ["晋江"] })).toEqual([]);
     expect(pick({ tag: [] })).toHaveLength(3);
     expect([a, b, c, d].filter((x) => matchesFilters(x, { health: ["有异常"] }))).toEqual([d]);
+    expect([a, b, c, d].filter((x) => matchesFilters(x, { health: ["无异常"] }))).toEqual([a, b, c]);
+    expect([a, b, c, d].filter((x) => matchesFilters(x, { health: ["有异常", "无异常"] }))).toHaveLength(4);
   });
 });
