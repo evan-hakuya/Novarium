@@ -115,24 +115,26 @@ export function BooksPage() {
       {filtersOpen && (options.length > 0 || activeFilters > 0) && (
         <section id="library-filters" aria-label="筛选书库" className="flex flex-col gap-3 rounded-xl border p-3 text-sm">
           {options.map((group) => (
-            <div key={group.key} role="group" aria-label={group.label} className="flex flex-wrap items-center gap-1.5">
-              <span className="w-16 shrink-0 text-muted-foreground">{group.label}</span>
-              {group.values.map(({ value, count }) => {
-                const on = !!filters[group.key]?.includes(value);
-                return (
-                  <Button
-                    key={value}
-                    size="xs"
-                    variant={on ? "secondary" : "ghost"}
-                    aria-pressed={on}
-                    className="pointer-coarse:h-11"
-                    onClick={() => toggleFilter(group.key, value)}
-                  >
-                    {value}
-                    <span className="text-muted-foreground tabular-nums">{count}</span>
-                  </Button>
-                );
-              })}
+            <div key={group.key} role="group" aria-label={group.label} className="flex items-start gap-1.5">
+              <span className="flex h-6 w-16 shrink-0 items-center text-muted-foreground pointer-coarse:h-11">{group.label}</span>
+              {/* 选项单独换行，第二行与第一行对齐，不退到组名下。 */}
+              <div className="flex min-w-0 flex-1 flex-wrap gap-1.5">
+                {group.values.map(({ value }) => {
+                  const on = !!filters[group.key]?.includes(value);
+                  return (
+                    <Button
+                      key={value}
+                      size="xs"
+                      variant={on ? "secondary" : "ghost"}
+                      aria-pressed={on}
+                      className="pointer-coarse:h-11"
+                      onClick={() => toggleFilter(group.key, value)}
+                    >
+                      {value}
+                    </Button>
+                  );
+                })}
+              </div>
             </div>
           ))}
           <p className="flex flex-wrap items-center gap-2 text-xs text-muted-foreground">
