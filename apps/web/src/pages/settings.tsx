@@ -36,8 +36,18 @@ export function SettingsPage() {
     },
   });
 
-  if (saved.isError) return <p className="text-sm text-destructive">{describeError(saved.error)}</p>;
-  if (!draft) return <p className="text-sm text-muted-foreground">加载中</p>;
+  if (saved.isError || !draft) {
+    return (
+      <div className="flex flex-col gap-6">
+        <h1 className="font-heading text-3xl font-semibold tracking-tight">设置</h1>
+        {saved.isError ? (
+          <p className="text-sm text-destructive">{describeError(saved.error)}</p>
+        ) : (
+          <p className="text-sm text-muted-foreground">加载中</p>
+        )}
+      </div>
+    );
+  }
 
   const update = (next: ProcessOptions) => {
     setDraft(next);
@@ -47,7 +57,7 @@ export function SettingsPage() {
 
   return (
     <div className="flex flex-col gap-6">
-      <h2 className="font-heading text-xl font-semibold">设置</h2>
+      <h1 className="font-heading text-3xl font-semibold tracking-tight">设置</h1>
       <Card>
         <CardHeader>
           <CardTitle>默认整理选项</CardTitle>

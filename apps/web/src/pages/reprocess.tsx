@@ -66,8 +66,18 @@ export function ReprocessPage() {
   }
 
   const loadError = detail.error ?? original.error;
-  if (loadError) return <p className="text-sm text-destructive">{describeError(loadError)}</p>;
-  if (!detail.data || !original.data || !options) return <p className="text-sm text-muted-foreground">读取原稿…</p>;
+  if (loadError || !detail.data || !original.data || !options) {
+    return (
+      <div className="flex flex-col gap-4">
+        <h1 className="font-heading text-3xl font-semibold tracking-tight">重新整理</h1>
+        {loadError ? (
+          <p className="text-sm text-destructive">{describeError(loadError)}</p>
+        ) : (
+          <p className="text-sm text-muted-foreground">读取原稿…</p>
+        )}
+      </div>
+    );
+  }
 
   const saving = saveStep !== null;
   const current = detail.data;
@@ -79,7 +89,7 @@ export function ReprocessPage() {
       <Link to="/books/$bookId" params={{ bookId }} className="text-sm text-muted-foreground hover:underline">
         ← {current.book.title}
       </Link>
-      <h2 className="font-heading text-xl font-semibold">重新整理</h2>
+      <h1 className="font-heading text-3xl font-semibold tracking-tight">重新整理</h1>
       <p className="text-sm text-muted-foreground">
         从原稿 {current.book.originalName} 按下面的整理选项重新整理。保存后新版本成为当前版本，旧版本被删除，原稿不变。
       </p>

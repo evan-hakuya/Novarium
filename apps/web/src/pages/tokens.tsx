@@ -90,7 +90,7 @@ export function TokensPage() {
 
   return (
     <div className="flex flex-col gap-6">
-      <h2 className="font-heading text-xl font-semibold">访问令牌</h2>
+      <h1 className="font-heading text-3xl font-semibold tracking-tight">访问令牌</h1>
       <Card>
         <CardHeader>
           <CardTitle>新建访问令牌</CardTitle>
@@ -214,7 +214,7 @@ function BookSourcePanel({ tokenId }: { tokenId: string }) {
     <div className="flex flex-col gap-4 border-t pt-4">
       <p className="text-xs text-muted-foreground">书源和导入地址都含访问令牌，不要分享。</p>
       <section className="flex flex-col gap-2">
-        <h3 className="text-sm font-medium">网络导入</h3>
+        <h3 className="text-base font-medium">网络导入</h3>
         <p className="text-xs text-muted-foreground">
           在「阅读」中选择「书源管理 → 网络导入」，粘贴这个地址。手机上也可以直接点「在阅读中打开」。
         </p>
@@ -229,7 +229,7 @@ function BookSourcePanel({ tokenId }: { tokenId: string }) {
         </div>
       </section>
       <section className="flex flex-col gap-2">
-        <h3 className="text-sm font-medium">书源 JSON</h3>
+        <h3 className="text-base font-medium">书源 JSON</h3>
         <p className="text-xs text-muted-foreground">在「阅读」中选择「书源管理 → 剪贴板导入」。</p>
         <pre className="max-h-64 overflow-auto rounded-md bg-muted p-3 text-xs">{json}</pre>
         <div>

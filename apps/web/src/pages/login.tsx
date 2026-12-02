@@ -3,7 +3,7 @@ import { useQueryClient } from "@tanstack/react-query";
 import { useNavigate } from "@tanstack/react-router";
 import { login, sessionQueryKey, type LoginError } from "@/api/auth";
 import { Button } from "@/components/ui/button";
-import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
+import { Card, CardContent, CardDescription, CardHeader } from "@/components/ui/card";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 
@@ -63,7 +63,7 @@ export function LoginPage() {
   return (
     <Card className="mx-auto max-w-sm">
       <CardHeader>
-        <CardTitle>登录</CardTitle>
+        <h1 className="font-heading text-3xl font-semibold tracking-tight">登录</h1>
         <CardDescription>输入部署时设置的所有者密码。</CardDescription>
       </CardHeader>
       <CardContent>
