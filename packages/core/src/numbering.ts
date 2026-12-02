@@ -1,5 +1,5 @@
 // 章节序号的异常检查与逐条修复。只看章节的阅读顺序、标题与章节序号，不读正文。
-import { extractChapterOrder } from "./vendor/novel-processor/novel";
+import { extractChapterOrder } from "./vendor/novel-processor/order";
 
 export interface NumberedChapter {
   order: number;

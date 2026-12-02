@@ -78,6 +78,15 @@ describe("重新整理", () => {
     expect((await app.fetchApi(`/api/admin/books/${bookId}/original`)).status).toBe(401);
   });
 
+  it("书库列表带上每本书的整理健康度与最近整理时间", async () => {
+    const res = await app.fetchApi("/api/admin/books", { headers: { cookie } });
+    const { books } = (await res.json()) as { books: { id: string; health: unknown; processedAt: unknown }[] };
+    const book = books.find((b) => b.id === bookId)!;
+    expect(book.health).toEqual({ anomalies: {}, emptyChapters: 0 });
+    expect(typeof book.processedAt).toBe("string");
+    expect(book).not.toHaveProperty("options");
+  });
+
   it("书详情补齐早期版本整理选项中缺少的字段", async () => {
     // 早期版本没有序号修复、行级修正与本书正则模式的记录，还带着已废弃的 reorderByNumber。
     const old: Record<string, unknown> = { ...DEFAULT_PROCESS_OPTIONS, filterWords: ["加群"], reorderByNumber: true };

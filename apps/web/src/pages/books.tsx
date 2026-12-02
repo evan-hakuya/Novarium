@@ -1,7 +1,8 @@
 import { useQuery } from "@tanstack/react-query";
 import { Link } from "@tanstack/react-router";
-import { booksQueryKey, describeError, fetchBooks, formatBytes } from "@/api/books";
+import { booksQueryKey, describeError, fetchBooks, formatBytes, type BookSummary } from "@/api/books";
 import { fetchHealth } from "@/api/health";
+import { formatDate } from "@/api/scrape";
 import { BookCover } from "@/components/book-metadata";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
@@ -39,8 +40,11 @@ export function BooksPage() {
                       <CardTitle>{book.title}</CardTitle>
                       <CardDescription>{book.author || "佚名"}</CardDescription>
                     </CardHeader>
-                    <CardContent className="px-0 text-sm text-muted-foreground">
-                      {book.chapterCount} 章 · {formatBytes(book.textSize)}
+                    <CardContent className="flex flex-col gap-1 px-0 text-sm text-muted-foreground">
+                      <span>
+                        {book.chapterCount} 章 · {formatBytes(book.textSize)} · 整理于 {formatDate(book.processedAt)}
+                      </span>
+                      <HealthLine book={book} />
                     </CardContent>
                   </div>
                 </div>
@@ -51,6 +55,41 @@ export function BooksPage() {
       </ul>
       <HealthFooter />
     </div>
+  );
+}
+
+/**
+ * 一本书的整理健康度。一半以上的章节没有正文多半是分章失败，乱序会挡住导入：这两种用警告色；
+ * 缺号、重复编号、序号笔误与少量空章节只供参考，用中性颜色；都没有时显示「整理正常」。
+ */
+function HealthLine({ book }: { book: BookSummary }) {
+  const { anomalies, emptyChapters } = book.health;
+  const splitFailed = book.chapterCount > 0 && emptyChapters * 2 >= book.chapterCount;
+  const warnings = [
+    splitFailed && `分章可能失败：${book.chapterCount} 章中 ${emptyChapters} 章没有正文`,
+    anomalies.outOfOrder && `${anomalies.outOfOrder} 处乱序`,
+  ].filter(Boolean);
+  const notes = [
+    anomalies.missing && `${anomalies.missing} 处缺号`,
+    anomalies.duplicate && `${anomalies.duplicate} 处重复编号`,
+    anomalies.numberTypo && `${anomalies.numberTypo} 处序号笔误`,
+    !splitFailed && emptyChapters > 0 && `${emptyChapters} 个空章节`,
+  ].filter(Boolean);
+  if (warnings.length === 0 && notes.length === 0) return <span>整理正常</span>;
+  return (
+    <>
+      {warnings.length > 0 && (
+        <span className="text-amber-700 dark:text-amber-400">
+          <span aria-hidden>⚠ </span>
+          {warnings.join("；")}
+        </span>
+      )}
+      {notes.length > 0 && (
+        <span>
+          <span aria-hidden>ⓘ </span>供参考：{notes.join("、")}
+        </span>
+      )}
+    </>
   );
 }
 

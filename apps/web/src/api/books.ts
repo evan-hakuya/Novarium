@@ -12,6 +12,13 @@ export interface BookSummary {
   textSize: number;
   createdAt: string;
   coverKey: string | null;
+  /** 当前版本生成的时间，即最近一次整理。 */
+  processedAt: string;
+  /** 整理健康度（GLOSSARY「整理健康度」），服务端从保存的章节索引算出。 */
+  health: {
+    anomalies: Partial<Record<"outOfOrder" | "missing" | "duplicate" | "numberTypo", number>>;
+    emptyChapters: number;
+  };
 }
 
 /** 首发日期。date 为 YYYY-MM-DD、YYYY-MM 或 YYYY；precision 现在为 day、month 或 year，刮削源以后可能增加新值；estimated 表示是估算。 */
