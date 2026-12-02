@@ -12,6 +12,11 @@ import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { Textarea } from "@/components/ui/textarea";
 
+const pickSteps = (options: ProcessOptions) => ({
+  ...Object.fromEntries(STEPS.map((s) => [s.key, options[s.key]])),
+  specialStart: options.specialStart,
+});
+
 export function SettingsPage() {
   const queryClient = useQueryClient();
   const saved = useQuery({ queryKey: processOptionsQueryKey, queryFn: fetchDefaultProcessOptions });
@@ -31,9 +36,7 @@ export function SettingsPage() {
     mutationFn: saveDefaultProcessOptions,
     onSuccess: (options) => {
       queryClient.setQueryData(processOptionsQueryKey, options);
-      setDraft((prev) =>
-        prev ? { ...prev, ...Object.fromEntries(STEPS.map((s) => [s.key, options[s.key]])) } : options,
-      );
+      setDraft((prev) => (prev ? { ...prev, ...pickSteps(options) } : options));
       setStepsDone(true);
     },
   });
@@ -68,7 +71,8 @@ export function SettingsPage() {
   };
   const words = wordsText.split("\n").map((w) => w.trim()).filter(Boolean);
   const persisted = saved.data!;
-  const stepsDirty = STEPS.some((s) => draft[s.key] !== persisted[s.key]);
+  const stepsDirty =
+    STEPS.some((s) => draft[s.key] !== persisted[s.key]) || draft.specialStart !== persisted.specialStart;
   const filterDirty =
     draft.filterMaxLineLength !== persisted.filterMaxLineLength ||
     words.length !== persisted.filterWords.length ||
@@ -91,7 +95,7 @@ export function SettingsPage() {
               onClick={() =>
                 saveSteps.mutate({
                   ...persisted,
-                  ...Object.fromEntries(STEPS.map((s) => [s.key, draft[s.key]])),
+                  ...pickSteps(draft),
                 })
               }
             >
