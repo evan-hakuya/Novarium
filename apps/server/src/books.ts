@@ -165,7 +165,11 @@ export function createBookRoutes() {
       else byVersion.set(row.versionId, [row]);
     }
     return c.json({
-      books: rows.map(({ versionId, options, ...book }) => ({ ...book, health: bookHealth(byVersion.get(versionId) ?? [], options) })),
+      // 两次查询之间刚切换了当前版本时找不到这个版本的章节，这次不给健康度，不把它当作正常。
+      books: rows.map(({ versionId, options, ...book }) => {
+        const index = byVersion.get(versionId);
+        return { ...book, health: index ? bookHealth(index, options) : null };
+      }),
     });
   });
 

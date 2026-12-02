@@ -63,6 +63,7 @@ export function BooksPage() {
  * 缺号、重复编号、序号笔误与少量空章节只供参考，用中性颜色；都没有时显示「整理正常」。
  */
 function HealthLine({ book }: { book: BookSummary }) {
+  if (!book.health) return null;
   const { anomalies, emptyChapters } = book.health;
   const splitFailed = book.chapterCount > 0 && emptyChapters * 2 >= book.chapterCount;
   const warnings = [

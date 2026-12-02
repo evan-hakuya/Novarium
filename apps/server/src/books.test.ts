@@ -20,4 +20,8 @@ describe("bookHealth", () => {
     expect(numberIgnores).toEqual([]);
     expect(bookHealth([1, 2, 3].map((n, i) => chapter(i, n)), old)).toEqual({ anomalies: {}, emptyChapters: 0 });
   });
+
+  it("counts every chapter of a failed split as empty", () => {
+    expect(bookHealth([1, 2, 3, 4].map((n, i) => chapter(i, n, 0)), DEFAULT_PROCESS_OPTIONS)).toEqual({ anomalies: {}, emptyChapters: 4 });
+  });
 });
