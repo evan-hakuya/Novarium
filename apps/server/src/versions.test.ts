@@ -103,6 +103,14 @@ describe("重新整理", () => {
     expect(await stored(v.versionId)).toEqual({ anomalies: {}, emptyChapters: 0 });
   });
 
+  it("补算时章节数与版本记录不符（刚切换了版本）时，这次不给健康度，也不写回", async () => {
+    await app.deps.db.update(versions).set({ health: null, chapterCount: 99 }).where(eq(versions.id, oldVersionId));
+    const res = await app.fetchApi("/api/admin/books", { headers: { cookie } });
+    expect(((await res.json()) as { books: { health: unknown }[] }).books[0]!.health).toBeNull();
+    const row = await app.deps.db.select({ health: versions.health }).from(versions).where(eq(versions.id, oldVersionId)).get();
+    expect(row!.health).toBeNull();
+  });
+
   it("书详情补齐早期版本整理选项中缺少的字段", async () => {
     // 早期版本没有序号修复、行级修正与本书正则模式的记录，还带着已废弃的 reorderByNumber。
     const old: Record<string, unknown> = { ...DEFAULT_PROCESS_OPTIONS, filterWords: ["加群"], reorderByNumber: true };

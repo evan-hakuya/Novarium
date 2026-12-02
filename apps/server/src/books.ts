@@ -147,16 +147,38 @@ export function createBookRoutes() {
       .from(books)
       .innerJoin(versions, eq(versions.id, books.currentVersionId))
       .orderBy(desc(books.createdAt));
-    // 整理健康度随版本保存（#145）。早于此的版本没有，读出它的章节索引补算一次并写回，之后不再读。
-    for (const row of rows) {
-      if (row.health) continue;
+    // 整理健康度随版本保存（#145）。早于此的版本没有：一条语句读出这些版本的章节索引，补算后一条语句写回，之后不再读。
+    // 版本 id 用一个 JSON 参数传入，不受 D1 的参数个数与查询次数上限影响。
+    const missing = rows.filter((r) => !r.health);
+    if (missing.length > 0) {
       const index = await db
-        .select({ order: chapters.ord, title: chapters.title, number: chapters.number, volume: chapters.volume, byteLength: chapters.byteLength })
+        .select({
+          versionId: chapters.versionId,
+          order: chapters.ord,
+          title: chapters.title,
+          number: chapters.number,
+          volume: chapters.volume,
+          byteLength: chapters.byteLength,
+        })
         .from(chapters)
-        .where(eq(chapters.versionId, row.versionId))
-        .orderBy(chapters.ord);
-      row.health = bookHealth(index, row.options);
-      await db.update(versions).set({ health: row.health }).where(eq(versions.id, row.versionId));
+        .where(sql`${chapters.versionId} in (select value from json_each(${JSON.stringify(missing.map((r) => r.versionId))}))`)
+        .orderBy(chapters.versionId, chapters.ord);
+      const byVersion = new Map<string, typeof index>();
+      for (const row of index) {
+        const list = byVersion.get(row.versionId);
+        if (list) list.push(row);
+        else byVersion.set(row.versionId, [row]);
+      }
+      const computed: Record<string, BookHealth> = {};
+      for (const row of missing) {
+        const list = byVersion.get(row.versionId) ?? [];
+        // 章节数对不上：读列表后刚切换了版本，旧版本的章节已删除。这次不给健康度，不当作正常。
+        if (list.length !== row.chapterCount) continue;
+        row.health = computed[row.versionId] = bookHealth(list, row.options);
+      }
+      if (Object.keys(computed).length > 0) {
+        await db.run(sql`update versions set health = j.value from json_each(${JSON.stringify(computed)}) j where versions.id = j.key`);
+      }
     }
     return c.json({ books: rows.map(({ versionId, options, ...book }) => book) });
   });
