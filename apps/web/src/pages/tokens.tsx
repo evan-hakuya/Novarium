@@ -15,6 +15,7 @@ import {
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
+import { Dialog, DialogContent, DialogDescription, DialogTitle } from "@/components/ui/dialog";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 
@@ -26,6 +27,8 @@ export function TokensPage() {
   const [name, setName] = useState("");
   // 当前展开书源的访问令牌。
   const [openId, setOpenId] = useState<string | null>(null);
+  // 等待确认的撤销或删除操作。
+  const [pending, setPending] = useState<{ kind: "revoke" | "delete"; token: AccessToken } | null>(null);
 
   const create = useMutation({
     mutationFn: createToken,
@@ -52,22 +55,38 @@ export function TokensPage() {
     create.mutate(name);
   }
 
-  function onRevoke(token: AccessToken) {
-    if (window.confirm(`撤销「${token.name}」后，使用它的阅读客户端会立即无法读取书库。确定撤销？`)) {
-      if (openId === token.id) setOpenId(null);
-      revoke.mutate(token.id);
-    }
+  function confirmPending() {
+    if (!pending) return;
+    const { kind, token } = pending;
+    if (openId === token.id) setOpenId(null);
+    const mutation = kind === "revoke" ? revoke : remove;
+    mutation.mutate(token.id, { onSuccess: () => setPending(null) });
   }
 
-  function onDelete(token: AccessToken) {
-    const effect = token.revokedAt ? "" : "使用它的阅读客户端会立即无法读取书库，";
-    if (window.confirm(`删除「${token.name}」后，${effect}这条记录不能恢复。确定删除？`)) {
-      if (openId === token.id) setOpenId(null);
-      remove.mutate(token.id);
-    }
+  const confirming = revoke.isPending || remove.isPending;
+  function closePending() {
+    if (confirming) return;
+    revoke.reset();
+    remove.reset();
+    setPending(null);
   }
-
-  const mutationError = [create, revoke, remove].find((m) => m.isError)?.error;
+  const dialog = pending
+    ? pending.kind === "revoke"
+      ? {
+          title: `撤销「${pending.token.name}」？`,
+          description: "撤销后，使用这个访问令牌的阅读客户端会立即无法读取书库。",
+          mutation: revoke,
+          variant: "default" as const,
+          label: revoke.isPending ? "撤销中…" : "撤销",
+        }
+      : {
+          title: `删除「${pending.token.name}」？`,
+          description: `删除后，${pending.token.revokedAt ? "" : "使用这个访问令牌的阅读客户端会立即无法读取书库，"}这条记录不能恢复。`,
+          mutation: remove,
+          variant: "destructive" as const,
+          label: remove.isPending ? "删除中…" : "删除",
+        }
+    : null;
 
   return (
     <div className="flex flex-col gap-6">
@@ -99,7 +118,7 @@ export function TokensPage() {
       </Card>
 
       {tokens.isError && <p className="text-sm text-destructive">{describeError(tokens.error)}</p>}
-      {mutationError && <p className="text-sm text-destructive">{describeError(mutationError)}</p>}
+      {create.isError && <p className="text-sm text-destructive">{describeError(create.error)}</p>}
       {tokens.data?.length === 0 && <p className="text-sm text-muted-foreground">还没有访问令牌。</p>}
       <ul className="flex flex-col gap-3">
         {tokens.data?.map((token) => {
@@ -128,15 +147,26 @@ export function TokensPage() {
                       )}
                       {active && (
                         <Button
-                          variant="destructive"
+                          variant="outline"
                           size="sm"
                           disabled={revoke.isPending}
-                          onClick={() => onRevoke(token)}
+                          onClick={() => {
+                            revoke.reset();
+                            setPending({ kind: "revoke", token });
+                          }}
                         >
                           撤销
                         </Button>
                       )}
-                      <Button variant="ghost" size="sm" disabled={remove.isPending} onClick={() => onDelete(token)}>
+                      <Button
+                        variant="destructive"
+                        size="sm"
+                        disabled={remove.isPending}
+                        onClick={() => {
+                          remove.reset();
+                          setPending({ kind: "delete", token });
+                        }}
+                      >
                         删除
                       </Button>
                     </div>
@@ -151,6 +181,27 @@ export function TokensPage() {
           );
         })}
       </ul>
+      <Dialog open={dialog !== null} onOpenChange={(open) => !open && closePending()}>
+        {dialog && (
+          <DialogContent className="max-w-md" dismissible={!confirming}>
+            <DialogTitle>{dialog.title}</DialogTitle>
+            <DialogDescription>{dialog.description}</DialogDescription>
+            {dialog.mutation.isError && (
+              <p role="alert" className="text-sm text-destructive">
+                {describeError(dialog.mutation.error)}
+              </p>
+            )}
+            <div className="flex justify-end gap-2">
+              <Button variant="outline" size="sm" disabled={confirming} onClick={closePending}>
+                取消
+              </Button>
+              <Button variant={dialog.variant} size="sm" disabled={confirming} onClick={confirmPending}>
+                {dialog.label}
+              </Button>
+            </div>
+          </DialogContent>
+        )}
+      </Dialog>
     </div>
   );
 }
