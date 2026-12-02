@@ -37,6 +37,7 @@ import { countPending, reviewNumbers } from "@/lib/number-review";
 import { volumeNames } from "@/lib/process";
 import { useAiReview } from "@/lib/use-ai-review";
 import { useProcessPreview } from "@/lib/use-process-preview";
+import { cn } from "@/lib/utils";
 
 interface Source {
   file: File;
@@ -44,6 +45,9 @@ interface Source {
 }
 
 const stepText = { original: "上传原稿", text: "上传整理后的正文", index: "保存章节索引" } as const;
+
+/** 导入的四步。手机上一屏只显示一步。 */
+const stepTitles = ["原稿", "书目信息", "检查章节", "确认导入"] as const;
 
 /** 导入页选定的刮削结果。fields 只含导入成功后才写入的字段（表单以外的）；before 是填入前的表单值，取消时恢复。 */
 interface ScrapePick {
@@ -99,6 +103,8 @@ export function ImportPage() {
   const [scrapePick, setScrapePick] = useState<ScrapePick | null>(null);
   // 书已导入、但写入刮削的标签或封面失败时，显示原因与书的链接。
   const [scrapeFailure, setScrapeFailure] = useState<{ bookId: string; what: string; reason: string } | null>(null);
+  // 手机上显示的那一步（1–4）。其他步骤只是隐藏、不卸载，换步或旋转屏幕不丢状态。
+  const [phoneStep, setPhoneStep] = useState(1);
 
   async function onFile(event: ChangeEvent<HTMLInputElement>) {
     const file = event.target.files?.[0];
@@ -123,6 +129,7 @@ export function ImportPage() {
       });
       const src = { file, bytes };
       setSource(src);
+      setPhoneStep(2);
       await run(src.bytes, { ...defaults, chapterPattern: null });
     } catch (e) {
       setError(describeError(e));
@@ -265,9 +272,17 @@ export function ImportPage() {
     duplicates && "先在下方选择导入方式",
   ].filter((b): b is string => !!b);
   const errorLine = error && <p className="whitespace-pre-wrap text-sm text-destructive">{error}</p>;
+  // 没有原稿时（还没选或导入后被清空）只能停在第 1 步。
+  const step = source ? phoneStep : 1;
+  const nextBlocked = [!source, !options, blockers.length > 0][step - 1] ?? true;
+  const goStep = (n: number) => {
+    setPhoneStep(n);
+    window.scrollTo(0, 0);
+    document.getElementById(`import-step-${n}`)?.focus({ preventScroll: true });
+  };
 
   return (
-    <div className="flex flex-col gap-8">
+    <div className={cn("flex flex-col gap-8", source && "max-md:pb-28")}>
       <div className="flex flex-col gap-2">
         <Link to="/" className="text-sm text-muted-foreground hover:underline">
           ← 书库
@@ -275,7 +290,7 @@ export function ImportPage() {
         <h2 className="font-heading text-xl font-semibold">导入</h2>
       </div>
 
-      <Step n={1} title="原稿">
+      <Step n={1} current={step}>
         <div className="flex flex-col gap-2">
           <Label htmlFor="file">TXT 文件，不超过 100 MB</Label>
           <Input id="file" type="file" accept=".txt,text/plain" disabled={busy} onChange={onFile} />
@@ -294,7 +309,7 @@ export function ImportPage() {
       </Step>
 
       {source && (
-        <Step n={2} title="书目信息">
+        <Step n={2} current={step}>
           {(ai.available || scrapeConfigured) && (
             <div className="flex flex-wrap items-center gap-2 text-sm">
               {scrapeConfigured && (
@@ -373,7 +388,7 @@ export function ImportPage() {
       )}
 
       {options && source && (
-        <Step n={3} title="检查章节">
+        <Step n={3} current={step}>
           <OptionsPanel
             key={source.file.name + source.file.lastModified}
             options={options}
@@ -397,7 +412,7 @@ export function ImportPage() {
 
       {version && (
         <>
-          <Step n={4} title="确认导入">
+          <Step n={4} current={step}>
             <div className="flex flex-wrap items-center justify-between gap-3 text-sm">
               <p id="import-status" className="text-muted-foreground">
                 {version.chapters.length} 章
@@ -405,7 +420,7 @@ export function ImportPage() {
                 {formatBytes(version.text.byteLength)} · 原稿原样保留
                 {blockers.length > 0 && <span className="text-destructive"> · {blockers.join(" · ")}</span>}
               </p>
-              <Button aria-describedby="import-status" onClick={onSubmit} disabled={blockers.length > 0}>
+              <Button className="max-md:hidden" aria-describedby="import-status" onClick={onSubmit} disabled={blockers.length > 0}>
                 导入这本书
               </Button>
             </div>
@@ -445,17 +460,57 @@ export function ImportPage() {
           </Step>
         </>
       )}
+
+      {source && (
+        <nav
+          aria-label="导入步骤"
+          className="fixed inset-x-0 bottom-0 z-10 flex flex-col gap-1 border-t bg-background px-4 pt-3 pb-[max(0.75rem,env(safe-area-inset-bottom))] md:hidden"
+        >
+          {step >= 3 && blockers.length > 0 && (
+            <p id="phone-step-blockers" className="text-xs text-destructive">
+              {blockers.join(" · ")}
+            </p>
+          )}
+          <div className="flex items-center gap-2">
+            <span className="mr-auto text-sm text-muted-foreground tabular-nums">
+              {step} / 4 {stepTitles[step - 1]}
+            </span>
+            <Button variant="outline" className="min-h-11" disabled={step === 1 || uploading} onClick={() => goStep(step - 1)}>
+              上一步
+            </Button>
+            {step < 4 ? (
+              <Button
+                className="min-h-11"
+                disabled={nextBlocked}
+                aria-describedby={step === 3 && blockers.length > 0 ? "phone-step-blockers" : undefined}
+                onClick={() => goStep(step + 1)}
+              >
+                下一步
+              </Button>
+            ) : (
+              <Button
+                className="min-h-11"
+                disabled={blockers.length > 0}
+                aria-describedby={blockers.length > 0 ? "phone-step-blockers" : undefined}
+                onClick={onSubmit}
+              >
+                导入这本书
+              </Button>
+            )}
+          </div>
+        </nav>
+      )}
     </div>
   );
 }
 
-/** 导入流程中的一步。编号表示先后顺序：先检查章节，再填书目信息，最后导入。 */
-function Step({ n, title, children }: { n: number; title: string; children: ReactNode }) {
+/** 导入流程中的一步。桌面上依次全部显示；手机上只显示 current 那一步。 */
+function Step({ n, current, children }: { n: number; current: number; children: ReactNode }) {
   return (
-    <section aria-labelledby={`import-step-${n}`} className="flex flex-col gap-3">
-      <h3 id={`import-step-${n}`} className="font-heading text-base font-semibold">
+    <section aria-labelledby={`import-step-${n}`} className={cn("flex flex-col gap-3", n !== current && "max-md:hidden")}>
+      <h3 id={`import-step-${n}`} tabIndex={-1} className="font-heading text-base font-semibold outline-none">
         <span className="mr-2 text-muted-foreground tabular-nums">{n}</span>
-        {title}
+        {stepTitles[n - 1]}
       </h3>
       {children}
     </section>
