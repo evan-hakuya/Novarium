@@ -92,25 +92,27 @@ function BookDetail({ bookId, data }: { bookId: string; data: BookDetailData }) 
           </Button>
         </div>
       )}
-      <div className="flex flex-wrap items-start justify-between gap-3">
-        <div>
-          <h1 className="font-heading text-3xl font-semibold tracking-tight">{book.title}</h1>
-          <p className="text-sm text-muted-foreground">
-            {book.author || "佚名"} · {chapters.length} 章 · 原稿 {book.originalName}（{formatBytes(book.originalSize)}）
-          </p>
-          <OptionsSummary options={version.options} />
-        </div>
-        <Button variant="outline" asChild>
-          <Link to="/books/$bookId/reprocess" params={{ bookId }}>
-            重新整理
-          </Link>
-        </Button>
-      </div>
       <BookMetadataPanel
         key={`${book.id}:${book.title}:${book.coverKey}`}
         book={book}
         scrapeOpen={scraping}
         onScrapeOpenChange={setScraping}
+        header={
+          <div className="flex flex-wrap items-start justify-between gap-2 sm:gap-3">
+            <div className="min-w-0">
+              <h1 className="font-heading text-3xl font-semibold tracking-tight">{book.title}</h1>
+              <p className="text-sm text-muted-foreground">
+                {book.author || "佚名"} · {chapters.length} 章 · 原稿 {book.originalName}（{formatBytes(book.originalSize)}）
+              </p>
+              <OptionsSummary options={version.options} />
+            </div>
+            <Button size="sm" variant="outline" asChild>
+              <Link to="/books/$bookId/reprocess" params={{ bookId }}>
+                重新整理
+              </Link>
+            </Button>
+          </div>
+        }
       />
       <NumberNotice
         bookId={bookId}

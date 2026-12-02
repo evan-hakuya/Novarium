@@ -1,4 +1,4 @@
-import { useEffect, useId, useMemo, useState, type ReactNode } from "react";
+import { useCallback, useEffect, useId, useLayoutEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import type { ProcessOptions } from "@novarium/core";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
@@ -219,16 +219,19 @@ export function NumberReviewPanel({
       {items.length > 0 && (
         <>
       <Tabs value={tab} onValueChange={(v) => setTab(v as Tab)} className="min-w-0">
-        <TabsList className={TAB_ROW}>
+        <ScrollableTabsList watchKey={TABS.map((t) => `${t.value}:${counts[t.value]}`).join(",")}>
           {TABS.map((t) => (
             <TabsTrigger key={t.value} value={t.value} className="flex-none">
               {t.label} {counts[t.value]}
             </TabsTrigger>
           ))}
-        </TabsList>
+        </ScrollableTabsList>
       </Tabs>
       <Tabs value={kind} onValueChange={(v) => setKind(v as KindTab)} className="min-w-0">
-        <TabsList variant="line" className={TAB_ROW}>
+        <ScrollableTabsList
+          variant="line"
+          watchKey={`${inStatus.length}:${ANOMALY_KINDS.map((k) => `${k.kind}:${kindCounts[k.kind]}`).join(",")}:${kind}`}
+        >
           <TabsTrigger value="all" className="flex-none">
             全部类型 {inStatus.length}
           </TabsTrigger>
@@ -238,7 +241,7 @@ export function NumberReviewPanel({
               {k.label} {kindCounts[k.kind]}
             </TabsTrigger>
           ))}
-        </TabsList>
+        </ScrollableTabsList>
       </Tabs>
 
       {batchable && selectable.length > 0 && (
@@ -479,5 +482,65 @@ function AiItemText({ item, jump }: { item: AiReviewItem; jump: Jump }) {
       AI 复核：{line} {rule}AI 判为{LINE_KIND_TEXT[ai.suggested]}
       {confidence}
     </>
+  );
+}
+
+/** 横向可滚的标签行：内容超出宽度时在可滚方向显示边缘渐隐，提示用户左右滑动。 */
+function ScrollableTabsList({
+  variant,
+  watchKey,
+  children,
+}: {
+  variant?: "default" | "line";
+  watchKey: string;
+  children: ReactNode;
+}) {
+  const listRef = useRef<HTMLDivElement>(null);
+  const [edges, setEdges] = useState({ left: false, right: false });
+
+  const update = useCallback(() => {
+    const el = listRef.current;
+    if (!el) return;
+    const left = el.scrollLeft > 1;
+    const right = el.scrollLeft + el.clientWidth < el.scrollWidth - 1;
+    setEdges((prev) => (prev.left === left && prev.right === right ? prev : { left, right }));
+  }, []);
+
+  useLayoutEffect(() => {
+    update();
+    const el = listRef.current;
+    if (!el) return;
+    const observer = new ResizeObserver(update);
+    observer.observe(el);
+    return () => observer.disconnect();
+  }, [update]);
+
+  useLayoutEffect(() => {
+    update();
+  }, [update, watchKey]);
+
+  const fadeFrom = variant === "line" ? "from-background" : "from-muted";
+  return (
+    <div
+      className={cn("relative w-fit max-w-full overflow-hidden", variant !== "line" && "rounded-lg")}
+    >
+      <TabsList ref={listRef} variant={variant} className={TAB_ROW} onScroll={update}>
+        {children}
+      </TabsList>
+      {edges.left && (
+        <span
+          aria-hidden
+          data-scroll-hint="left"
+          className={cn("pointer-events-none absolute inset-y-0 left-0 w-8 bg-gradient-to-r to-transparent", fadeFrom)}
+        />
+      )}
+      {edges.right && (
+        <span
+          aria-hidden
+          data-scroll-hint="right"
+          className={cn("pointer-events-none absolute inset-y-0 right-0 w-8 bg-gradient-to-l to-transparent", fadeFrom)}
+        />
+      )}
+    </div>
   );
 }
