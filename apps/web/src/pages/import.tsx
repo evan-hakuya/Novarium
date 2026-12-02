@@ -26,6 +26,7 @@ import {
 } from "@/api/scrape";
 import { SuggestionLine, useAiMetadata } from "@/components/ai-metadata";
 import { AiReviewToolbar } from "@/components/ai-review-toolbar";
+import { BatchImport } from "@/components/batch-import";
 import { OptionsPanel } from "@/components/options-panel";
 import { PreviewBrowser } from "@/components/preview-browser";
 import { ScrapeDialog, type ScrapeApply } from "@/components/scrape-dialog";
@@ -35,6 +36,7 @@ import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { Textarea } from "@/components/ui/textarea";
 import { guessBookName } from "@/lib/book-name";
+import { splitBatchFiles } from "@/lib/batch-import";
 import { markJustImported } from "@/lib/import-notice";
 import { countPending, reviewNumbers } from "@/lib/number-review";
 import { volumeNames } from "@/lib/process";
@@ -108,6 +110,8 @@ export function ImportPage() {
   const [scrapeFailure, setScrapeFailure] = useState<{ bookId: string; what: string; reason: string } | null>(null);
   // 手机上显示的那一步（1–4）。其他步骤只是隐藏、不卸载，换步或旋转屏幕不丢状态。
   const [phoneStep, setPhoneStep] = useState(1);
+  // 一次选了多个文件时进入批量导入。
+  const [batch, setBatch] = useState<ReturnType<typeof splitBatchFiles<File>> | null>(null);
   // 导入完成后立即置 true，让跳转书详情页不触发离开确认。
   const importedRef = useRef(false);
   const shouldBlockLeave = useCallback(() => !!preview && !importedRef.current, [preview]);
@@ -119,7 +123,14 @@ export function ImportPage() {
   });
 
   async function onFile(event: ChangeEvent<HTMLInputElement>) {
-    const file = event.target.files?.[0];
+    const files = [...(event.target.files ?? [])];
+    if (files.length > 1) {
+      reset();
+      setSource(null);
+      setBatch(splitBatchFiles(files));
+      return;
+    }
+    const file = files[0];
     if (!file) return;
     importedRef.current = false;
     reset();
@@ -321,6 +332,20 @@ export function ImportPage() {
     };
   }, [hasSource]);
 
+  if (batch) {
+    return (
+      <div className="flex flex-col gap-8">
+        <div className="flex flex-col gap-2">
+          <Link to="/" className="text-sm text-muted-foreground hover:underline">
+            ← 书库
+          </Link>
+          <h1 className="font-heading text-3xl font-semibold tracking-tight">导入</h1>
+        </div>
+        <BatchImport files={batch.accepted} rejected={batch.rejected} onExit={() => setBatch(null)} />
+      </div>
+    );
+  }
+
   return (
     <div className="flex flex-col gap-8 max-md:pb-[var(--phone-bar-h,0px)]">
       <div className="flex flex-col gap-2">
@@ -332,8 +357,8 @@ export function ImportPage() {
 
       <Step n={1} current={step}>
         <div className="flex flex-col gap-2">
-          <Label htmlFor="file">TXT 文件，不超过 100 MB</Label>
-          <Input id="file" type="file" accept=".txt,text/plain" disabled={busy} onChange={onFile} />
+          <Label htmlFor="file">TXT 文件，每个不超过 100 MB；一次选多个可批量导入（最多 50 个）</Label>
+          <Input id="file" type="file" multiple accept=".txt,text/plain" disabled={busy} onChange={onFile} />
         </div>
         {processing && <p className="text-sm text-muted-foreground">整理中：{source?.file.name}</p>}
         {!options && errorLine}
