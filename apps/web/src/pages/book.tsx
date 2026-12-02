@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useState } from "react";
+import { useEffect, useId, useMemo, useRef, useState } from "react";
 import { useQuery } from "@tanstack/react-query";
 import { getRouteApi, Link } from "@tanstack/react-router";
 import type { ProcessOptions } from "@novarium/core";
@@ -14,7 +14,7 @@ import { ChapterBrowser, ChapterText } from "@/components/chapter-browser";
 import { BookMetadataPanel } from "@/components/book-metadata";
 import { ItemText } from "@/components/number-review-panel";
 import { STEPS } from "@/components/process-options-form";
-import { Button } from "@/components/ui/button";
+import { Button, buttonVariants } from "@/components/ui/button";
 import { clearJustImported, peekJustImported } from "@/lib/import-notice";
 import { isAdvisory, itemKind, pendingOrders, reviewNumbers, type ReviewKind } from "@/lib/number-review";
 
@@ -112,11 +112,14 @@ function BookDetail({ bookId, data }: { bookId: string; data: BookDetailData }) 
           </div>
         }
         extraActions={
-          <Button size="sm" variant="outline" asChild>
-            <Link to="/books/$bookId/reprocess" params={{ bookId }}>
-              重新整理
-            </Link>
-          </Button>
+          <>
+            <DownloadMenu bookId={bookId} originalName={book.originalName} />
+            <Button size="sm" variant="outline" asChild>
+              <Link to="/books/$bookId/reprocess" params={{ bookId }}>
+                重新整理
+              </Link>
+            </Button>
+          </>
         }
       />
       <NumberNotice
@@ -137,6 +140,43 @@ function BookDetail({ bookId, data }: { bookId: string; data: BookDetailData }) 
         revealTarget="list"
         renderContent={(c) => <RemoteChapter bookId={bookId} order={c.order} />}
       />
+    </div>
+  );
+}
+
+/** 「下载」：悬停或点按（含键盘回车）时展开「下载原稿」「下载整理稿」，Esc 收起。 */
+function DownloadMenu({ bookId, originalName }: { bookId: string; originalName: string }) {
+  const [open, setOpen] = useState(false);
+  const menuId = useId();
+  const button = useRef<HTMLButtonElement>(null);
+  const item = `${buttonVariants({ variant: "ghost", size: "sm" })} justify-start pointer-coarse:h-11`;
+  return (
+    <div
+      className="group/download relative"
+      onBlur={(e) => !e.currentTarget.contains(e.relatedTarget) && setOpen(false)}
+      onKeyDown={(e) => {
+        if (e.key !== "Escape" || !open) return;
+        setOpen(false);
+        button.current?.focus();
+      }}
+    >
+      <Button ref={button} size="sm" variant="outline" aria-expanded={open} aria-controls={menuId} onClick={() => setOpen((o) => !o)}>
+        下载
+      </Button>
+      {/* pt-1 让鼠标从按钮移到菜单时不离开悬停区域。 */}
+      <div
+        id={menuId}
+        className={`absolute top-full left-0 z-20 pt-1 group-hover/download:visible ${open ? "visible" : "invisible"}`}
+      >
+        <div className="flex w-max flex-col rounded-lg border bg-popover p-1 text-popover-foreground shadow-md">
+          <a className={item} href={`/api/admin/books/${bookId}/original`} download={originalName} onClick={() => setOpen(false)}>
+            下载原稿
+          </a>
+          <a className={item} href={`/api/admin/books/${bookId}/text`} download onClick={() => setOpen(false)}>
+            下载整理稿
+          </a>
+        </div>
+      </div>
     </div>
   );
 }
