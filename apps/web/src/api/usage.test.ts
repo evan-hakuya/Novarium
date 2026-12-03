@@ -19,7 +19,7 @@ const cloud: Usage = {
 const pick = (usage: Usage, plan: "free" | "paid") =>
   Object.fromEntries(usageMeters(usage, plan).map((m) => [m.label, [m.used, m.limit]]));
 
-describe("usageMeters", () => {
+describe("令牌引导链接", () => {
   it("令牌模板链接预填「帐户分析：读取」", () => {
     const url = new URL(ANALYTICS_TOKEN_URL);
     expect(url.searchParams.get("to")).toBe("/:account/api-tokens");
@@ -32,7 +32,9 @@ describe("usageMeters", () => {
     );
     expect(workerSettingsUrl("books.example.com")).toBe("https://dash.cloudflare.com/?to=/:account/workers-and-pages");
   });
+});
 
+describe("usageMeters", () => {
   it("免费版按天统计 D1 与 Workers", () => {
     expect(pick(cloud, "free")).toEqual({
       "D1 数据库": [1000, 500 * 1024 ** 2],

@@ -50,6 +50,7 @@ export const ANALYTICS_TOKEN_URL =
 
 /** 本 Worker 的设置页。只有 workers.dev 地址能看出 Worker 名，其他地址打开 Workers 概览。 */
 export function workerSettingsUrl(hostname: string): string {
+  // shortcut: 预览地址（<版本>-<worker>.<子域>.workers.dev）会解析出错误的名字，如果要支持，改由服务端返回 Worker 名。
   const match = /^([a-z0-9-]+)\.[a-z0-9-]+\.workers\.dev$/i.exec(hostname);
   return match
     ? `https://dash.cloudflare.com/?to=/:account/workers/services/view/${match[1]}/production/settings`
