@@ -116,7 +116,7 @@ const VOLUME_NUMERAL = "[\\d〇零一二两三四五六七八九十百千万壹�
 const volumeHeadRegex = new RegExp(
   `^(?:第\\s*${VOLUME_NUMERAL}\\s*([卷部])|卷\\s*${VOLUME_NUMERAL}|[上中下]\\s*[卷部册])(?=$|[\\s：:·\\-—（(【「《])`,
 );
-const chapterInVolumeTitleRegex = new RegExp(`第?\\s*${VOLUME_NUMERAL}\\s*[章节回]`);
+const chapterInVolumeTitleRegex = new RegExp(`第?\\s*${VOLUME_NUMERAL}\\s*[章节回话]`);
 
 /**
  * 卷标题：「第一卷 xxx」「卷三」「上卷」「第二部 xxx」这类短行。

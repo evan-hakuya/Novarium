@@ -53,7 +53,7 @@ export function parseFixKey(key: string): { kind: "outOfOrder" | "numberTypo"; s
   return { kind, section: Number(section), number: Number(number), title: title.join("|") };
 }
 
-const TITLE_NUMBER = /第?([〇零一二三四五六七八九十百千万两壹贰叁肆伍陆柒捌玖拾佰仟萬\d]+)\s*[章节卷集幕回部篇]/;
+const TITLE_NUMBER = /第?([〇零一二三四五六七八九十百千万两壹贰叁肆伍陆柒捌玖拾佰仟萬\d]+)\s*[章节卷集幕回部篇话]/;
 const DIGITS = "零一二三四五六七八九";
 const UNITS = ["", "十", "百", "千"];
 

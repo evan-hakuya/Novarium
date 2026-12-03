@@ -80,7 +80,7 @@ export const extractChapterOrder = (title: string): number | null => {
   // 「第一部总结与请假」这类作者公告的编号不是章节序号。
   if (isNoticeTitle(title)) return null;
   // 常见：第十二章 / 第12章 / 第一万章 / 第壹拾章 / Chapter 5 / CH 5
-  const m = title.match(/第?([〇零一二三四五六七八九十百千万两壹贰叁肆伍陆柒捌玖拾佰仟萬\d]+)\s*[章节卷集幕回部篇]/);
+  const m = title.match(/第?([〇零一二三四五六七八九十百千万两壹贰叁肆伍陆柒捌玖拾佰仟萬\d]+)\s*[章节卷集幕回部篇话]/);
   if (m) {
     // 纯数字与混合写法("1万"、"2万3千")统一走 chineseNumeralToNumber:
     // 旧的 /\d+/ 短路只取首段数字,单位被丢弃("第1万章" → 1)。

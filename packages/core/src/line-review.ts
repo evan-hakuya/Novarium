@@ -85,7 +85,7 @@ const EXTRA_TITLE_WORDS = /番外|完结|后记|尾声|楔子|序章|终章/;
 /** 规则判为正文、但像标题的短行：含这些词之一。 */
 const NEAR_MISS_WORDS = new RegExp(`第|卷|${EXTRA_TITLE_WORDS.source}|${NOTICE_WORDS.source}`);
 /** 规则判为章节、且有「第 N 章/回/节」编号的行：规则基本不会错，排在后面。 */
-const NUMBERED_TITLE = /^第\s*[〇零一二两三四五六七八九十百千万壹贰叁肆伍陆柒捌玖拾佰仟\d]+\s*[章回节]/;
+const NUMBERED_TITLE = /^第\s*[〇零一二两三四五六七八九十百千万壹贰叁肆伍陆柒捌玖拾佰仟\d]+\s*[章回节话]/;
 const MAX_TITLE_CHARS = 40;
 /** 单独成行的短行：疑似作者公告与卷名的长度上限。正文折行的片段通常更长。 */
 const SHORT_LINE_CHARS = 20;

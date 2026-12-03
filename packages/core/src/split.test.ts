@@ -63,6 +63,15 @@ describe("splitChapters", () => {
     ]);
   });
 
+  it("splits 「第N话」 chapters, but a bare 「二话不说」 stays body", () => {
+    const text = ["第一话 开端", "　　二话不说，他转身就走。", "二话不说", "第2话 继续", "　　内容。", "第三话", "　　内容。"].join("\n");
+    expect(splitChapters(text, builtin).map((c) => [c.title, c.number])).toEqual([
+      ["第一话 开端", 1],
+      ["第2话 继续", 2],
+      ["第三话", 3],
+    ]);
+  });
+
   it("does not treat decimals, thousands or times as numbered titles", () => {
     const text = ["1. 开始", "　　收视率出炉！", "3.25%！", "1.4亿！", "1,000人", "13：50左右", "10.6G？", "2：继续", "　　内容。", "3,结尾", "　　内容。"].join("\n");
     expect(splitChapters(text, builtin).map((c) => c.title)).toEqual(["1. 开始", "2：继续", "3,结尾"]);
