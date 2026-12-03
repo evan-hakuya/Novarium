@@ -114,13 +114,13 @@ interface Segment {
 
 const VOLUME_NUMERAL = "[\\d〇零一二两三四五六七八九十百千万壹贰叁肆伍陆柒捌玖拾佰仟]+";
 const volumeHeadRegex = new RegExp(
-  `^(?:第\\s*${VOLUME_NUMERAL}\\s*([卷部])|卷\\s*${VOLUME_NUMERAL}|[上中下]\\s*[卷部册])(?=$|[\\s：:·\\-—（(【「《])`,
+  `^(?:第\\s*${VOLUME_NUMERAL}\\s*([卷部集])|卷\\s*${VOLUME_NUMERAL}|[上中下]\\s*[卷部册])(?=$|[\\s：:·\\-—（(【「《])`,
 );
 const chapterInVolumeTitleRegex = new RegExp(`第?\\s*${VOLUME_NUMERAL}\\s*[章节回话]`);
 
 /**
- * 卷标题：「第一卷 xxx」「卷三」「上卷」「第二部 xxx」这类短行。
- * 这本书本身用「卷」或「部」作章节单位时，它们是章节，不是卷。
+ * 卷标题：「第一卷 xxx」「卷三」「上卷」「第二部 xxx」「第三集 xxx」这类短行。
+ * 这本书本身用「卷」「部」或「集」作章节单位时，它们是章节，不是卷。
  * 「第一卷 第三章 xxx」这类带章节号的行仍是章节标题。
  */
 function volumeMatcher(unit: string | null): (line: string) => boolean {
