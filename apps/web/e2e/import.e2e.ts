@@ -330,6 +330,27 @@ test("volumes fold their chapters and unfold on a jump", async ({ page }) => {
   await expect(page.getByText("当前 4 章 · 2 卷 → 新版本 4 章 · 2 卷 · 整理后", { exact: false })).toBeVisible({ timeout: 60_000 });
 });
 
+test("the book page lists empty chapters; title-only author notices are not empty chapters", async ({ page }) => {
+  const text = ["第1章 甲", "　　正文。", "第2章 乙", "第3章 丙", "　　正文。", "上架感言", "第4章 丁", "　　正文。"].join("\n");
+  await login(page);
+  await page.goto("/import");
+  await page.locator("#file").setInputFiles({ name: "空章节测试.txt", mimeType: "text/plain", buffer: Buffer.from(text) });
+  await expect(page.getByText("5 章 · 整理后")).toBeVisible({ timeout: 60_000 });
+  await page.locator("#title").fill("空章节测试");
+  await page.getByRole("button", { name: "导入这本书", exact: true }).click();
+  await expect(page).toHaveURL(/\/books\/[^/]+$/, { timeout: 60_000 });
+
+  const notice = page.getByRole("region", { name: "供参考的章节异常" });
+  await expect(notice).toContainText("1 个空章节");
+  await expect(notice).not.toContainText("上架感言");
+  await notice.getByRole("button", { name: "第2章 乙", exact: true }).click();
+  await expect(page.locator("article[data-chapter-scroll] h2")).toHaveText("第2章 乙");
+  await expect(page.locator("ol button").filter({ hasText: "第2章 乙" })).toContainText("供参考");
+
+  await page.goto("/");
+  await expect(page.getByRole("listitem").filter({ hasText: "空章节测试" })).toContainText("供参考：1 个空章节");
+});
+
 test("searches titles and text and jumps to the highlighted match", async ({ page }) => {
   // 第2章很长，搜索词在第 2 页，跳转后要打开这一页并高亮。
   const filler = Array.from({ length: 1500 }, (_, k) => `　　填充第${k}段，没有要找的词。`).join("\n");

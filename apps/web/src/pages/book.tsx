@@ -63,7 +63,9 @@ function BookDetail({ bookId, data }: { bookId: string; data: BookDetailData }) 
     () => reviewNumbers(chapters, version.options).filter((i) => i.status === "pending" && isAdvisory(i)),
     [chapters, version.options],
   );
-  const noted = useMemo(() => pendingOrders(advisory), [advisory]);
+  // 空章节与书库健康度一致：只有标题的作者公告不算。
+  const empty = useMemo(() => chapters.filter((c) => c.byteLength === 0 && !c.notice).map((c) => c.order), [chapters]);
+  const noted = useMemo(() => new Set([...pendingOrders(advisory), ...empty]), [advisory, empty]);
 
   return (
     <div className="flex flex-col gap-4">
@@ -127,6 +129,7 @@ function BookDetail({ bookId, data }: { bookId: string; data: BookDetailData }) 
       <NumberNotice
         bookId={bookId}
         items={advisory}
+        empty={empty}
         chapterTitle={(order) => chapters[order]?.title ?? `#${order}`}
         onJump={(order) => {
           setSelected(order);
@@ -203,15 +206,17 @@ function RemoteChapter({ bookId, order }: { bookId: string; order: number }) {
   return <ChapterText text={chapter.data.content} />;
 }
 
-/** 当前版本中还没忽略的缺号、重复编号与序号笔误：只供参考，逐条列出并可跳到对应章节。 */
+/** 当前版本中还没忽略的缺号、重复编号、序号笔误与空章节：只供参考，逐条列出并可跳到对应章节。 */
 function NumberNotice({
   bookId,
   items,
+  empty,
   chapterTitle,
   onJump,
 }: {
   bookId: string;
   items: ReturnType<typeof reviewNumbers>;
+  empty: readonly number[];
   chapterTitle: (order: number) => string;
   onJump: (order: number) => void;
 }) {
@@ -221,6 +226,7 @@ function NumberNotice({
     [count("duplicate"), "重复编号"],
     [count("numberTypo"), "序号笔误"],
   ].flatMap(([n, label]) => (n ? [`${n} 处${label}`] : []));
+  if (empty.length) parts.push(`${empty.length} 个空章节`);
   if (parts.length === 0) return null;
   const jump = (order: number) => (
     <button type="button" className="text-left underline underline-offset-2 hover:text-foreground" onClick={() => onJump(order)}>
@@ -241,6 +247,9 @@ function NumberNotice({
           <li key={item.key}>
             <ItemText item={item} jump={jump} />
           </li>
+        ))}
+        {empty.map((order) => (
+          <li key={`empty|${order}`}>空章节：{jump(order)}</li>
         ))}
       </ul>
     </section>
