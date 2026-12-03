@@ -301,13 +301,18 @@ export function locateLine(text: string, line: string, starts = pageStarts(text)
 }
 
 /**
- * 章节正文，分页显示。传入 highlight 时，打开它所在的页并用 <mark data-highlight> 标出这一行；
+ * 章节正文，分页显示。传入 highlight 时，打开它所在的页并用 <mark data-highlight> 标出它：
+ * 字符串表示整行文字，{ start, end } 表示正文中的位置（搜索结果）。
  * 调用方要在每次跳转时换 key 重新挂载，使初始页指向高亮行。
  */
-export function ChapterText({ text, highlight }: { text: string; highlight?: string }) {
+export function ChapterText({ text, highlight }: { text: string; highlight?: string | { start: number; end: number } }) {
   const backToList = useContext(BackToListContext);
   const starts = useMemo(() => pageStarts(text), [text]);
-  const hit = useMemo(() => (highlight ? locateLine(text, highlight, starts) : null), [text, highlight, starts]);
+  const hit = useMemo(() => {
+    if (!highlight) return null;
+    if (typeof highlight === "string") return locateLine(text, highlight, starts);
+    return { ...highlight, page: starts.filter((s) => s <= highlight.start).length - 1 };
+  }, [text, highlight, starts]);
   const [page, setPage] = useState(() => hit?.page ?? 0);
   const topRef = useRef<HTMLDivElement>(null);
   // 换章时回到第一页。在渲染中重置，不在 effect 中，否则首次挂载也会把高亮行所在的页改回第一页。

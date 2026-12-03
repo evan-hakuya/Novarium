@@ -1,8 +1,9 @@
-import { useEffect, useMemo, useState, type ReactNode } from "react";
+import { useCallback, useEffect, useMemo, useState, type ReactNode } from "react";
 import { NOTICE_WORDS, type ProcessOptions } from "@novarium/core";
 import { Link } from "@tanstack/react-router";
 import { ChapterBrowser, ChapterText } from "@/components/chapter-browser";
 import { NumberReviewPanel } from "@/components/number-review-panel";
+import { TextSearch } from "@/components/text-search";
 import type { AiReviewItem } from "@/lib/ai-review";
 import { isAdvisory, pendingOrders, reviewNumbers } from "@/lib/number-review";
 import { chapterText, type ProcessedVersion } from "@/lib/process";
@@ -36,8 +37,10 @@ export function PreviewBrowser({
 }) {
   const [selected, setSelected] = useState(0);
   const [reveal, setReveal] = useState(0);
-  // 最近一次跳转要高亮的行；只在跳转到的那一章显示，换章后不再显示。
-  const [target, setTarget] = useState<{ order: number; line?: string }>();
+  // 最近一次跳转要高亮的行或搜索结果；只在跳转到的那一章显示，换章后不再显示。
+  // open：没有高亮时，窄屏也直接打开正文（搜索命中章节标题）。
+  const [target, setTarget] = useState<{ order: number; line?: string | { start: number; end: number }; open?: boolean }>();
+  const textOf = useCallback((order: number) => chapterText(version.text, version.chapters[order]!), [version]);
   const items = useMemo(() => [...reviewNumbers(version.chapters, options), ...aiItems], [version.chapters, options, aiItems]);
   // 挡住导入的异常所在章节标为警告，只供参考的标为提示。
   const flagged = useMemo(() => pendingOrders(items.filter((i) => !isAdvisory(i))), [items]);
@@ -82,6 +85,15 @@ export function PreviewBrowser({
         }
         disabled={disabled}
       />
+      <TextSearch
+        chapters={version.chapters}
+        textOf={textOf}
+        onJump={(hit) => {
+          setSelected(hit.order);
+          setTarget({ order: hit.order, line: hit.kind === "body" ? { start: hit.start, end: hit.end } : undefined, open: true });
+          setReveal((n) => n + 1);
+        }}
+      />
       <ChapterBrowser
         chapters={version.chapters}
         selected={selected}
@@ -93,12 +105,12 @@ export function PreviewBrowser({
         flagged={flagged}
         noted={noted}
         revealKey={reveal}
-        revealTarget={target?.line ? "content" : "list"}
+        revealTarget={target?.line || target?.open ? "content" : "list"}
         renderContent={(c) => (
           // 每次跳转换 key 重新挂载，让正文打开高亮行所在的页。
           <ChapterText
             key={`${c.order}:${reveal}`}
-            text={chapterText(version.text, version.chapters[c.order]!)}
+            text={textOf(c.order)}
             highlight={target?.order === c.order ? target.line : undefined}
           />
         )}
