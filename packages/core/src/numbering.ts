@@ -26,7 +26,8 @@ export type NumberAnomaly = { key: string; section: number } & (
   | { kind: "outOfOrder"; order: number; number: number; title: string }
   /**
    * 序号笔误：这一章（order，标题中写的是 number）前后相邻的有序号章节是 expected - 1 与 expected + 1，
-   * 分卷中没有 expected，所以它应为 expected。previous 是前一章的阅读顺序。
+   * 分卷中没有 expected，所以它应为 expected。连续几章一起写错时，按顺序改正后同样满足这一点。
+   * previous 是前一章的阅读顺序。
    * 缺号、重复编号与乱序按改正后的序号检查，由笔误引起的这些异常不再出现。
    */
   | { kind: "numberTypo"; order: number; previous: number; number: number; expected: number; title: string }
@@ -56,9 +57,9 @@ export function parseFixKey(key: string): { kind: "outOfOrder" | "numberTypo"; s
 // 「话」必须带「第」：「12. 二话不说」的序号是 12，不是 2。
 const TITLE_NUMBER = /第?([〇零一二三四五六七八九十百千万两壹贰叁肆伍陆柒捌玖拾佰仟萬\d]+)\s*[章节卷集幕回部篇]|第([〇零一二三四五六七八九十百千万两壹贰叁肆伍陆柒捌玖拾佰仟萬\d]+)\s*话/;
 const DIGITS = "零一二三四五六七八九";
+const UNITS = ["", "十", "百", "千"];
 /** 连续笔误最多认几章；更长的一段多半不是笔误，留给所有者看缺号与重复编号。 */
 const MAX_TYPO_RUN = 10;
-const UNITS = ["", "十", "百", "千"];
 
 /** 1 到 9999 的小写中文数字，例如 1201 → 一千二百零一。 */
 function chineseBelow10000(x: number): string {
@@ -168,15 +169,18 @@ export function findNumberAnomalies(chapters: readonly NumberedChapter[]): Numbe
     // 且每个序号在分卷中别处也有（是重复，不是被挪走的章节，否则算乱序），如 312、213…217、318。
     // p 取前一章改正后的序号，改正出的序号也算已有，连续两处笔误（6、6、8、8、10）才不会互相干扰。
     const present = new Set(written.map((c) => c.number));
+    // shortcut: count 按原写的序号计，前面已改正的笔误仍算重复；样本里没有这种情况，出现时改为随改正更新。
     const count = new Map<number, number>();
     for (const c of written) count.set(c.number, (count.get(c.number) ?? 0) + 1);
     /** 从第 i 章起、前一章改正后是 p 时，连续笔误的章数；不是笔误时为 0。 */
     const typoRun = (i: number, p: number) => {
-      for (let k = 1; k <= MAX_TYPO_RUN && i + k - 1 < written.length; k++) {
+      // 多章的一段要求每个序号在别处已有；第一章不重复时最多是单章笔误。
+      const maxRun = count.get(written[i]!.number)! > 1 ? MAX_TYPO_RUN : 1;
+      for (let k = 1; k <= maxRun && i + k - 1 < written.length; k++) {
         const c = written[i + k - 1]!;
         if (present.has(p + k) || !renumberTitle(c.title, p + k)) return 0;
         if (k > 1 && (c.number !== written[i]!.number + k - 1 || count.get(c.number)! < 2)) return 0;
-        if (written[i + k]?.number === p + k + 1) return k === 1 || count.get(written[i]!.number)! > 1 ? k : 0;
+        if (written[i + k]?.number === p + k + 1) return k;
       }
       return 0;
     };

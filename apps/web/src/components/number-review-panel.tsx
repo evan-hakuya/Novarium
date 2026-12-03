@@ -50,7 +50,7 @@ const KIND_HELP: Record<ReviewKind, string> = {
   outOfOrder: "修复：连同其后的番外等无序号章节，移到同一分卷中按序号应在的位置。",
   missing: UNFIXABLE_HELP,
   duplicate: UNFIXABLE_HELP,
-  numberTypo: "修复：把标题中的序号改为前后两章之间空出的那个。",
+  numberTypo: "修复：把标题中的序号改为前后两章之间空出的那个；连续几章一起写错时依次改正。",
   sectionReset: "序号重新从 1 开始，视为新的分卷，分卷内单独检查。",
   aiLine: "修复：按 AI 的判断修正这一行。",
   notice: "修复：这一行单独成章、不带序号，标为作者公告；忽略则保持规则的结果。",
