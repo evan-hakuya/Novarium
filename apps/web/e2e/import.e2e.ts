@@ -548,6 +548,10 @@ test("deletes a book and manages tokens through accessible confirmation dialogs"
   await page.getByRole("button", { name: "导入这本书", exact: true }).click();
   await expect(page).toHaveURL(/\/books\/[^/]+$/, { timeout: 60_000 });
 
+  // 封面操作只在编辑信息时显示。
+  await expect(page.getByText("上传封面", { exact: true })).toHaveCount(0);
+  await page.getByRole("button", { name: "编辑信息", exact: true }).click();
+  await expect(page.getByText("上传封面", { exact: true })).toBeVisible();
   // 上传超过 5 MB 的封面时在卡片内用 role="alert" 提示，不弹原生 alert。
   await page.locator('input[type="file"][accept^="image/"]').setInputFiles({
     name: "oversized.jpg",
@@ -555,6 +559,9 @@ test("deletes a book and manages tokens through accessible confirmation dialogs"
     buffer: Buffer.alloc(5 * 1024 * 1024 + 1),
   });
   await expect(page.getByRole("alert")).toHaveText("封面不能超过 5 MB。");
+  await page.getByRole("button", { name: "取消", exact: true }).click();
+  await expect(page.getByText("上传封面", { exact: true })).toHaveCount(0);
+  await expect(page.getByRole("alert")).toHaveCount(0);
 
   const deleteBookBtn = page.getByRole("button", { name: "删除这本书", exact: true });
   await expect(deleteBookBtn).toHaveAttribute("data-variant", "destructive");
