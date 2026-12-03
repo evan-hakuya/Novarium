@@ -47,9 +47,10 @@ export const LINE_KIND_TEXT: Record<LineKind, string> = { chapter: "章节", vol
 
 /**
  * AI 与规则一致时不需要处理。作者公告也是章节，所以规则判为公告、AI 判为章节时一致。
+ * 规则判为卷名、AI 判为章节时也算一致：卷名的层级由规则按全书结构判断，AI 只看上下一行（#203）。
  * AI 判为作者公告、规则判为正文或章节时不一致：修复后这一行单独成章，不带序号。
  */
-const agrees = (rule: LineKind, ai: LineKind) => ai === rule || (ai === "chapter" && rule === "notice");
+const agrees = (rule: LineKind, ai: LineKind) => ai === rule || (ai === "chapter" && (rule === "notice" || rule === "volume"));
 
 const byId = (keys: readonly string[]) => {
   const map = new Map<string, NonNullable<ReturnType<typeof parseLineOverrideKey>>>();
