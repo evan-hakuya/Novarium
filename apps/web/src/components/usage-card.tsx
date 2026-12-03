@@ -52,10 +52,20 @@ export function UsageCard() {
   });
   const data = usage.data;
   const cloudflare = data?.runtime === "cloudflare";
-  const [view, setView] = useState<View>(() => (localStorage.getItem(VIEW_KEY) === "rings" ? "rings" : "bars"));
+  const [view, setView] = useState<View>(() => {
+    try {
+      return localStorage.getItem(VIEW_KEY) === "rings" ? "rings" : "bars";
+    } catch {
+      return "bars"; // 浏览器禁用存储时用默认样式。
+    }
+  });
   const chooseView = (next: View) => {
     setView(next);
-    localStorage.setItem(VIEW_KEY, next);
+    try {
+      localStorage.setItem(VIEW_KEY, next);
+    } catch {
+      // 存不下时只在本次页面生效。
+    }
   };
 
   return (
@@ -79,14 +89,14 @@ export function UsageCard() {
             <RefreshCw className={cn(usage.isFetching && "animate-spin")} aria-hidden />
             刷新
           </Button>
-          <div className="ml-auto">
-            <Segmented label="显示样式" options={views} value={view} onChange={chooseView} />
-          </div>
           {plan.isError && (
             <span role="alert" className="text-sm text-destructive">
               {describeError(plan.error)}
             </span>
           )}
+          <div className="ml-auto">
+            <Segmented label="显示样式" options={views} value={view} onChange={chooseView} />
+          </div>
         </div>
         {usage.isError && (
           <p role="alert" className="text-sm text-destructive">
@@ -185,9 +195,28 @@ function TokenGuide({ cloudflare }: { cloudflare: boolean }) {
   );
 }
 
-function MeterRow({ meter }: { meter: Meter }) {
+/** 条形与圆环共用：占比、是否超过 80%、画出的比例（用过就至少 1%），以及 meter 的无障碍属性。 */
+function meterFill(meter: Meter) {
   const ratio = meter.limit ? meter.used / meter.limit : null;
-  const high = ratio !== null && ratio >= 0.8;
+  return {
+    ratio,
+    high: ratio !== null && ratio >= 0.8,
+    shown: ratio === null ? 0 : Math.min(1, Math.max(ratio, meter.used > 0 ? 0.01 : 0)),
+    aria:
+      ratio === null
+        ? {}
+        : {
+            role: "meter",
+            "aria-label": meter.label,
+            "aria-valuemin": 0,
+            "aria-valuemax": meter.limit!,
+            "aria-valuenow": Math.min(meter.used, meter.limit!),
+          },
+  };
+}
+
+function MeterRow({ meter }: { meter: Meter }) {
+  const { ratio, high, shown, aria } = meterFill(meter);
   return (
     <li className="flex flex-col gap-1">
       <div className="flex flex-wrap items-baseline justify-between gap-x-3 text-sm">
@@ -198,17 +227,10 @@ function MeterRow({ meter }: { meter: Meter }) {
         </span>
       </div>
       {ratio !== null && (
-        <div
-          role="meter"
-          aria-label={meter.label}
-          aria-valuemin={0}
-          aria-valuemax={meter.limit!}
-          aria-valuenow={Math.min(meter.used, meter.limit!)}
-          className="h-1.5 overflow-hidden rounded-full bg-muted"
-        >
+        <div {...aria} className="h-1.5 overflow-hidden rounded-full bg-muted">
           <div
             className={cn("h-full rounded-full", high ? "bg-amber-500" : "bg-primary")}
-            style={{ width: `${Math.min(100, Math.max(ratio * 100, meter.used > 0 ? 1 : 0))}%` }}
+            style={{ width: `${shown * 100}%` }}
           />
         </div>
       )}
@@ -224,22 +246,10 @@ const CIRCUMFERENCE = 2 * Math.PI * RADIUS;
 const percentText = (ratio: number) => (ratio > 0 && ratio < 0.01 ? "<1%" : `${Math.round(ratio * 100)}%`);
 
 function MeterRing({ meter }: { meter: Meter }) {
-  const ratio = meter.limit ? meter.used / meter.limit : null;
-  const high = ratio !== null && ratio >= 0.8;
-  // 用过就至少画出一小段，与条形视图一致。
-  const shown = ratio === null ? 0 : Math.min(1, Math.max(ratio, meter.used > 0 ? 0.01 : 0));
+  const { ratio, high, shown, aria } = meterFill(meter);
   return (
-    <li
-      className="flex w-32 flex-col items-center gap-1.5 text-center"
-      {...(ratio !== null && {
-        role: "meter",
-        "aria-label": meter.label,
-        "aria-valuemin": 0,
-        "aria-valuemax": meter.limit!,
-        "aria-valuenow": Math.min(meter.used, meter.limit!),
-      })}
-    >
-      <div className="relative size-24">
+    <li className="flex w-32 flex-col items-center gap-1.5 text-center">
+      <div {...aria} className="relative size-24">
         <svg viewBox="0 0 80 80" className="size-full -rotate-90" aria-hidden>
           <circle cx="40" cy="40" r={RADIUS} fill="none" strokeWidth="7" className="stroke-muted" />
           {shown > 0 && (
