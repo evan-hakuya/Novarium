@@ -68,7 +68,7 @@ function BookDetail({ bookId, data }: { bookId: string; data: BookDetailData }) 
   return (
     <div className="flex flex-col gap-4">
       <Link to="/" className="flex w-fit items-center gap-1 text-sm text-muted-foreground hover:underline">
-        <ArrowLeftIcon aria-hidden className="size-4" />
+        <ArrowLeftIcon aria-hidden className="size-4 shrink-0" />
         书库
       </Link>
       {importedNotice && (

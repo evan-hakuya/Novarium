@@ -101,7 +101,7 @@ export function ReprocessPage() {
   return (
     <div className="flex flex-col gap-4">
       <Link to="/books/$bookId" params={{ bookId }} className="flex w-fit items-center gap-1 text-sm text-muted-foreground hover:underline">
-        <ArrowLeftIcon aria-hidden className="size-4" />
+        <ArrowLeftIcon aria-hidden className="size-4 shrink-0" />
         {current.book.title}
       </Link>
       <h1 className="font-heading text-3xl font-semibold tracking-tight">重新整理</h1>
