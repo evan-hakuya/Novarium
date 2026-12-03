@@ -148,6 +148,21 @@ describe("numberTypo fix", () => {
     ];
     expect(findNumberAnomalies(list)).toEqual([{ key: "missing|1|2|2", section: 1, kind: "missing", from: 2, to: 2, after: 2 }]);
   });
+
+  it("卷之间接着编号时，卷内重新从第 1 章开始是序号重置，不是乱序", () => {
+    const list = [
+      { order: 0, number: 1, title: "第一章", volume: "卷一" },
+      { order: 1, number: 2, title: "第二章", volume: "卷一" },
+      { order: 2, number: 3, title: "第三章", volume: "卷二" },
+      { order: 3, number: 4, title: "第四章", volume: "卷二" },
+      { order: 4, number: 1, title: "番外1", volume: "卷二" },
+      { order: 5, number: 2, title: "番外2", volume: "卷二" },
+    ];
+    expect(findNumberAnomalies(list)).toEqual([{ key: "sectionReset|2", section: 2, kind: "sectionReset", order: 4, previous: 4 }]);
+    // 卷首没有接着上一卷编号时，第 1 章仍是乱序。
+    const jumbled = list.map((c, i) => (i === 2 ? { ...c, number: 7 } : i === 3 ? { ...c, number: 8 } : c));
+    expect(findNumberAnomalies(jumbled).map((a) => a.kind)).not.toContain("sectionReset");
+  });
 });
 
 describe("applyNumberFixes", () => {

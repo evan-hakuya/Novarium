@@ -271,6 +271,38 @@ describe("splitChapters", () => {
       const unpunctuated = ["第一章 甲", "正文。", "第一集团军开了过来", "第二章 乙", "正文。"].join("\n");
       expect(splitChapters(unpunctuated, builtin).map((c) => c.volume)).not.toContain("第一集团军开了过来");
     });
+
+    it("以数字符号编号的短行在章节之间是卷，连续成串的是正文列表并交给 AI 复核", () => {
+      const text = [
+        "卷一 风起",
+        "第一章 甲",
+        "正文。",
+        "〇② 云涌，见分晓！",
+        "第二章 乙",
+        "正文。",
+        "❸ 归来",
+        "第三章 丙",
+        "正文。",
+        "① 列表一",
+        "② 列表二",
+        "第四章 丁",
+        "正文。",
+        "第五章 戊",
+        "正文。",
+      ].join("\n");
+      expect(splitChapters(text, builtin).map((c) => [c.title, c.volume])).toEqual([
+        ["第一章 甲", "卷一 风起"],
+        ["第二章 乙", "〇② 云涌，见分晓！"],
+        ["第三章 丙", "❸ 归来"],
+        ["第四章 丁", "❸ 归来"],
+        ["第五章 戊", "❸ 归来"],
+      ]);
+      const lists = findCandidateLines(text, builtin).filter((c) => c.text.startsWith("①") || c.text.startsWith("②"));
+      expect(lists.map((c) => [c.text, c.rule, c.suspicious])).toEqual([
+        ["① 列表一", "body", true],
+        ["② 列表二", "body", true],
+      ]);
+    });
   });
 
   it("作者公告单独成章、不带序号；标记不是章节单位的句子不是标题", () => {

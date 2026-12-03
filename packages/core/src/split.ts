@@ -1,6 +1,7 @@
 import { extractChapterOrder } from "./vendor/novel-processor/novel";
 import { CHAPTER_TITLE_MAX_LEN, detectChapterUnit, isChapterTitleLine, isNoticeTitle } from "./vendor/novel-processor/regex";
 import { applyNumberFixes, findNumberAnomalies, renumberTitle } from "./numbering";
+import { isSymbolNumberedHeading } from "./number-symbols";
 import {
   candidateLines,
   leadLine,
@@ -155,8 +156,30 @@ function ruleTitleLines(lines: string[], options: SplitOptions): { kinds: Map<nu
     else if (isTitle(line)) kinds.set(i, isNoticeTitle(line) ? "notice" : "chapter");
   });
   const demoted = replace ? [] : demoteMixedNumberTitles(lines, kinds, customTitleMatcher(options.chapterPattern));
-  if (!replace) markLeadVolumes(lines, kinds);
+  if (!replace) {
+    markSymbolVolumes(lines, kinds);
+    markLeadVolumes(lines, kinds);
+  }
   return { kinds, demoted };
+}
+
+/**
+ * 用数字符号编号的卷名：「〇② 标题」「①③ 标题」这类短行（见 isSymbolNumberedHeading），章节仍用别的写法编号。
+ * 至少有两行、少于章节数，且每两行之间都隔着章节时才算卷；中间没有章节的连续几行是正文里的列表。
+ * 不符合的行由 AI 复核判断（见 candidateLines）。
+ */
+function markSymbolVolumes(lines: string[], kinds: Map<number, TitleKind>): void {
+  const heads = lines.flatMap((line, i) => {
+    const t = line.trim();
+    return !kinds.has(i) && [...t].length <= CHAPTER_TITLE_MAX_LEN && !/[。，,；;：:]$/.test(t) && isSymbolNumberedHeading(t) ? [i] : [];
+  });
+  const chapters = [...kinds].filter(([, kind]) => kind === "chapter").map(([i]) => i);
+  if (heads.length < 2 || chapters.length <= heads.length) return;
+  const chapterBetween = (a: number, b: number) => chapters.some((i) => i > a && i < b);
+  heads.forEach((h, k) => {
+    const apart = (k === 0 || chapterBetween(heads[k - 1]!, h)) && (k === heads.length - 1 || chapterBetween(h, heads[k + 1]!));
+    if (apart) kinds.set(h, "volume");
+  });
 }
 
 /** 有序号的标题中「第 N 章」写法至少占这个比例时，夹在其中的「1.」式标题视为列表项。 */

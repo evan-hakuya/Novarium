@@ -1,6 +1,7 @@
 // AI 复核（ADR 0007）用到的行：候选行的识别与行级修正的记法。只看整理后的正文，不调用 AI。
 
 import { LEAVE_WORDS, NOTICE_WORDS } from "./notice-words";
+import { isSymbolNumberedHeading } from "./number-symbols";
 
 /** 一行的类别。notice 是作者公告的标题：单独成章，不带序号（GLOSSARY「作者公告」）。 */
 export type LineKind = "chapter" | "volume" | "notice" | "body";
@@ -188,7 +189,7 @@ export function markSuspicious(candidates: readonly CandidateLine[], chapters: r
 const titleShaped = (text: string) => !/^[「『“"'‘（(【《]/.test(text) && !/[。！？!?…”」』】—，,；;：:]$/.test(text);
 
 function looksLikeTitle(text: string): boolean {
-  return [...text].length <= MAX_TITLE_CHARS && titleShaped(text) && NEAR_MISS_WORDS.test(text);
+  return [...text].length <= MAX_TITLE_CHARS && titleShaped(text) && (NEAR_MISS_WORDS.test(text) || isSymbolNumberedHeading(text));
 }
 
 const isShortLine = (text: string) => [...text].length <= SHORT_LINE_CHARS && titleShaped(text);
@@ -212,9 +213,10 @@ const KEEP_LINE_WORDS = new RegExp(`${LEAVE_WORDS.source}|${EXTRA_TITLE_WORDS.so
 
 /**
  * 疑似作者公告或标题的独立短行，例如「生病了，请假一天」「个人番外篇 : 与你相配」。
+ * 以数字符号序号开头的标题形状（「〇② 标题」，见 isSymbolNumberedHeading）也保持单独成行，不论结尾标点。
  * 清洗时它保持单独成行（单独成段、没有缩进），不与下一行正文合并，这样它会成为候选行，交给 AI 判断；规则仍判为正文。
  */
 export const isKeptShortLine = (line: string) => {
   const text = line.trim();
-  return isShortLine(text) && KEEP_LINE_WORDS.test(text);
+  return (isShortLine(text) && KEEP_LINE_WORDS.test(text)) || ([...text].length <= MAX_TITLE_CHARS && isSymbolNumberedHeading(text));
 };

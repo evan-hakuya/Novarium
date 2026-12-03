@@ -107,6 +107,7 @@ export function renumberTitle(title: string, n: number): string | null {
  * 把有序号的章节分成分卷。两种边界：
  * - 卷：章节所属的卷与前一个有序号章节不同。卷标题已经说明了分卷，不算异常。
  * - 序号重置：当前分卷已经有第 1 章，又遇到第 1 章且前一章序号大于 1；这是没有卷标题时推断出的分卷边界。
+ *   当前分卷接着上一分卷的序号往下编（卷之间不重新编号）时，遇到第 1 章也是序号重置。
  *   当前分卷还没有第 1 章时（如「第3章、第1章、第2章」），第 1 章只是乱序，不是新分卷。
  */
 function splitSections(numbered: Numbered[]): { sections: Numbered[][]; resets: { order: number; previous: number }[] } {
@@ -116,7 +117,7 @@ function splitSections(numbered: Numbered[]): { sections: Numbered[][]; resets: 
     const previous = sections.at(-1)?.at(-1);
     if (previous && (previous.volume ?? null) !== (chapter.volume ?? null)) {
       sections.push([]);
-    } else if (startsSection(sections.at(-1), chapter)) {
+    } else if (startsSection(sections.at(-1), chapter, sections.at(-2))) {
       resets.push({ order: chapter.order, previous: previous!.number });
       sections.push([]);
     }
@@ -126,10 +127,17 @@ function splitSections(numbered: Numbered[]): { sections: Numbered[][]; resets: 
   return { sections, resets };
 }
 
-function startsSection(section: readonly { number: number | null }[] | undefined, chapter: { number: number | null }) {
+function startsSection(
+  section: readonly { number: number | null }[] | undefined,
+  chapter: { number: number | null },
+  before: readonly { number: number | null }[] | undefined,
+) {
   const previous = section?.findLast((c) => c.number !== null);
+  const first = section?.find((c) => c.number !== null)?.number;
+  const beforeLast = before?.findLast((c) => c.number !== null)?.number;
+  const continued = first != null && beforeLast != null && first === beforeLast + 1;
   return (
-    !!previous && chapter.number === 1 && previous.number! > 1 && section!.some((c) => c.number === 1)
+    !!previous && chapter.number === 1 && previous.number! > 1 && (section!.some((c) => c.number === 1) || continued)
   );
 }
 
