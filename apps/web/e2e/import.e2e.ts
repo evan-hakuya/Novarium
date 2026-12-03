@@ -561,6 +561,7 @@ test("deletes a book and manages tokens through accessible confirmation dialogs"
   await expect(page.getByRole("alert")).toHaveText("封面不能超过 5 MB。");
   await page.getByRole("button", { name: "取消", exact: true }).click();
   await expect(page.getByText("上传封面", { exact: true })).toHaveCount(0);
+  await expect(page.getByRole("alert")).toHaveCount(0);
 
   const deleteBookBtn = page.getByRole("button", { name: "删除这本书", exact: true });
   await expect(deleteBookBtn).toHaveAttribute("data-variant", "destructive");

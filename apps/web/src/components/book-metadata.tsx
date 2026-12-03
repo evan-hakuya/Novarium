@@ -235,6 +235,10 @@ export function BookMetadataPanel({
                 onClick={() => {
                   setDraft(pick(book));
                   setEditing(false);
+                  // 封面按钮随编辑收起，它的错误提示也一起清掉。
+                  setCoverError(null);
+                  cover.reset();
+                  uncover.reset();
                 }}
               >
                 取消
