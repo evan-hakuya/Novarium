@@ -1,4 +1,5 @@
-import { request } from "./books";
+import { formatDateTime, request } from "./books";
+import { scrapeKindText, type ScrapeQuota } from "./scrape";
 
 export type UsagePlan = "free" | "paid";
 
@@ -24,6 +25,8 @@ export interface Usage {
       r2?: { classAMonth: number; classBMonth: number };
     };
   };
+  /** 刮削源当天的点数；没有填写密钥时为 null，查询失败时为错误类型。 */
+  scrape: { quota: ScrapeQuota } | { error: string } | null;
 }
 
 export const usageQueryKey = ["settings", "usage"] as const;
@@ -70,49 +73,73 @@ export interface Meter {
   note: string;
 }
 
-/** 按层级把用量排成「已用 / 额度」。额度抄自官方文档，可能过时。 */
-export function usageMeters(usage: Usage, plan: UsagePlan): Meter[] {
+export interface MeterGroup {
+  title: string;
+  meters: Meter[];
+  /** 这一组查询失败时的说明。 */
+  error?: string;
+}
+
+/** 按服务分组，把用量排成「已用 / 额度」。额度抄自官方文档，可能过时。 */
+export function usageGroups(usage: Usage, plan: UsagePlan): MeterGroup[] {
   const free = plan === "free";
   const over = free ? "超出后当天无法使用" : "超出部分按量计费";
+  const daily = `今天，UTC 0 点重置；${over}`;
+  const monthly = `本月；${over}`;
   const { storage, analytics } = usage;
-  const files = storage.original + storage.text + storage.cover + storage.other;
-  const meters: Meter[] = [];
-  if (usage.runtime === "cloudflare") {
-    if (storage.database !== null)
-      meters.push(
-        free
-          ? { label: "D1 数据库", used: storage.database, limit: 500 * MB, unit: "bytes", note: "单个数据库上限，超出后无法写入" }
-          : { label: "D1 数据库", used: storage.database, limit: 10 * GB, unit: "bytes", note: "单个数据库上限，不能扩容，超出后无法写入" },
-      );
-    meters.push({ label: "R2 书库文件", used: files, limit: 10 * GB, unit: "bytes", note: "每月免费 10 GB，超出部分按量计费" });
-  } else {
-    if (storage.database !== null) meters.push({ label: "数据库文件", used: storage.database, limit: null, unit: "bytes", note: "含 WAL" });
-    meters.push({ label: "书库文件", used: files, limit: null, unit: "bytes", note: "DATA_DIR 中的原稿、正文与封面" });
-    if (storage.disk)
-      meters.push({ label: "磁盘", used: storage.disk.total - storage.disk.free, limit: storage.disk.total, unit: "bytes", note: "数据目录所在磁盘" });
-  }
   const data = analytics.data;
-  if (!data) return meters;
-  meters.push({ label: "Workers AI", used: Math.round(data.aiNeuronsToday), limit: 10_000, unit: "count", note: `今天的 Neurons，UTC 0 点重置；${over}` });
-  if (data.d1)
-    meters.push(
-      free
-        ? { label: "D1 读取行数", used: data.d1.readToday, limit: 5_000_000, unit: "count", note: `今天，UTC 0 点重置；${over}` }
-        : { label: "D1 读取行数", used: data.d1.readMonth, limit: 25_000_000_000, unit: "count", note: `本月；${over}` },
-      free
-        ? { label: "D1 写入行数", used: data.d1.writeToday, limit: 100_000, unit: "count", note: `今天，UTC 0 点重置；${over}` }
-        : { label: "D1 写入行数", used: data.d1.writeMonth, limit: 50_000_000, unit: "count", note: `本月；${over}` },
-    );
-  if (data.workers)
-    meters.push(
-      free
-        ? { label: "Workers 请求", used: data.workers.today, limit: 100_000, unit: "count", note: `今天，UTC 0 点重置；${over}` }
-        : { label: "Workers 请求", used: data.workers.month, limit: 10_000_000, unit: "count", note: `本月；${over}` },
-    );
-  if (data.r2)
-    meters.push(
-      { label: "R2 A 类操作", used: data.r2.classAMonth, limit: 1_000_000, unit: "count", note: "本月写入、列表；超出部分按量计费" },
-      { label: "R2 B 类操作", used: data.r2.classBMonth, limit: 10_000_000, unit: "count", note: "本月读取；超出部分按量计费" },
-    );
-  return meters;
+  const files = storage.original + storage.text + storage.cover + storage.other;
+  const groups: MeterGroup[] = [];
+  const add = (title: string, meters: Meter[]) => meters.length > 0 && groups.push({ title, meters });
+
+  if (usage.runtime === "cloudflare") {
+    add("D1 数据库", [
+      ...(storage.database === null
+        ? []
+        : [
+            free
+              ? { label: "存储", used: storage.database, limit: 500 * MB, unit: "bytes" as const, note: "单个数据库上限，超出后无法写入" }
+              : { label: "存储", used: storage.database, limit: 10 * GB, unit: "bytes" as const, note: "单个数据库上限，不能扩容，超出后无法写入" },
+          ]),
+      ...(data?.d1
+        ? [
+            { label: "读取行数", used: free ? data.d1.readToday : data.d1.readMonth, limit: free ? 5_000_000 : 25_000_000_000, unit: "count" as const, note: free ? daily : monthly },
+            { label: "写入行数", used: free ? data.d1.writeToday : data.d1.writeMonth, limit: free ? 100_000 : 50_000_000, unit: "count" as const, note: free ? daily : monthly },
+          ]
+        : []),
+    ]);
+    add("R2 存储", [
+      { label: "书库文件", used: files, limit: 10 * GB, unit: "bytes", note: "每月免费 10 GB，超出部分按量计费" },
+      ...(data?.r2
+        ? [
+            { label: "A 类操作", used: data.r2.classAMonth, limit: 1_000_000, unit: "count" as const, note: "本月写入、列表；超出部分按量计费" },
+            { label: "B 类操作", used: data.r2.classBMonth, limit: 10_000_000, unit: "count" as const, note: "本月读取；超出部分按量计费" },
+          ]
+        : []),
+    ]);
+    if (data?.workers)
+      add("Workers", [
+        { label: "请求", used: free ? data.workers.today : data.workers.month, limit: free ? 100_000 : 10_000_000, unit: "count", note: free ? daily : monthly },
+      ]);
+  } else {
+    add("本地存储", [
+      ...(storage.database === null ? [] : [{ label: "数据库文件", used: storage.database, limit: null, unit: "bytes" as const, note: "含 WAL" }]),
+      { label: "书库文件", used: files, limit: null, unit: "bytes", note: "DATA_DIR 中的原稿、正文与封面" },
+      ...(storage.disk
+        ? [{ label: "磁盘", used: storage.disk.total - storage.disk.free, limit: storage.disk.total, unit: "bytes" as const, note: "数据目录所在磁盘" }]
+        : []),
+    ]);
+  }
+  if (data)
+    add("Workers AI", [{ label: "Neurons", used: Math.round(data.aiNeuronsToday), limit: 10_000, unit: "count", note: daily }]);
+
+  const scrape = usage.scrape;
+  if (scrape && "error" in scrape) groups.push({ title: "DaoSearch", meters: [], error: scrapeKindText(scrape.error) });
+  else if (scrape) {
+    const { remaining, limit, resetsAt } = scrape.quota;
+    const note = `今天${resetsAt ? `，${formatDateTime(resetsAt)} 重置` : ""}；用完后当天无法刮削`;
+    if (limit !== null && remaining !== null) add("DaoSearch", [{ label: "点数", used: limit - remaining, limit, unit: "count", note }]);
+    else if (remaining !== null) add("DaoSearch", [{ label: "剩余点数", used: remaining, limit: null, unit: "count", note }]);
+  }
+  return groups;
 }

@@ -2,6 +2,8 @@ import { Hono } from "hono";
 import { eq } from "drizzle-orm";
 import type { AppDeps, Runtime } from "./app";
 import { settings } from "./db/schema";
+import { ScrapeError, type ScrapeErrorKind, type ScrapeQuota } from "./scrape";
+import { getScrapeSource } from "./scrape-routes";
 import { keyKind } from "./storage/keys";
 
 // 设置页的「用量」：本项目占用的存储，加上 Cloudflare 账户分析（GraphQL）中的调用量。
@@ -141,11 +143,24 @@ export function createUsageRoutes() {
         analytics = { configured: true, error: message };
       }
     }
+    // 刮削源的当天点数；DaoSearch 的 /limits/me 不消耗点数。没有密钥时为 null。
+    let scrape: { quota: ScrapeQuota } | { error: ScrapeErrorKind } | null = null;
+    const source = await getScrapeSource(c.get("deps"));
+    if (source) {
+      try {
+        scrape = { quota: await source.check() };
+      } catch (error) {
+        if (!(error instanceof ScrapeError)) throw error;
+        console.warn(JSON.stringify({ message: "usage scrape quota failed", kind: error.kind }));
+        scrape = { error: error.kind };
+      }
+    }
     return c.json({
       runtime,
       plan: await getPlan(db),
       storage: { database: await usage.databaseBytes(), ...files, disk: (await usage.disk?.()) ?? null },
       analytics,
+      scrape,
     });
   });
 

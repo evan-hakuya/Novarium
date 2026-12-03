@@ -28,7 +28,26 @@ describe("用量", () => {
       plan: "free",
       storage: { database: 4096, original: 15, text: 7, cover: 3, other: 0, disk: null },
       analytics: { configured: false },
+      scrape: null,
     });
+  });
+
+  it("填写了刮削密钥时带上 DaoSearch 当天点数；查询失败只返回错误类型", async () => {
+    const responses = [
+      Response.json({ data: { used: 12, limit: 1000, remaining: 988, resets_at: "2026-12-04T00:00:00Z" } }),
+      Response.json({ error: { code: "invalid_key" } }, { status: 401 }),
+    ];
+    const app = createTestApp({ fetch: (async () => responses.shift()!) as typeof fetch });
+    const cookie = await ownerCookieHeader();
+    await app.fetchApi("/api/admin/settings/scrape", {
+      method: "PUT",
+      headers: { cookie, "content-type": "application/json" },
+      body: JSON.stringify({ key: "ds_test_key_abcdef" }),
+    });
+    const get = async () =>
+      ((await (await app.fetchApi("/api/admin/usage", { headers: { cookie } })).json()) as { scrape: unknown }).scrape;
+    expect(await get()).toEqual({ quota: { remaining: 988, limit: 1000, resetsAt: "2026-12-04T00:00:00Z" } });
+    expect(await get()).toEqual({ error: "invalid_key" });
   });
 
   it("保存层级，只接受 free 与 paid", async () => {
