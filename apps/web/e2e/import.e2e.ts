@@ -551,8 +551,8 @@ test("deletes a book and manages tokens through accessible confirmation dialogs"
 test("asks to refresh when the processing worker of an outdated page is gone", async ({ page }) => {
   await login(page);
   await page.goto("/import");
-  // 部署新版本后，旧页面引用的 Worker 脚本已不存在。
-  await page.route(/process\.worker/, (route) => route.fulfill({ status: 404, body: "" }));
+  // 部署新版本后，旧页面引用的 Worker 脚本已不存在，线上按单页应用返回首页 HTML。
+  await page.route(/process\.worker/, (route) => route.fulfill({ status: 200, contentType: "text/html", body: "<!doctype html>" }));
   await page.locator("#file").setInputFiles({ name: "旧页面.txt", mimeType: "text/plain", buffer: Buffer.from("第1章 开端\n　　正文。") });
   await expect(page.getByText("网页已更新到新版本，请刷新页面后再试。")).toBeVisible({ timeout: 60_000 });
 });
