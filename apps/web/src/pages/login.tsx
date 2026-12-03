@@ -6,6 +6,8 @@ import { Button } from "@/components/ui/button";
 import { Card, CardContent, CardDescription, CardHeader } from "@/components/ui/card";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
+import logoStackedDarkUrl from "@/assets/logo-stacked-dark.svg";
+import logoStackedUrl from "@/assets/logo-stacked.svg";
 
 const errorText: Record<Exclude<LoginError, "too_many_attempts">, string> = {
   invalid_password: "密码错误。",
@@ -61,33 +63,37 @@ export function LoginPage() {
   }
 
   return (
-    <Card className="mx-auto max-w-sm">
-      <CardHeader>
-        <h1 className="font-heading text-3xl font-semibold tracking-tight">登录</h1>
-        <CardDescription>输入部署时设置的所有者密码。</CardDescription>
-      </CardHeader>
-      <CardContent>
-        <form className="flex flex-col gap-4" onSubmit={onSubmit}>
-          <div className="flex flex-col gap-2">
-            <Label htmlFor="password">密码</Label>
-            <Input
-              id="password"
-              type="password"
-              autoComplete="current-password"
-              autoFocus
-              value={password}
-              onChange={(e) => setPassword(e.target.value)}
-            />
-          </div>
-          {error && <p className="text-sm text-destructive">{errorText[error]}</p>}
-          {blockedUntil !== null && (
-            <p className="text-sm text-destructive">登录失败次数过多，请 {formatWait(waitSeconds)} 后再试。</p>
-          )}
-          <Button type="submit" disabled={pending || password.length === 0 || blockedUntil !== null}>
-            {pending ? "登录中" : "登录"}
-          </Button>
-        </form>
-      </CardContent>
-    </Card>
+    <div className="mx-auto flex max-w-sm flex-col items-center gap-8">
+      <img src={logoStackedUrl} alt="Novarium 归藏" className="h-36 w-auto dark:hidden" />
+      <img src={logoStackedDarkUrl} alt="Novarium 归藏" className="hidden h-36 w-auto dark:block" />
+      <Card className="w-full">
+        <CardHeader>
+          <h1 className="font-heading text-3xl font-semibold tracking-tight">登录</h1>
+          <CardDescription>输入部署时设置的所有者密码。</CardDescription>
+        </CardHeader>
+        <CardContent>
+          <form className="flex flex-col gap-4" onSubmit={onSubmit}>
+            <div className="flex flex-col gap-2">
+              <Label htmlFor="password">密码</Label>
+              <Input
+                id="password"
+                type="password"
+                autoComplete="current-password"
+                autoFocus
+                value={password}
+                onChange={(e) => setPassword(e.target.value)}
+              />
+            </div>
+            {error && <p className="text-sm text-destructive">{errorText[error]}</p>}
+            {blockedUntil !== null && (
+              <p className="text-sm text-destructive">登录失败次数过多，请 {formatWait(waitSeconds)} 后再试。</p>
+            )}
+            <Button type="submit" disabled={pending || password.length === 0 || blockedUntil !== null}>
+              {pending ? "登录中" : "登录"}
+            </Button>
+          </form>
+        </CardContent>
+      </Card>
+    </div>
   );
 }
