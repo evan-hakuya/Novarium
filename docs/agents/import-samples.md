@@ -21,7 +21,7 @@ The repo is public. In the repo, issues, PRs, comments and commit messages:
 NOVARIUM_SAMPLES=/Users/hakuya/Downloads/Documents/小说样本 pnpm --filter @novarium/core eval
 ```
 
-It processes every `.txt` with the default options in about 10 seconds, prints one row per book (chapters, notices, volumes, outOfOrder, missing, duplicate, sectionReset, suspicious) and marks changed counts `旧→新`. Under each changed book it lists chapters that disappeared (`-`) or appeared (`+`), up to 30 lines; books missing from the folder are listed too. The last line counts books whose counts or titles differ. When `NOVARIUM_SAMPLES` is unset or the folder does not exist, the sample test is skipped.
+It processes every `.txt` with the default options in about 10 seconds, prints one row per book, keyed by its sample code (chapters, notices, volumes, outOfOrder, missing, duplicate, numberTypo, sectionReset, suspicious), and marks changed counts `旧→新`. A book without a code shows `（未编号）` and its file name; give it a code before sharing the output. Under each changed book it lists chapters that disappeared (`-`) or appeared (`+`), up to 30 lines: these are the real titles, read them locally and never paste them. Books missing from the folder are listed too. The last line counts books whose counts or titles differ. When `NOVARIUM_SAMPLES` is unset or the folder does not exist, the sample test is skipped.
 
 Add `UPDATE_BASELINE=1` to write the current result as the new baseline.
 

@@ -7,7 +7,7 @@ import { DEFAULT_PROCESS_OPTIONS, findCandidateLines, findNumberAnomalies, proce
 
 const DIR = process.env.NOVARIUM_SAMPLES;
 const BASELINE = DIR && join(DIR, "baseline.json");
-/** 编号对照表 `{ "S01": { "file": "…" } }`：输出里用编号代替文件名，可以贴进 PR（docs/agents/import-samples.md）。 */
+/** 编号对照表 `{ "S01": { "file": "…" } }`：表格用编号代替文件名，表格可以贴进 PR；下面的 -/+ 行是原文标题，只在本机看（docs/agents/import-samples.md）。 */
 const MAP = DIR && join(DIR, "samples-map.json");
 /** 每本书最多列出多少条有变化的章节标题。 */
 const MAX_DIFF = 30;
