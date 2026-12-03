@@ -12,24 +12,24 @@ const book = (title: string, updatedAt: string, extra: Partial<Parameters<typeof
 
 describe("书库筛选与排序", () => {
   const books = [
-    book("诡秘之主", "2026-12-01", { author: "爱潜水的乌贼", aliases: ["Lord of Mysteries"] }),
-    book("剑来", "2026-12-03", { health: { anomalies: { missing: 1 }, emptyChapters: 0 } }),
-    book("北宋穿越指南", "2026-12-02", { chapterCount: 4, health: { anomalies: {}, emptyChapters: 4 } }),
+    book("孤灯集", "2026-12-01", { author: "钓鱼的海龟", aliases: ["Lamp of Solitude"] }),
+    book("剑影录", "2026-12-03", { health: { anomalies: { missing: 1 }, emptyChapters: 0 } }),
+    book("白塔纪事", "2026-12-02", { chapterCount: 4, health: { anomalies: {}, emptyChapters: 4 } }),
   ];
 
   it("按书名、作者、别名筛选，不区分大小写，空白关键词不筛选", () => {
-    expect(filterBooks(books, "乌贼").map((b) => b.title)).toEqual(["诡秘之主"]);
-    expect(filterBooks(books, " lord of ").map((b) => b.title)).toEqual(["诡秘之主"]);
-    expect(filterBooks(books, "剑").map((b) => b.title)).toEqual(["剑来"]);
+    expect(filterBooks(books, "海龟").map((b) => b.title)).toEqual(["孤灯集"]);
+    expect(filterBooks(books, " lamp of ").map((b) => b.title)).toEqual(["孤灯集"]);
+    expect(filterBooks(books, "剑").map((b) => b.title)).toEqual(["剑影录"]);
     expect(filterBooks(books, "  ")).toHaveLength(3);
     expect(filterBooks(books, "不存在")).toEqual([]);
   });
 
   it("最近更新、书名、健康度三种排序", () => {
-    expect(sortBooks(books, "updated").map((b) => b.title)).toEqual(["剑来", "北宋穿越指南", "诡秘之主"]);
-    expect(sortBooks(books, "title").map((b) => b.title)).toEqual(["北宋穿越指南", "诡秘之主", "剑来"]);
+    expect(sortBooks(books, "updated").map((b) => b.title)).toEqual(["剑影录", "白塔纪事", "孤灯集"]);
+    expect(sortBooks(books, "title").map((b) => b.title)).toEqual(["白塔纪事", "孤灯集", "剑影录"]);
     // 分章失败（警告）在前，缺号（供参考）其次，正常在后。
-    expect(sortBooks(books, "health").map((b) => b.title)).toEqual(["北宋穿越指南", "剑来", "诡秘之主"]);
+    expect(sortBooks(books, "health").map((b) => b.title)).toEqual(["白塔纪事", "剑影录", "孤灯集"]);
   });
 
   it("健康度文字分警告与供参考两组", () => {

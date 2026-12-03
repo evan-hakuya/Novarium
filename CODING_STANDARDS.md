@@ -29,6 +29,7 @@ The reviewer reads this file during workflow step 8 (`docs/agents/workflow.md`).
 - **Behaviour changes come with tests.** Unit tests sit next to the code as `*.test.ts`. A change to the import or preview flow extends `apps/web/e2e/import.e2e.ts`.
 - **Chapter rules come with counterexamples and the sample eval.** A new or widened pattern or word list in the chapter rules has at least one test of body text it must not match. The PR's Evidence has the sample eval table and its title changes (`docs/agents/import-samples.md`); a change that helps one sample and moves titles in others needs an answer.
 - **Test external services with fakes.** Tests never call DaoSearch or Workers AI; they cover success plus each error class the code maps (for example 401, 429, quota, timeout).
+- **Samples stay anonymous.** Code, tests, docs, PR text and comments name import samples by code (`S45`) only: no real title, author, file name, source site or quoted chapter title (`docs/agents/import-samples.md`). Test data uses made-up titles.
 
 ## Checked by CI (skip in review)
 

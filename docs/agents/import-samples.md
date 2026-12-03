@@ -2,8 +2,18 @@
 
 Real novels used to check chapter rules (`packages/core/src/split.ts`, `packages/core/src/vendor/novel-processor/regex.ts`, `packages/core/src/line-review.ts`). They are copyrighted: they stay on the owner's machine and never enter the repo, a PR, an issue or a log.
 
-- **Folder**: `/Users/hakuya/Downloads/Documents/小说样本` (10 books in UTF-8, UTF-8 with BOM and GBK, some with CRLF line ends).
+- **Folder**: `/Users/hakuya/Downloads/Documents/小说样本` (about 50 books in UTF-8, UTF-8 with BOM and GBK, some with CRLF line ends).
 - **Baseline**: `baseline.json` in the same folder: per book, the counts below and every chapter as `标题 | 序号 | 卷`, with author notices prefixed `作者公告 `.
+- **Codes**: `samples-map.json` in the same folder maps each sample code (`S01`…) to its file name and title; `redact-map.json` maps titles, short names and authors to codes. Both stay in the folder. When the owner adds books, give them the next codes in both files before running the eval.
+
+## Keep samples anonymous
+
+The repo is public. In the repo, issues, PRs, comments and commit messages:
+
+- Refer to a sample by its code only (`S45`), never by its title, short name, author, file name or source site.
+- Do not quote chapter or volume titles from a sample; describe their shape instead (「第N卷卷末总结」, 「第7⑨章 …」).
+- Test data uses made-up titles and authors.
+- Before posting, check the text against `redact-map.json`.
 
 ## Run
 
@@ -19,7 +29,7 @@ Add `UPDATE_BASELINE=1` to write the current result as the new baseline.
 
 1. Run the eval on `main` first; it must report `0 本与基线不同`. If not, update the baseline on `main` before you start.
 2. Make the change and run the eval again. Read every `-`/`+` line: each one is either the bug you meant to fix or a regression.
-3. Put the count table and a summary of the title changes in the PR's Evidence. Quote only chapter titles, never body text.
+3. Put the count table and a summary of the title changes in the PR's Evidence. The table shows codes; describe title changes by shape and count, never quote titles or body text.
 4. After the merge, run with `UPDATE_BASELINE=1` on `main`.
 
 A rule that only fixes one sample and adds `+`/`-` lines elsewhere is overfitting. Prefer structural signals (numbering, position, chapter length) to new word lists, and leave semantic calls to AI review (ADR 0007).
