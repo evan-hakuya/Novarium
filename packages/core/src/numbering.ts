@@ -56,6 +56,8 @@ export function parseFixKey(key: string): { kind: "outOfOrder" | "numberTypo"; s
 // 「话」必须带「第」：「12. 二话不说」的序号是 12，不是 2。
 const TITLE_NUMBER = /第?([〇零一二三四五六七八九十百千万两壹贰叁肆伍陆柒捌玖拾佰仟萬\d]+)\s*[章节卷集幕回部篇]|第([〇零一二三四五六七八九十百千万两壹贰叁肆伍陆柒捌玖拾佰仟萬\d]+)\s*话/;
 const DIGITS = "零一二三四五六七八九";
+/** 连续笔误最多认几章；更长的一段多半不是笔误，留给所有者看缺号与重复编号。 */
+const MAX_TYPO_RUN = 10;
 const UNITS = ["", "十", "百", "千"];
 
 /** 1 到 9999 的小写中文数字，例如 1201 → 一千二百零一。 */
@@ -162,28 +164,47 @@ export function findNumberAnomalies(chapters: readonly NumberedChapter[]): Numbe
 
   sections.forEach((written, s) => {
     // 序号笔误：前后相邻的有序号章节是 p 与 p + 2，分卷中没有 p + 1，这一章却不是 p + 1，且标题可以改写。
-    // p 取前一章改正后的序号，改正出的 p + 1 也算已有，连续两处笔误（6、6、8、8、10）才不会互相干扰。
+    // 连续 k 章（k ≥ 2）同理：前一章是 p，后一章是 p + k + 1，分卷中没有 p + 1 … p + k，这 k 章的序号连贯，
+    // 且每个序号在分卷中别处也有（是重复，不是被挪走的章节，否则算乱序），如 312、213…217、318。
+    // p 取前一章改正后的序号，改正出的序号也算已有，连续两处笔误（6、6、8、8、10）才不会互相干扰。
     const present = new Set(written.map((c) => c.number));
-    const section: Numbered[] = [];
-    written.forEach((c, i) => {
-      const p = section[i - 1]?.number;
-      if (p === undefined || written[i + 1]?.number !== p + 2 || present.has(p + 1) || !renumberTitle(c.title, p + 1)) {
-        section.push(c);
-        return;
+    const count = new Map<number, number>();
+    for (const c of written) count.set(c.number, (count.get(c.number) ?? 0) + 1);
+    /** 从第 i 章起、前一章改正后是 p 时，连续笔误的章数；不是笔误时为 0。 */
+    const typoRun = (i: number, p: number) => {
+      for (let k = 1; k <= MAX_TYPO_RUN && i + k - 1 < written.length; k++) {
+        const c = written[i + k - 1]!;
+        if (present.has(p + k) || !renumberTitle(c.title, p + k)) return 0;
+        if (k > 1 && (c.number !== written[i]!.number + k - 1 || count.get(c.number)! < 2)) return 0;
+        if (written[i + k]?.number === p + k + 1) return k === 1 || count.get(written[i]!.number)! > 1 ? k : 0;
       }
-      anomalies.push({
-        key: fixKey("numberTypo", s, p + 1, c.title),
-        section: s,
-        kind: "numberTypo",
-        order: c.order,
-        previous: written[i - 1]!.order,
-        number: c.number,
-        expected: p + 1,
-        title: c.title,
-      });
-      present.add(p + 1);
-      section.push({ ...c, number: p + 1 });
-    });
+      return 0;
+    };
+    const section: Numbered[] = [];
+    for (let i = 0; i < written.length; i++) {
+      const p = section[i - 1]?.number;
+      const k = p === undefined ? 0 : typoRun(i, p);
+      if (k === 0) {
+        section.push(written[i]!);
+        continue;
+      }
+      for (let j = 0; j < k; j++) {
+        const c = written[i + j]!;
+        anomalies.push({
+          key: fixKey("numberTypo", s, p! + 1 + j, c.title),
+          section: s,
+          kind: "numberTypo",
+          order: c.order,
+          previous: written[i + j - 1]!.order,
+          number: c.number,
+          expected: p! + 1 + j,
+          title: c.title,
+        });
+        present.add(p! + 1 + j);
+        section.push({ ...c, number: p! + 1 + j });
+      }
+      i += k - 1;
+    }
     const byNumber = new Map<number, number[]>();
     for (const c of section) byNumber.set(c.number, [...(byNumber.get(c.number) ?? []), c.order]);
 
