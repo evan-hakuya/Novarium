@@ -27,6 +27,10 @@ describe("processManuscript", () => {
       ["第13章 乙", 13],
       ["第二十四章 丙", 24],
     ]);
+    // 上标、分数读不出序号，原样保留。
+    const odd = await processManuscript(new TextEncoder().encode("第一章 甲\n　　正文。\n第²章 乙\n　　正文。\n第½章 丙"), DEFAULT_PROCESS_OPTIONS);
+    expect(odd.text).toContain("第²章 乙");
+    expect(odd.text).toContain("第½章 丙");
   });
 
   it("keeps a symbol-numbered heading on its own line after an unfinished note", async () => {

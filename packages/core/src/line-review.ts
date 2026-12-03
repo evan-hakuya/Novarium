@@ -189,7 +189,9 @@ export function markSuspicious(candidates: readonly CandidateLine[], chapters: r
 const titleShaped = (text: string) => !/^[「『“"'‘（(【《]/.test(text) && !/[。！？!?…”」』】—，,；;：:]$/.test(text);
 
 function looksLikeTitle(text: string): boolean {
-  return [...text].length <= MAX_TITLE_CHARS && titleShaped(text) && (NEAR_MISS_WORDS.test(text) || isSymbolNumberedHeading(text));
+  if ([...text].length > MAX_TITLE_CHARS) return false;
+  // 数字符号序号已经说明是标题形状，「！」「？」结尾也算，与 markSymbolVolumes 一致。
+  return (titleShaped(text) && NEAR_MISS_WORDS.test(text)) || (isSymbolNumberedHeading(text) && !/[。，,；;：:]$/.test(text));
 }
 
 const isShortLine = (text: string) => [...text].length <= SHORT_LINE_CHARS && titleShaped(text);

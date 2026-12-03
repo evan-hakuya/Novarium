@@ -174,12 +174,13 @@ function markSymbolVolumes(lines: string[], kinds: Map<number, TitleKind>): void
     return !kinds.has(i) && [...t].length <= CHAPTER_TITLE_MAX_LEN && !/[。，,；;：:]$/.test(t) && isSymbolNumberedHeading(t) ? [i] : [];
   });
   const chapters = [...kinds].filter(([, kind]) => kind === "chapter").map(([i]) => i);
-  if (heads.length < 2 || chapters.length <= heads.length) return;
   const chapterBetween = (a: number, b: number) => chapters.some((i) => i > a && i < b);
-  heads.forEach((h, k) => {
-    const apart = (k === 0 || chapterBetween(heads[k - 1]!, h)) && (k === heads.length - 1 || chapterBetween(h, heads[k + 1]!));
-    if (apart) kinds.set(h, "volume");
-  });
+  // 最后一行后面也要有章节，否则是最后一章正文里的注释；第一行可以在第一章之前。
+  const volumes = heads.filter(
+    (h, k) => (k === 0 || chapterBetween(heads[k - 1]!, h)) && chapterBetween(h, heads[k + 1] ?? Infinity),
+  );
+  if (volumes.length < 2 || chapters.length <= volumes.length) return;
+  for (const h of volumes) kinds.set(h, "volume");
 }
 
 /** 有序号的标题中「第 N 章」写法至少占这个比例时，夹在其中的「1.」式标题视为列表项。 */
