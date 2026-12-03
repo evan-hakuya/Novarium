@@ -46,7 +46,10 @@ Novarium 是开源（MIT）的自托管书库。每个自己部署实例的人�
 ## Brand Commitments
 
 - 名称：Novarium 归藏。
-- 图标：`apps/web/public/favicon.svg`。
+- 标志：白文藏书印，印文是方篆「歸」，右上的「彐」画成一本合上的书。母版、组合与使用规则见 `docs/brand/README.md`。
+- 品牌色：朱砂 `#B23A2A`，只用于标志；界面其余部分保持中性色。
+- 字标：「归藏」用京華老宋体，「Novarium」用 IM Fell English，已转成路径；界面正文仍用 Geist。
+- 图标：`apps/web/public/favicon.svg`、`favicon.ico`、`apple-touch-icon.png`；后台页头用 `apps/web/src/assets/logo.svg` 与 `logo-dark.svg`。
 
 ## Evidence on Hand
 

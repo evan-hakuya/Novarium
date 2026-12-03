@@ -1,3 +1,10 @@
+<p align="center">
+  <picture>
+    <source media="(prefers-color-scheme: dark)" srcset="docs/brand/guicang-horizontal-en-dark.svg">
+    <img src="docs/brand/guicang-horizontal-en.svg" alt="" height="96">
+  </picture>
+</p>
+
 # Novarium 归藏
 
 自托管的私人书库。上传 TXT 原稿，整理成章节清晰的书，再通过 Legado（阅读）书源在手机上读。
