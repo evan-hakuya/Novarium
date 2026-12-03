@@ -34,6 +34,13 @@ describe("processManuscript", () => {
   });
 
   it("keeps a symbol-numbered heading on its own line after an unfinished note", async () => {
+    const glued = ["第一章 甲", "　　正文。", "　　ps.求关注，微博：某某", "　　第二掌 乙", "", "　　正文。", "第三章 丙", "　　正文。"].join("\n");
+    const recovered = await processManuscript(new TextEncoder().encode(glued), DEFAULT_PROCESS_OPTIONS);
+    expect(recovered.chapters.map((c) => [c.title, c.number])).toEqual([
+      ["第一章 甲", 1],
+      ["第二掌 乙", 2],
+      ["第三章 丙", 3],
+    ]);
     const raw = [
       "第一章 甲", "　　正文。", "　　ps.明天再更，今天有点累了", "　　〇② 新的一卷", "",
       "第二章 乙", "　　正文。", "　　ps.这卷写完了，下一卷见", "　　〇③ 又一卷", "",

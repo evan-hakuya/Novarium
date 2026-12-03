@@ -8,6 +8,7 @@ import {
   lineIds,
   lineOverrideMap,
   LONG_CHAPTER_FACTOR,
+  looseTitleNumber,
   markSuspicious,
   TEXT_MARKER,
   type CandidateLine,
@@ -159,8 +160,33 @@ function ruleTitleLines(lines: string[], options: SplitOptions): { kinds: Map<nu
   if (!replace) {
     markSymbolVolumes(lines, kinds);
     markLeadVolumes(lines, kinds);
+    recoverMissingChapters(lines, kinds);
   }
   return { kinds, demoted };
+}
+
+/** 相邻两个有序号章节最多缺这么多章时，才在它们之间找漏掉的标题。 */
+const MAX_RECOVER_GAP = 5;
+
+/**
+ * 序号缺口里漏掉的章节：第 p 章与第 q 章之间（缺 1 到 MAX_RECOVER_GAP 章），单位字缺失或写错的「第 n」标题行
+ * （见 looseTitleNumber），n 落在 (p, q) 中时是第 n 章。它没有「第 N 章」编号，仍是可疑行，AI 复核可以纠正。
+ */
+function recoverMissingChapters(lines: string[], kinds: Map<number, TitleKind>): void {
+  const numbered = [...kinds]
+    .filter(([, kind]) => kind === "chapter")
+    .map(([i]) => ({ i, n: extractChapterOrder(lines[i]!.trim()) }))
+    .filter((c): c is { i: number; n: number } => c.n !== null)
+    .sort((a, b) => a.i - b.i);
+  for (let k = 1; k < numbered.length; k++) {
+    const p = numbered[k - 1]!;
+    const q = numbered[k]!;
+    if (q.n - p.n < 2 || q.n - p.n > MAX_RECOVER_GAP + 1) continue;
+    for (let j = p.i + 1; j < q.i; j++) {
+      const n = kinds.has(j) ? null : looseTitleNumber(lines[j]!);
+      if (n !== null && n > p.n && n < q.n) kinds.set(j, "chapter");
+    }
+  }
 }
 
 /**
@@ -307,7 +333,8 @@ function chapterSegments(lines: string[], options: SplitOptions): Segment[] {
       segments.push({ title, number: null, titleLine: lineIndex, from, to, volume, volumeStart: true, isChapter: hasBody });
     } else {
       const notice = kind === "notice";
-      const number = notice ? null : extractChapterOrder(title);
+      // 单位字缺失或写错的标题（规则从序号缺口找回，或 AI 设为章节）按「第」后的数字取序号。
+      const number = notice ? null : (extractChapterOrder(title) ?? looseTitleNumber(title));
       // 单独一行的「正文」「正文卷」只是正文开始的标记，后面没有内容时不成为空章节。
       const marker = TEXT_MARKER.test(title) && !lines.slice(lineIndex + 1, to).some((line) => line.trim());
       // 并入开头内容的前言：章节正文是连续字节，从文件开头起，含「前言」这一行。

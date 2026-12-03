@@ -201,6 +201,30 @@ describe("splitChapters", () => {
     expect(() => splitChapters("x", { chapterPattern: "(" })).toThrow(/invalid chapter pattern/);
   });
 
+  it("recovers a missing chapter whose unit word is missing or mistyped, inside the number gap only", () => {
+    const text = [
+      "第一章 甲", "正文。",
+      "第二章 乙", "正文。",
+      "第三掌 丙", "正文。",
+      "第4.丁", "正文。",
+      "第五章 戊", "正文。",
+      // 不在缺口中的同形行与正文句不是章节。
+      "第一 我们先说明一下", "第二天 早上", "第六天，大家都来了", "第6-7章 合并", "第六、七章 合并",
+      "第七章 己", "正文。",
+    ].join("\n");
+    const chapters = splitChapters(text, builtin);
+    expect(chapters.map((c) => [c.title, c.number])).toEqual([
+      ["第一章 甲", 1],
+      ["第二章 乙", 2],
+      ["第三掌 丙", 3],
+      ["第4.丁", 4],
+      ["第五章 戊", 5],
+      ["第七章 己", 7],
+    ]);
+    // 规则找回的章节仍交给 AI 复核。
+    expect(findCandidateLines(text, builtin).find((c) => c.text === "第三掌 丙")).toMatchObject({ rule: "chapter", suspicious: true });
+  });
+
   describe("卷", () => {
     it("没有卷的书，章节的卷为 null", () => {
       const chapters = splitChapters("第一章 甲\n正文。\n第二章 乙\n正文。", builtin);
