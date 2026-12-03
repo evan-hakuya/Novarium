@@ -265,7 +265,10 @@ function chapterSegments(lines: string[], options: SplitOptions): Segment[] {
   }
   const segments: Segment[] = [];
   const firstTitle = titleLines[0]!.line;
-  if (lines.slice(0, firstTitle).some((line) => line.trim())) {
+  const lead = lines.slice(0, firstTitle).some((line) => line.trim());
+  // 原稿自带「前言」标题时，开头内容并入这一章，不再另建一个同名的前言。
+  const ownPreface = lead && titleLines[0]!.kind === "chapter" && lines[firstTitle]!.trim() === PREFACE_TITLE;
+  if (lead && !ownPreface) {
     segments.push({ title: PREFACE_TITLE, number: null, titleLine: null, from: 0, to: firstTitle, volume: null, volumeStart: false, isChapter: true });
   }
   let volume: string | null = null;
@@ -283,7 +286,9 @@ function chapterSegments(lines: string[], options: SplitOptions): Segment[] {
       const number = notice ? null : extractChapterOrder(title);
       // 单独一行的「正文」「正文卷」只是正文开始的标记，后面没有内容时不成为空章节。
       const marker = TEXT_MARKER.test(title) && !lines.slice(lineIndex + 1, to).some((line) => line.trim());
-      segments.push({ title, number, titleLine: lineIndex, from, to, volume, volumeStart: false, isChapter: !marker, notice });
+      // 并入开头内容的前言：章节正文是连续字节，从文件开头起，含「前言」这一行。
+      const titleLine = ownPreface && k === 0 ? null : lineIndex;
+      segments.push({ title, number, titleLine, from, to, volume, volumeStart: false, isChapter: !marker, notice });
     }
   });
   return segments;
