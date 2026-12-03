@@ -1,7 +1,7 @@
 import { DEFAULT_PROCESS_OPTIONS } from "@novarium/core/validate";
-import { eq } from "drizzle-orm";
+import { and, eq } from "drizzle-orm";
 import { beforeEach, describe, expect, it } from "vitest";
-import { versions } from "./db/schema";
+import { chapters, versions } from "./db/schema";
 import { originalKey, replacementOriginalKey, versionTextKey } from "./storage/keys";
 import { createTestApp, ownerCookieHeader } from "./test-app";
 
@@ -112,6 +112,19 @@ describe("重新整理", () => {
     const v = await uploadVersion(newChapters);
     expect((await post(`/api/admin/books/${bookId}/versions`, { versionId: v.versionId, options: newOptions, chapters: v.chapters })).status).toBe(201);
     expect(await stored(v.versionId)).toEqual({ anomalies: {}, emptyChapters: 0 });
+  });
+
+  it("补算时只有标题的作者公告不算空章节", async () => {
+    const chapter = and(eq(chapters.versionId, oldVersionId), eq(chapters.ord, 0));
+    await app.deps.db.update(chapters).set({ byteLength: 0, notice: true }).where(chapter);
+    await app.deps.db.update(versions).set({ health: null }).where(eq(versions.id, oldVersionId));
+    const list = async () =>
+      ((await (await app.fetchApi("/api/admin/books", { headers: { cookie } })).json()) as { books: { health: unknown }[] }).books[0]!.health;
+    expect(await list()).toEqual({ anomalies: {}, emptyChapters: 0 });
+    // 不是作者公告的空章节照常计入。
+    await app.deps.db.update(chapters).set({ notice: false }).where(chapter);
+    await app.deps.db.update(versions).set({ health: null }).where(eq(versions.id, oldVersionId));
+    expect(await list()).toEqual({ anomalies: {}, emptyChapters: 1 });
   });
 
   it("补算时章节数与版本记录不符（刚切换了版本）时，这次不给健康度，也不写回", async () => {

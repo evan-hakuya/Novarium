@@ -169,6 +169,7 @@ export function createBookRoutes() {
           number: chapters.number,
           volume: chapters.volume,
           byteLength: chapters.byteLength,
+          notice: chapters.notice,
         })
         .from(chapters)
         .where(sql`${chapters.versionId} in (select value from json_each(${JSON.stringify(missing.map((r) => r.versionId))}))`)
@@ -428,10 +429,9 @@ export async function readChapter(
         ord: chapters.ord,
         title: chapters.title,
         byteOffset: chapters.byteOffset,
-          byteLength: chapters.byteLength,
-          notice: chapters.notice,
-        })
-        .from(chapters)
+        byteLength: chapters.byteLength,
+      })
+      .from(chapters)
       .innerJoin(books, eq(books.currentVersionId, chapters.versionId))
       .where(and(eq(books.id, bookId), eq(chapters.ord, order)))
       .get();
