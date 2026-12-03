@@ -1,7 +1,19 @@
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
-import { Info, RefreshCw } from "lucide-react";
+import { ExternalLink, Info, RefreshCw } from "lucide-react";
 import { describeError, formatBytes } from "@/api/books";
-import { fetchUsage, LIMITS_AS_OF, PRICING_URL, saveUsagePlan, usageMeters, usageQueryKey, type Meter, type Usage, type UsagePlan } from "@/api/usage";
+import {
+  ANALYTICS_TOKEN_URL,
+  fetchUsage,
+  LIMITS_AS_OF,
+  PRICING_URL,
+  saveUsagePlan,
+  usageMeters,
+  usageQueryKey,
+  workerSettingsUrl,
+  type Meter,
+  type Usage,
+  type UsagePlan,
+} from "@/api/usage";
 import { Button } from "@/components/ui/button";
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
 import { cn } from "@/lib/utils";
@@ -75,12 +87,7 @@ export function UsageCard() {
             ))}
           </ul>
         )}
-        {data && !data.analytics.configured && (
-          <p className="text-sm text-muted-foreground">
-            要查看{cloudflare ? " AI、D1、Workers 与 R2 的调用量" : " Workers AI 的用量"}，请设置{" "}
-            <code>CLOUDFLARE_ACCOUNT_ID</code> 与 <code>CLOUDFLARE_ANALYTICS_TOKEN</code>（只需 Account Analytics 读取权限），见 README。
-          </p>
-        )}
+        {data && !data.analytics.configured && <TokenGuide cloudflare={cloudflare} />}
         {data?.analytics.error && <p className="text-sm text-destructive">账户分析查询失败：{data.analytics.error}</p>}
         <p className="flex items-start gap-1.5 text-xs text-muted-foreground">
           <Info className="mt-0.5 size-3.5 shrink-0" aria-hidden />
@@ -94,6 +101,53 @@ export function UsageCard() {
         </p>
       </CardContent>
     </Card>
+  );
+}
+
+const linkClass = "inline-flex items-center gap-1 font-medium text-foreground underline underline-offset-2";
+
+/** 没有配置分析令牌时的两步引导。Cloudflare 控制台不支持用链接预填变量，所以第二步写明要填什么。 */
+function TokenGuide({ cloudflare }: { cloudflare: boolean }) {
+  return (
+    <div className="flex flex-col gap-2 rounded-md border border-dashed p-3 text-sm text-muted-foreground">
+      <p>
+        要查看{cloudflare ? " Workers AI、D1、Workers 与 R2 的调用量" : " Workers AI 的用量"}，需要一个只读的账户分析令牌：
+      </p>
+      <ol className="flex list-decimal flex-col gap-2 pl-5">
+        <li>
+          <a href={ANALYTICS_TOKEN_URL} target="_blank" rel="noreferrer" className={linkClass}>
+            创建令牌
+            <ExternalLink className="size-3.5" aria-hidden />
+          </a>
+          ：名称与「帐户分析：读取」权限已预填，确认后点「创建令牌」，复制令牌。
+        </li>
+        {cloudflare ? (
+          <li>
+            <a href={workerSettingsUrl(location.hostname)} target="_blank" rel="noreferrer" className={linkClass}>
+              打开 Worker 设置
+              <ExternalLink className="size-3.5" aria-hidden />
+            </a>
+            ：在「变量和机密」中添加两个「密钥」类型的变量，保存后刷新本页。
+            <ul className="mt-1 flex list-disc flex-col gap-1 pl-5">
+              <li>
+                <code>CLOUDFLARE_ANALYTICS_TOKEN</code>：上一步复制的令牌。
+              </li>
+              <li>
+                <code>CLOUDFLARE_ACCOUNT_ID</code>：浏览器地址栏中 <code>dash.cloudflare.com/</code> 后面的 32 位 ID。
+              </li>
+            </ul>
+          </li>
+        ) : (
+          <li>
+            在 <code>.env</code> 中加入下面两行，再运行 <code>docker compose up -d</code>。账户 ID 是控制台地址栏中{" "}
+            <code>dash.cloudflare.com/</code> 后面的 32 位 ID。
+            <pre className="mt-1 overflow-x-auto rounded bg-muted px-2 py-1 text-xs text-foreground">
+              {"CLOUDFLARE_ACCOUNT_ID=\nCLOUDFLARE_ANALYTICS_TOKEN="}
+            </pre>
+          </li>
+        )}
+      </ol>
+    </div>
   );
 }
 

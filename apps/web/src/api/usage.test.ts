@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { usageMeters, type Usage } from "./usage";
+import { ANALYTICS_TOKEN_URL, usageMeters, workerSettingsUrl, type Usage } from "./usage";
 
 const cloud: Usage = {
   runtime: "cloudflare",
@@ -20,6 +20,19 @@ const pick = (usage: Usage, plan: "free" | "paid") =>
   Object.fromEntries(usageMeters(usage, plan).map((m) => [m.label, [m.used, m.limit]]));
 
 describe("usageMeters", () => {
+  it("令牌模板链接预填「帐户分析：读取」", () => {
+    const url = new URL(ANALYTICS_TOKEN_URL);
+    expect(url.searchParams.get("to")).toBe("/:account/api-tokens");
+    expect(JSON.parse(url.searchParams.get("permissionGroupKeys")!)).toEqual([{ key: "account_analytics", type: "read" }]);
+  });
+
+  it("workers.dev 地址链接到本 Worker 的设置页，其他地址链接到概览", () => {
+    expect(workerSettingsUrl("novarium.someone.workers.dev")).toBe(
+      "https://dash.cloudflare.com/?to=/:account/workers/services/view/novarium/production/settings",
+    );
+    expect(workerSettingsUrl("books.example.com")).toBe("https://dash.cloudflare.com/?to=/:account/workers-and-pages");
+  });
+
   it("免费版按天统计 D1 与 Workers", () => {
     expect(pick(cloud, "free")).toEqual({
       "D1 数据库": [1000, 500 * 1024 ** 2],

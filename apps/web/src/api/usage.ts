@@ -41,6 +41,21 @@ export const saveUsagePlan = (plan: UsagePlan) =>
 export const LIMITS_AS_OF = "2026 年 11 月";
 export const PRICING_URL = "https://developers.cloudflare.com/workers/platform/pricing/";
 
+/** 官方「API 令牌模板链接」：创建账户令牌，预填名称与「帐户分析：读取」权限。 */
+export const ANALYTICS_TOKEN_URL =
+  "https://dash.cloudflare.com/?to=/:account/api-tokens&permissionGroupKeys=" +
+  encodeURIComponent(JSON.stringify([{ key: "account_analytics", type: "read" }])) +
+  "&name=" +
+  encodeURIComponent("Novarium Usage");
+
+/** 本 Worker 的设置页。只有 workers.dev 地址能看出 Worker 名，其他地址打开 Workers 概览。 */
+export function workerSettingsUrl(hostname: string): string {
+  const match = /^([a-z0-9-]+)\.[a-z0-9-]+\.workers\.dev$/i.exec(hostname);
+  return match
+    ? `https://dash.cloudflare.com/?to=/:account/workers/services/view/${match[1]}/production/settings`
+    : "https://dash.cloudflare.com/?to=/:account/workers-and-pages";
+}
+
 const GB = 1024 ** 3;
 const MB = 1024 ** 2;
 
