@@ -11,6 +11,8 @@ import {
 } from "@tanstack/react-router";
 import { LogOutIcon, MoonIcon, SunIcon, SunMoonIcon } from "lucide-react";
 import { useTheme, type Theme } from "@/lib/theme";
+import logoDarkUrl from "@/assets/logo-dark.svg";
+import logoUrl from "@/assets/logo.svg";
 import { fetchSession, logout, sessionQueryKey } from "./api/auth";
 import { Button } from "./components/ui/button";
 import { BookPage } from "./pages/book";
@@ -80,11 +82,13 @@ function OwnerLayout() {
 
   return (
     <>
-      {/* 手机上品牌只显示「归藏」、退出登录只显示图标，导航文字不折行。 */}
+      {/* 手机上品牌只显示印章、退出登录只显示图标，导航文字不折行。 */}
       <header className="flex items-center justify-between gap-3 border-b px-4 py-2 sm:px-6 sm:py-4">
         <div className="flex min-w-0 items-center gap-4 sm:gap-6">
-          <span className="shrink-0 font-heading text-lg font-semibold whitespace-nowrap">
-            <span className="max-sm:hidden">Novarium </span>归藏
+          <span className="shrink-0">
+            <img src="/favicon.svg" alt="Novarium 归藏" className="size-7 sm:hidden" />
+            <img src={logoUrl} alt="Novarium 归藏" className="h-7 w-auto max-sm:hidden dark:hidden" />
+            <img src={logoDarkUrl} alt="Novarium 归藏" className="hidden h-7 w-auto sm:dark:block" />
           </span>
           <nav className="flex gap-3 text-sm whitespace-nowrap text-muted-foreground sm:gap-4 [&>a]:py-2 pointer-coarse:[&>a]:py-3">
             <Link to="/" activeOptions={{ exact: true }} activeProps={{ className: "text-foreground" }}>

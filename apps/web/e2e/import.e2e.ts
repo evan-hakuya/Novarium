@@ -428,8 +428,9 @@ test("the header stays on one line on phones", async ({ page }) => {
     await page.setViewportSize({ width, height: 800 });
     await page.goto("/");
     const header = page.locator("header");
-    // 每个导航项与品牌的文字只占一行：文字范围的行框只有一个（同一行内的多个片段顶边相同）。
-    for (const item of [header.getByText("归藏"), ...(await header.locator("nav a").all())]) {
+    await expect(header.getByRole("img", { name: "Novarium 归藏" })).toBeVisible();
+    // 每个导航项的文字只占一行：文字范围的行框只有一个（同一行内的多个片段顶边相同）。
+    for (const item of await header.locator("nav a").all()) {
       const lines = await item.evaluate((el) => {
         const range = document.createRange();
         range.selectNodeContents(el);
@@ -441,6 +442,10 @@ test("the header stays on one line on phones", async ({ page }) => {
     const logout = header.getByRole("button", { name: "退出登录" });
     const box = (await logout.boundingBox())!;
     expect(Math.min(box.width, box.height)).toBeGreaterThanOrEqual(44);
+    // 导航不压到右侧的主题按钮上。
+    const nav = (await header.locator("nav").boundingBox())!;
+    const theme = (await header.getByRole("button", { name: /^主题/ }).boundingBox())!;
+    expect(nav.x + nav.width).toBeLessThanOrEqual(theme.x);
   }
 });
 
