@@ -169,6 +169,7 @@ export function createBookRoutes() {
           number: chapters.number,
           volume: chapters.volume,
           byteLength: chapters.byteLength,
+          notice: chapters.notice,
         })
         .from(chapters)
         .where(sql`${chapters.versionId} in (select value from json_each(${JSON.stringify(missing.map((r) => r.versionId))}))`)
@@ -352,13 +353,13 @@ export function createBookRoutes() {
 export interface BookHealth {
   /** 各类未忽略的章节异常条数；分卷边界无需处理，不算。 */
   anomalies: Partial<Record<Exclude<NumberAnomalyKind, "sectionReset">, number>>;
-  /** 没有正文的章节数。 */
+  /** 没有正文的章节数；只有标题的作者公告不算。 */
   emptyChapters: number;
 }
 
 /** 从保存的章节索引算出整理健康度，不重新整理。已忽略的异常不算；已修复的异常已经不在索引中。 */
 export function bookHealth(
-  index: { order: number; title: string; number: number | null; volume?: string | null; byteLength: number }[],
+  index: { order: number; title: string; number: number | null; volume?: string | null; byteLength: number; notice?: boolean }[],
   storedOptions: unknown,
 ): BookHealth {
   const parsed = parseProcessOptions(storedOptions);
@@ -368,7 +369,7 @@ export function bookHealth(
     if (a.kind === "sectionReset" || ignored.has(a.key)) continue;
     anomalies[a.kind] = (anomalies[a.kind] ?? 0) + 1;
   }
-  return { anomalies, emptyChapters: index.filter((c) => c.byteLength === 0).length };
+  return { anomalies, emptyChapters: index.filter((c) => c.byteLength === 0 && !c.notice).length };
 }
 
 interface CreateBookBody {

@@ -24,4 +24,9 @@ describe("bookHealth", () => {
   it("counts every chapter of a failed split as empty", () => {
     expect(bookHealth([1, 2, 3, 4].map((n, i) => chapter(i, n, 0)), DEFAULT_PROCESS_OPTIONS)).toEqual({ anomalies: {}, emptyChapters: 4 });
   });
+
+  it("does not count title-only author notices as empty chapters", () => {
+    const index = [chapter(0, 1), { order: 1, title: "请假", number: null, volume: null, byteLength: 0, notice: true }, chapter(2, 2)];
+    expect(bookHealth(index, DEFAULT_PROCESS_OPTIONS).emptyChapters).toBe(0);
+  });
 });
