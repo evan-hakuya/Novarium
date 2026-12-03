@@ -10,7 +10,7 @@ const chapterMarker = (s: string): string | null => {
   // 数字类与 extractChapterOrder/chineseNumeralToNumber 对齐:含 万/萬 与大写
   // 数字(壹贰…拾佰仟)—— 否则「第一万章」「第壹拾章」取不到标记,同号去重
   // 在万级和大写章节上静默失效。
-  const m = s.match(/第\s*[〇零一二三四五六七八九十百千万两壹贰叁肆伍陆柒捌玖拾佰仟萬\d]+\s*([章节卷集幕回部篇])/);
+  const m = s.match(/第\s*[〇零一二三四五六七八九十百千万两壹贰叁肆伍陆柒捌玖拾佰仟萬\d]+\s*([章节卷集幕回部篇话])/);
   return m ? m[1] : null;
 };
 

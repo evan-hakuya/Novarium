@@ -83,6 +83,9 @@ describe("renumberTitle", () => {
     expect(renumberTitle("第六章 选择（周一求推荐票）", 7)).toBe("第七章 选择（周一求推荐票）");
     expect(renumberTitle("第二百三十章 三个问题", 231)).toBe("第二百三十一章 三个问题");
     expect(renumberTitle("第一千二百零一章 也姓林", 1202)).toBe("第一千二百零二章 也姓林");
+    expect(renumberTitle("第十二话 开端", 13)).toBe("第十三话 开端");
+    // 不带「第」的「二话」不是序号，不改写成「十三话」。
+    expect(renumberTitle("12. 二话不说", 13)).toBeNull();
     expect(renumberTitle("第230章 三个问题", 231)).toBe("第231章 三个问题");
     expect(renumberTitle("第九章 雨", 10)).toBe("第十章 雨");
     // 大写数字不改写。

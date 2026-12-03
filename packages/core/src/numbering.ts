@@ -53,7 +53,8 @@ export function parseFixKey(key: string): { kind: "outOfOrder" | "numberTypo"; s
   return { kind, section: Number(section), number: Number(number), title: title.join("|") };
 }
 
-const TITLE_NUMBER = /第?([〇零一二三四五六七八九十百千万两壹贰叁肆伍陆柒捌玖拾佰仟萬\d]+)\s*[章节卷集幕回部篇]/;
+// 「话」必须带「第」：「12. 二话不说」的序号是 12，不是 2。
+const TITLE_NUMBER = /第?([〇零一二三四五六七八九十百千万两壹贰叁肆伍陆柒捌玖拾佰仟萬\d]+)\s*[章节卷集幕回部篇]|第([〇零一二三四五六七八九十百千万两壹贰叁肆伍陆柒捌玖拾佰仟萬\d]+)\s*话/;
 const DIGITS = "零一二三四五六七八九";
 const UNITS = ["", "十", "百", "千"];
 
@@ -91,7 +92,7 @@ export function toChineseNumeral(n: number): string {
 export function renumberTitle(title: string, n: number): string | null {
   const m = TITLE_NUMBER.exec(title);
   if (!m) return null;
-  const old = m[1]!;
+  const old = (m[1] ?? m[2])!;
   const next = /^\d+$/.test(old) ? String(n) : /^[零一二三四五六七八九十百千万]+$/.test(old) ? toChineseNumeral(n) : null;
   if (!next) return null;
   const start = m.index + m[0].indexOf(old);
