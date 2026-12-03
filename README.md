@@ -71,10 +71,10 @@ docker compose up -d
 
 设置页的「用量」卡片显示本书库占用的存储（数据库、原稿、正文、封面），Docker 部署还显示磁盘剩余空间。在卡片中选择 Cloudflare 层级（默认免费版），额度按所选层级显示。
 
-要同时显示 Cloudflare 账户的调用量（Workers AI、D1 读写行数、Workers 请求、R2 操作；Docker 部署只显示 Workers AI），需要一个只读的分析令牌：
+要同时显示 Cloudflare 账户的调用量（Workers AI、D1 读写行数、Workers 请求、R2 操作；Docker 部署只显示 Workers AI），需要一个只读的分析令牌。没有配置时，卡片会给出下面两步的链接：
 
-1. 在 Cloudflare 控制台「我的个人资料 → API 令牌」创建自定义令牌，权限只选「帐户 → 帐户分析 → 读取」（Account Analytics:Read）。
-2. Cloudflare 部署：`wrangler secret put CLOUDFLARE_ACCOUNT_ID` 与 `wrangler secret put CLOUDFLARE_ANALYTICS_TOKEN`（在 `apps/server` 下用 `pnpm exec` 运行）。Docker 部署：在 `.env` 中设置同名环境变量。
+1. [创建令牌](https://dash.cloudflare.com/?to=/:account/api-tokens&permissionGroupKeys=%5B%7B%22key%22%3A%22account_analytics%22%2C%22type%22%3A%22read%22%7D%5D&name=Novarium%20Usage)：官方模板链接，已预填名称与「帐户分析：读取」（Account Analytics:Read）权限。确认后创建，复制令牌。
+2. Cloudflare 部署：在 Worker 设置的「变量和机密」中添加两个「密钥」：`CLOUDFLARE_ANALYTICS_TOKEN`（令牌）与 `CLOUDFLARE_ACCOUNT_ID`（控制台地址栏中 `dash.cloudflare.com/` 后面的 32 位 ID）。也可以在 `apps/server` 下运行 `pnpm exec wrangler secret put <名称>`。Docker 部署：在 `.env` 中设置同名环境变量。
 
 调用量按整个账户统计，因为免费额度按账户计算；数据有几分钟延迟。令牌只在服务端使用。卡片中的额度抄自官方文档，可能过时，以 Cloudflare 官方文档为准。
 
