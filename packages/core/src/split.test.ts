@@ -70,14 +70,14 @@ describe("splitChapters", () => {
 
   it("folds leading text into the manuscript's own 前言 instead of adding a second one", () => {
     const text = ["书名", "作者：某人", "", "前言", "　　这是前言。", "第一章 开端", "　　内容。"].join("\n");
-    const first = (t: string) => {
+    const split = (t: string) => {
       const chapters = splitChapters(t, builtin);
       const c = chapters[0]!;
-      return [chapters.map((c) => c.title), new TextDecoder().decode(new TextEncoder().encode(t).subarray(c.byteOffset, c.byteOffset + c.byteLength))];
+      return [chapters.map((ch) => ch.title), new TextDecoder().decode(new TextEncoder().encode(t).subarray(c.byteOffset, c.byteOffset + c.byteLength))];
     };
-    expect(first(text)).toEqual([[PREFACE_TITLE, "第一章 开端"], "书名\n作者：某人\n\n前言\n　　这是前言。"]);
+    expect(split(text)).toEqual([[PREFACE_TITLE, "第一章 开端"], "书名\n作者：某人\n\n前言\n　　这是前言。"]);
     // 开头直接是「前言」时不变。
-    expect(first(text.slice(text.indexOf("前言")))).toEqual([[PREFACE_TITLE, "第一章 开端"], "　　这是前言。"]);
+    expect(split(text.slice(text.indexOf("前言")))).toEqual([[PREFACE_TITLE, "第一章 开端"], "　　这是前言。"]);
   });
 
   it("does not make a chapter of a bare 正文 marker without body", () => {
