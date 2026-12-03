@@ -1,6 +1,6 @@
 // 移植自 rockbenben/novel-processor（MIT，© 2026 rockbenben），见同目录 README.md 与 LICENSE。
 import { chapterPattern, isChapterTitleLine, detectChapterUnit, pureNumberRegex, novelSectionHeaderRegex, specialLineStartRegex, numberStartRegex, punctuationEndRegex, numberEndRegex, CHAPTER_MARKERS } from "./regex";
-import { splitTextIntoLines, compressNewlines, normalizeNewlines, toHalfWidth, cleanLines, filterLines, splitParagraph, dedupeAdjacentLines, isSeparatorBar, escapeRegExp } from "./text";
+import { splitTextIntoLines, compressNewlines, normalizeNewlines, toHalfWidth, normalizeCircledTitleNumbers, cleanLines, filterLines, splitParagraph, dedupeAdjacentLines, isSeparatorBar, escapeRegExp } from "./text";
 
 // 章节标题判定（标题正则 + 长度/标点约束）统一收在 utils/regex.ts 的 isChapterTitleLine
 const isTitleLine = isChapterTitleLine;
@@ -318,6 +318,7 @@ export const formatNovelText = async (text: string, opts: NovelFormatOptions): P
 
   // 全角字符转半角
   processedInput = toHalfWidth(processedInput);
+  processedInput = normalizeCircledTitleNumbers(processedInput);
 
   // 排版标签先转断点，再做广告清理：让广告判据看到的是干净文本，
   // 而 <img> 等白名单外标签仍在，stripAdLines 的"标签内不下刀"守卫继续生效。
