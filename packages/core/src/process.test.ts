@@ -5,7 +5,7 @@ import { encodeAs, readChapter, SAMPLE_PROSE } from "./test-helpers";
 
 describe("processManuscript", () => {
   it("reads circled digits in chapter numbers, and leaves them in body text", async () => {
-    const raw = ["第7⑧章 甲", "　　正文①。", "第7⑨章 乙", "　　正文。", "第⑧十章 丙", "　　正文。", "第八十一章 丁", "　　正文。", "第八十②章 戊", "　　正文。"].join("\n");
+    const raw = ["第7⑧章 甲", "　　正文①。", "第7⑨章 乙", "第①集团军开了过来，第②部分人马随后。", "第⑧十章 丙", "　　正文。", "第八十一章 丁", "　　正文。", "第八十②章 戊", "　　正文。"].join("\n");
     const { text, chapters } = await processManuscript(new TextEncoder().encode(raw), DEFAULT_PROCESS_OPTIONS);
     expect(chapters.map((c) => [c.title, c.number])).toEqual([
       ["第78章 甲", 78],
@@ -15,6 +15,8 @@ describe("processManuscript", () => {
       ["第八十二章 戊", 82],
     ]);
     expect(text).toContain("正文①。");
+    // 行首像标题、但不是标题的正文行，带圈数字不变。
+    expect(text).toContain("第①集团军开了过来，第②部分人马随后。");
   });
 
   it("decodes GBK, cleans the text and splits chapters", async () => {

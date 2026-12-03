@@ -68,29 +68,6 @@ export const splitParagraph = async (text: string, method: ParagraphSplitMethod 
 // 将字符串中的全角数字和字母转为半角
 export const toHalfWidth = (text: string): string => text.replace(/[０-９Ａ-Ｚａ-ｚ]/g, (char) => String.fromCharCode(char.charCodeAt(0) - 65248));
 
-const CIRCLED = "①②③④⑤⑥⑦⑧⑨";
-const CHINESE_DIGITS = "一二三四五六七八九";
-const CHINESE_NUMERAL = /[〇零一二两三四五六七八九十百千万]/;
-/** 行首「第…章」这类标题的序号部分，含带圈数字时才处理。 */
-const circledTitleRegex = /^([ \t　]*第)([\d〇零一二两三四五六七八九十百千万①-⑨]{1,10})(?=\s*[章节回话卷集部篇幕])/gm;
-
-/**
- * Novarium 本地补充：标题序号里的带圈数字（「第7⑨章」「第⑨十⑨章」）换成普通数字。
- * 挨着中文数字的换成中文数字（⑨十⑨ → 九十九），否则换成阿拉伯数字（7⑨ → 79）。只改行首标题，正文不动。
- */
-export const normalizeCircledTitleNumbers = (text: string): string =>
-  text.replace(circledTitleRegex, (match, head: string, num: string) => {
-    if (!/[①-⑨]/.test(num)) return match;
-    const chars = [...num];
-    const isChinese = (c: string | undefined) => !!c && CHINESE_NUMERAL.test(c);
-    const out = chars.map((c, i) => {
-      const k = CIRCLED.indexOf(c);
-      if (k < 0) return c;
-      return isChinese(chars[i - 1]) || isChinese(chars[i + 1]) ? CHINESE_DIGITS[k] : String(k + 1);
-    });
-    return head + out.join("");
-  });
-
 // 过滤文本中的行；filters 可为字符串（按逗号/换行切分，两种写法等价——单行输入框
 // 用逗号、多行黑名单用换行，不该是两个概念）或已切好的字符串数组
 // exact：整行精确匹配（比较时两侧都 trim），默认按子串包含

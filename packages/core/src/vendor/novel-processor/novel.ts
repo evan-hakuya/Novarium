@@ -1,6 +1,6 @@
 // 移植自 rockbenben/novel-processor（MIT，© 2026 rockbenben），见同目录 README.md 与 LICENSE。
 import { chapterPattern, isChapterTitleLine, detectChapterUnit, pureNumberRegex, novelSectionHeaderRegex, specialLineStartRegex, numberStartRegex, punctuationEndRegex, numberEndRegex, CHAPTER_MARKERS } from "./regex";
-import { splitTextIntoLines, compressNewlines, normalizeNewlines, toHalfWidth, normalizeCircledTitleNumbers, cleanLines, filterLines, splitParagraph, dedupeAdjacentLines, isSeparatorBar, escapeRegExp } from "./text";
+import { splitTextIntoLines, compressNewlines, normalizeNewlines, toHalfWidth, cleanLines, filterLines, splitParagraph, dedupeAdjacentLines, isSeparatorBar, escapeRegExp } from "./text";
 
 // 章节标题判定（标题正则 + 长度/标点约束）统一收在 utils/regex.ts 的 isChapterTitleLine
 const isTitleLine = isChapterTitleLine;
@@ -293,6 +293,31 @@ export const collapseDuplicateChapterTitles = (lines: string[]): string[] => {
   }
   return lines.filter((_, i) => !drop.has(i));
 };
+
+const CIRCLED = "①②③④⑤⑥⑦⑧⑨";
+const CHINESE_DIGITS = "一二三四五六七八九";
+const CHINESE_NUMERAL = /[〇零一二两三四五六七八九十百千万]/;
+/** 行首「第…章」这类行的序号部分，含带圈数字时才处理。不跨行。 */
+const circledTitleRegex = /^([ \t　]*第)([\d〇零一二两三四五六七八九十百千万①-⑨]{1,10})(?=[ \t]*[章节回话卷集部篇幕])(.*)$/gm;
+
+/**
+ * Novarium 本地补充：标题序号里的带圈数字（「第7⑨章」「第⑨十⑨章」）换成普通数字。
+ * 挨着中文数字的换成中文数字（⑨十⑨ → 九十九），否则换成阿拉伯数字（7⑨ → 79）。
+ * 换完仍是章节标题才采用，「第①集团军……」这类正文不动。
+ */
+export const normalizeCircledTitleNumbers = (text: string): string =>
+  text.replace(circledTitleRegex, (line, head: string, num: string, rest: string) => {
+    if (!/[①-⑨]/.test(num)) return line;
+    const chars = [...num];
+    const isChinese = (c: string | undefined) => !!c && CHINESE_NUMERAL.test(c);
+    const out = chars.map((c, i) => {
+      const k = CIRCLED.indexOf(c);
+      if (k < 0) return c;
+      return isChinese(chars[i - 1]) || isChinese(chars[i + 1]) ? CHINESE_DIGITS[k] : String(k + 1);
+    });
+    const next = head + out.join("") + rest;
+    return isChapterTitleLine(next) ? next : line;
+  });
 
 export interface NovelFormatOptions {
   enableChapterSplit: boolean;
