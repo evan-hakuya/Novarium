@@ -2,6 +2,7 @@
 
 import { LEAVE_WORDS, NOTICE_WORDS } from "./notice-words";
 import { isSymbolNumberedHeading } from "./number-symbols";
+import { chineseNumeralToNumber } from "./vendor/novel-processor/order";
 
 /** 一行的类别。notice 是作者公告的标题：单独成章，不带序号（GLOSSARY「作者公告」）。 */
 export type LineKind = "chapter" | "volume" | "notice" | "body";
@@ -90,6 +91,23 @@ const NUMBERED_TITLE = /^第\s*[〇零一二两三四五六七八九十百千万
 const MAX_TITLE_CHARS = 40;
 /** 单独成行的短行：疑似作者公告与卷名的长度上限。正文折行的片段通常更长。 */
 const SHORT_LINE_CHARS = 20;
+
+const LOOSE_NUMERAL = "〇零一二两三四五六七八九十百千万壹贰叁肆伍陆柒捌玖拾佰仟\\d";
+/** 「第」+ 数字，至多一个单位字（缺失或写错），再接空白或「. 、 ：」和标题。「第99-100章」「第八百三十五、六章」这类合并章节不算。 */
+const LOOSE_TITLE = new RegExp(
+  `^第\\s*([${LOOSE_NUMERAL}]+)(?![-－~～、至到][${LOOSE_NUMERAL}])[^\\s${LOOSE_NUMERAL}.．、:：，,。]?[\\s.．、:：]+\\S`,
+);
+
+/**
+ * 单位字缺失或写错的章节标题形状：「第一百三十二 标题」「第258掌 标题」「第128.标题」「第89种：标题」。
+ * 返回其中的序号；不是这种形状、超过标题长度或以句末标点结尾时返回 null。是不是章节由调用方按序号缺口判断。
+ */
+export function looseTitleNumber(line: string): number | null {
+  const text = line.trim();
+  if ([...text].length > MAX_TITLE_CHARS || /[。，,；;]$/.test(text)) return null;
+  const m = LOOSE_TITLE.exec(text);
+  return m ? chineseNumeralToNumber(m[1]!) : null;
+}
 
 const encoder = new TextEncoder();
 
@@ -216,9 +234,14 @@ const KEEP_LINE_WORDS = new RegExp(`${LEAVE_WORDS.source}|${EXTRA_TITLE_WORDS.so
 /**
  * 疑似作者公告或标题的独立短行，例如「生病了，请假一天」「个人番外篇 : 与你相配」。
  * 以数字符号序号开头的标题形状（「〇② 标题」，见 isSymbolNumberedHeading）也保持单独成行，不论结尾标点。
+ * 单位字缺失或写错的「第 N」标题形状（见 looseTitleNumber）也保持单独成行，以便按序号缺口找回漏掉的章节。
  * 清洗时它保持单独成行（单独成段、没有缩进），不与下一行正文合并，这样它会成为候选行，交给 AI 判断；规则仍判为正文。
  */
 export const isKeptShortLine = (line: string) => {
   const text = line.trim();
-  return (isShortLine(text) && KEEP_LINE_WORDS.test(text)) || ([...text].length <= MAX_TITLE_CHARS && isSymbolNumberedHeading(text));
+  return (
+    (isShortLine(text) && KEEP_LINE_WORDS.test(text)) ||
+    ([...text].length <= MAX_TITLE_CHARS && isSymbolNumberedHeading(text)) ||
+    looseTitleNumber(text) !== null
+  );
 };
