@@ -1,4 +1,5 @@
 import { useCallback, useEffect, useMemo, useRef, useState, type ChangeEvent, type ReactNode } from "react";
+import { ArrowLeftIcon } from "lucide-react";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { manuscriptHead, type ProcessOptions } from "@novarium/core";
 import { Link, useBlocker, useNavigate } from "@tanstack/react-router";
@@ -336,8 +337,9 @@ export function ImportPage() {
     return (
       <div className="flex flex-col gap-8">
         <div className="flex flex-col gap-2">
-          <Link to="/" className="text-sm text-muted-foreground hover:underline">
-            ← 书库
+          <Link to="/" className="flex w-fit items-center gap-1 text-sm text-muted-foreground hover:underline">
+            <ArrowLeftIcon aria-hidden className="size-4 shrink-0" />
+            书库
           </Link>
           <h1 className="font-heading text-3xl font-semibold tracking-tight">导入</h1>
         </div>
@@ -349,8 +351,9 @@ export function ImportPage() {
   return (
     <div className="flex flex-col gap-8 max-md:pb-[var(--phone-bar-h,0px)]">
       <div className="flex flex-col gap-2">
-        <Link to="/" className="text-sm text-muted-foreground hover:underline">
-          ← 书库
+        <Link to="/" className="flex w-fit items-center gap-1 text-sm text-muted-foreground hover:underline">
+          <ArrowLeftIcon aria-hidden className="size-4 shrink-0" />
+          书库
         </Link>
         <h1 className="font-heading text-3xl font-semibold tracking-tight">导入</h1>
       </div>

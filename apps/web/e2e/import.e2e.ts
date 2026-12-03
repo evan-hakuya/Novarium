@@ -65,7 +65,7 @@ test("imports a large manuscript", async ({ page }) => {
     const article = page.locator("article[data-chapter-scroll]");
     const width = () => page.evaluate(() => document.documentElement.scrollWidth);
     expect(await width()).toBeLessThanOrEqual(390);
-    await page.getByRole("button", { name: "← 章节列表" }).click();
+    await page.getByRole("button", { name: "章节列表", exact: true }).click();
     await expect(article).toBeHidden();
     // 返回列表时停在刚才看的那一章。
     await expect(page.getByRole("button", { name: "第6章 测试", exact: true })).toBeInViewport();
@@ -310,9 +310,9 @@ test("volumes fold their chapters and unfold on a jump", async ({ page }) => {
   await expect(rainyNight).toHaveCount(0);
   await expect(list.getByRole("button", { name: "第1章 开端", exact: true })).toBeVisible();
   // 收起的卷内有异常章节时，卷名行仍提示。
-  // 缺号只供参考，卷名行用中性的 ⓘ，不用 ⚠。
-  await expect(volume).toContainText("ⓘ");
-  await expect(volume).not.toContainText("⚠");
+  // 缺号只供参考，卷名行用中性的提示图标，不用警告图标。
+  await expect(volume).toContainText("供参考");
+  await expect(volume).not.toContainText("含序号异常");
 
   // 跳到收起的卷中的章节时，这一卷自动展开。
   const panel = page.locator("section").filter({ hasText: "章节异常" });
@@ -490,7 +490,7 @@ test("phones import one step per screen", async ({ page }) => {
   await expect(page.getByText(/第 2 \/ \d 页/)).toBeVisible();
   // 在长正文中间不需要滚回顶部，可以直接通过吸底工具栏返回章节列表。
   await page.evaluate(() => window.scrollTo(0, document.documentElement.scrollHeight / 2));
-  await page.locator("article[data-chapter-scroll]").getByRole("button", { name: "← 章节列表" }).click();
+  await page.locator("article[data-chapter-scroll]").getByRole("button", { name: "章节列表", exact: true }).click();
   await expect(page.locator("article[data-chapter-scroll]")).toBeHidden();
   await expect(page.getByRole("button", { name: "第1章 开端", exact: true })).toBeVisible();
   await next.click();
@@ -594,7 +594,7 @@ test("guards leaving an unsaved import and shows a one-time success message afte
     return event.defaultPrevented;
   });
   expect(beforeUnloadEmpty).toBe(false);
-  await page.getByRole("link", { name: "← 书库" }).click();
+  await page.getByRole("main").getByRole("link", { name: "书库", exact: true }).click();
   await expect(page).toHaveURL(/\/$/);
 
   // 载入并整理出预览后离开，必须先确认。
@@ -612,7 +612,7 @@ test("guards leaving an unsaved import and shows a one-time success message afte
   });
   expect(beforeUnloadUnsaved).toBe(true);
 
-  await page.getByRole("link", { name: "← 书库" }).click();
+  await page.getByRole("main").getByRole("link", { name: "书库", exact: true }).click();
   const leaveDialog = page.getByRole("dialog", { name: "离开导入页？" });
   await expect(leaveDialog).toBeVisible();
   await leaveDialog.getByRole("button", { name: "取消", exact: true }).click();
@@ -620,7 +620,7 @@ test("guards leaving an unsaved import and shows a one-time success message afte
   await expect(page).toHaveURL(/\/import$/);
 
   // 确认离开后跳转回书库。
-  await page.getByRole("link", { name: "← 书库" }).click();
+  await page.getByRole("main").getByRole("link", { name: "书库", exact: true }).click();
   await expect(leaveDialog).toBeVisible();
   await leaveDialog.getByRole("button", { name: "离开", exact: true }).click();
   await expect(page).toHaveURL(/\/$/);
@@ -934,7 +934,7 @@ test("imports several TXT files in one batch", async ({ page }) => {
   await expect(importAll).toHaveText("导入全部可导入的（2）");
 
   // 离开前确认。
-  await page.getByRole("link", { name: "← 书库" }).click();
+  await page.getByRole("main").getByRole("link", { name: "书库", exact: true }).click();
   const leave = page.getByRole("dialog", { name: "离开导入页？" });
   await expect(leave).toContainText("还有 2 本没有导入");
   await leave.getByRole("button", { name: "取消", exact: true }).click();
