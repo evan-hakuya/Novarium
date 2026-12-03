@@ -131,20 +131,22 @@ export function BookMetadataPanel({
       <div className="grid grid-cols-[auto_1fr] gap-x-3 gap-y-3 sm:gap-x-4">
         <div className="flex flex-col items-center gap-1.5 sm:row-span-2 sm:gap-2">
           <BookCover book={book} className="h-24 w-16 sm:h-40 sm:w-28" />
-          <label className="cursor-pointer text-xs text-primary hover:underline">
-            {book.coverKey ? "更换封面" : "上传封面"}
-            <input
-              type="file"
-              accept="image/jpeg,image/png,image/gif,image/webp"
-              className="hidden"
-              disabled={busy}
-              onChange={(e) => {
-                onCoverFile(e.target.files?.[0]);
-                e.target.value = "";
-              }}
-            />
-          </label>
-          {book.coverKey && (
+          {editing && (
+            <label className="cursor-pointer text-xs text-primary hover:underline">
+              {book.coverKey ? "更换封面" : "上传封面"}
+              <input
+                type="file"
+                accept="image/jpeg,image/png,image/gif,image/webp"
+                className="hidden"
+                disabled={busy}
+                onChange={(e) => {
+                  onCoverFile(e.target.files?.[0]);
+                  e.target.value = "";
+                }}
+              />
+            </label>
+          )}
+          {editing && book.coverKey && (
             <button
               type="button"
               className="text-xs text-muted-foreground hover:underline"
