@@ -252,6 +252,25 @@ describe("splitChapters", () => {
         ["第三卷 丙", null],
       ]);
     });
+
+    it("「第N集」下分「第N章」时，集是卷；用「集」作章节单位的书，集仍是章节", () => {
+      const text = ["第一集 风起", "　　本集提要。", "第一章 甲", "正文。", "第二章 乙", "正文。", "第二集 云涌", "第一章 丙", "正文。", "第一集团军开了过来，我们退了。"].join("\n");
+      expect(splitChapters(text, builtin).map((c) => [c.title, c.number, c.volume])).toEqual([
+        ["第一集 风起", null, "第一集 风起"],
+        ["第一章 甲", 1, "第一集 风起"],
+        ["第二章 乙", 2, "第一集 风起"],
+        ["第一章 丙", 1, "第二集 云涌"],
+      ]);
+      const episodes = ["第一集 甲", "正文。", "第二集 乙", "正文。", "第三集 丙", "正文。"].join("\n");
+      expect(splitChapters(episodes, builtin).map((c) => [c.title, c.volume])).toEqual([
+        ["第一集 甲", null],
+        ["第二集 乙", null],
+        ["第三集 丙", null],
+      ]);
+      // 不带句末标点的正文行靠「集」后的边界挡住，不成为卷。
+      const unpunctuated = ["第一章 甲", "正文。", "第一集团军开了过来", "第二章 乙", "正文。"].join("\n");
+      expect(splitChapters(unpunctuated, builtin).map((c) => c.volume)).not.toContain("第一集团军开了过来");
+    });
   });
 
   it("作者公告单独成章、不带序号；标记不是章节单位的句子不是标题", () => {
