@@ -12,7 +12,7 @@ import { ConfirmDialog } from "@/components/ui/dialog";
 import { Input } from "@/components/ui/input";
 import { batchClashes, batchStatus, summarize, type BatchItem, type BatchStatus } from "@/lib/batch-import";
 import { guessBookName } from "@/lib/book-name";
-import { processInWorker } from "@/lib/process";
+import { processInWorker, WORKER_STALE } from "@/lib/process";
 import { useProcessPreview } from "@/lib/use-process-preview";
 
 const statusVariant: Record<BatchStatus, "default" | "secondary" | "outline" | "destructive"> = {
@@ -101,7 +101,8 @@ export function BatchImport({ files, rejected, onExit }: { files: File[]; reject
         });
       } catch (e) {
         console.error(e);
-        update(item.key, { phase: "failed", failedAt: "process", error: processFailed });
+        const stale = e instanceof Error && e.message === WORKER_STALE;
+        update(item.key, { phase: "failed", failedAt: "process", error: stale ? WORKER_STALE : processFailed });
       }
     })();
   }, [next, queryClient, update]);
