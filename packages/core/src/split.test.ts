@@ -267,6 +267,9 @@ describe("splitChapters", () => {
         ["第二集 乙", null],
         ["第三集 丙", null],
       ]);
+      // 不带句末标点的正文行靠「集」后的边界挡住，不成为卷。
+      const unpunctuated = ["第一章 甲", "正文。", "第一集团军开了过来", "第二章 乙", "正文。"].join("\n");
+      expect(splitChapters(unpunctuated, builtin).map((c) => c.volume)).not.toContain("第一集团军开了过来");
     });
   });
 
