@@ -133,28 +133,30 @@ export function createUsageRoutes() {
     const { db, storage, runtime, usage, fetch: fetchFn } = c.get("deps");
     const files = { original: 0, text: 0, cover: 0, other: 0 };
     for await (const object of storage.list("books/")) files[keyKind(object.key)] += object.size;
-    let analytics: { configured: boolean; data?: CloudUsage; error?: string } = { configured: !!usage.analytics };
-    if (usage.analytics) {
+    // 两个外部查询并行，耗时取较慢的一个。
+    const analyticsTask = (async (): Promise<{ configured: boolean; data?: CloudUsage; error?: string }> => {
+      if (!usage.analytics) return { configured: false };
       try {
-        analytics.data = await fetchCloudUsage(usage.analytics, runtime, new Date(), fetchFn);
+        return { configured: true, data: await fetchCloudUsage(usage.analytics, runtime, new Date(), fetchFn) };
       } catch (error) {
         console.error(JSON.stringify({ message: "usage analytics failed", error: String(error) }));
         const message = error instanceof AnalyticsError ? error.message : "账户分析查询失败，请稍后刷新。";
-        analytics = { configured: true, error: message };
+        return { configured: true, error: message };
       }
-    }
+    })();
     // 刮削源的当天点数；DaoSearch 的 /limits/me 不消耗点数。没有密钥时为 null。
-    let scrape: { quota: ScrapeQuota } | { error: ScrapeErrorKind } | null = null;
-    const source = await getScrapeSource(c.get("deps"));
-    if (source) {
+    const scrapeTask = (async (): Promise<{ quota: ScrapeQuota } | { error: ScrapeErrorKind } | null> => {
+      const source = await getScrapeSource(c.get("deps"));
+      if (!source) return null;
       try {
-        scrape = { quota: await source.check() };
+        return { quota: await source.check() };
       } catch (error) {
         if (!(error instanceof ScrapeError)) throw error;
         console.warn(JSON.stringify({ message: "usage scrape quota failed", kind: error.kind }));
-        scrape = { error: error.kind };
+        return { error: error.kind };
       }
-    }
+    })();
+    const [analytics, scrape] = await Promise.all([analyticsTask, scrapeTask]);
     return c.json({
       runtime,
       plan: await getPlan(db),

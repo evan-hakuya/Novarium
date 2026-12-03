@@ -75,4 +75,9 @@ describe("usageGroups", () => {
       DaoSearch: "密钥无效或已撤销，请在 DaoSearch 账号页检查",
     });
   });
+
+  it("DaoSearch 没有返回点数时仍显示这一组", () => {
+    const none: Usage = { ...cloud, scrape: { quota: { remaining: null, limit: null, resetsAt: null } } };
+    expect(pick(none, "free").DaoSearch).toBe("DaoSearch 没有返回点数");
+  });
 });

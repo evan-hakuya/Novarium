@@ -140,6 +140,7 @@ export function usageGroups(usage: Usage, plan: UsagePlan): MeterGroup[] {
     const note = `今天${resetsAt ? `，${formatDateTime(resetsAt)} 重置` : ""}；用完后当天无法刮削`;
     if (limit !== null && remaining !== null) add("DaoSearch", [{ label: "点数", used: limit - remaining, limit, unit: "count", note }]);
     else if (remaining !== null) add("DaoSearch", [{ label: "剩余点数", used: remaining, limit: null, unit: "count", note }]);
+    else groups.push({ title: "DaoSearch", meters: [], error: "DaoSearch 没有返回点数" });
   }
   return groups;
 }
