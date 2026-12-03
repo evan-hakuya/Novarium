@@ -28,8 +28,15 @@ const format = (m: Meter, n: number) => (m.unit === "bytes" ? formatBytes(n) : n
 /** 设置页的「用量」：存储占用与 Cloudflare 账户的调用量，对照所选层级的额度。 */
 export function UsageCard() {
   const queryClient = useQueryClient();
-  // 每次打开设置页都重新查询：账户分析本身就有几分钟延迟，不再缓存。
-  const usage = useQuery({ queryKey: usageQueryKey, queryFn: fetchUsage, staleTime: 0, gcTime: 0 });
+  // 只在打开设置页和点「刷新」时查询：每次查询都要列出 R2 对象、查账户分析与 DaoSearch，账户分析本身也有几分钟延迟。
+  const usage = useQuery({
+    queryKey: usageQueryKey,
+    queryFn: fetchUsage,
+    staleTime: 0,
+    gcTime: 0,
+    refetchOnWindowFocus: false,
+    refetchOnReconnect: false,
+  });
   const plan = useMutation({
     mutationFn: saveUsagePlan,
     onSuccess: (next) => queryClient.setQueryData<Usage>(usageQueryKey, (prev) => prev && { ...prev, plan: next }),
