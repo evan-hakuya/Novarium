@@ -9,6 +9,9 @@ export interface ProcessedVersion {
   candidates: CandidateLine[];
 }
 
+/** Worker 脚本加载不到：多半是页面打开后部署了新版本，旧脚本已被替换。 */
+export const WORKER_STALE = "网页已更新到新版本，请刷新页面后再试。";
+
 /** 在新的 Web Worker 中整理一份原稿。每次调用用一个独立的 Worker，完成后结束它。 */
 export function processInWorker(bytes: ArrayBuffer, options: ProcessOptions): Promise<ProcessedVersion> {
   const worker = new Worker(new URL("../workers/process.worker.ts", import.meta.url), { type: "module" });
@@ -18,7 +21,8 @@ export function processInWorker(bytes: ArrayBuffer, options: ProcessOptions): Pr
       if (data.ok) resolve({ text: new Uint8Array(data.text), chapters: data.chapters, candidates: data.candidates });
       else reject(new Error(data.error));
     };
-    worker.onerror = (event) => reject(new Error(event.message || "worker failed"));
+    // 脚本加载失败的事件没有 message；Worker 内的整理错误走 onmessage。
+    worker.onerror = (event) => reject(new Error(event.message || WORKER_STALE));
     const request: ProcessRequest = { bytes, options };
     worker.postMessage(request, [bytes]);
   }).finally(() => worker.terminate());
