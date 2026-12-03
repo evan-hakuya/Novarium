@@ -1,7 +1,7 @@
 <p align="center">
   <picture>
     <source media="(prefers-color-scheme: dark)" srcset="docs/brand/guicang-horizontal-en-dark.svg">
-    <img src="docs/brand/guicang-horizontal-en.svg" alt="Novarium 归藏" height="96">
+    <img src="docs/brand/guicang-horizontal-en.svg" alt="" height="96">
   </picture>
 </p>
 

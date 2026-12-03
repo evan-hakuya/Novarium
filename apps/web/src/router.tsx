@@ -12,6 +12,7 @@ import {
 import { LogOutIcon, MoonIcon, SunIcon, SunMoonIcon } from "lucide-react";
 import { useTheme, type Theme } from "@/lib/theme";
 import logoDarkUrl from "@/assets/logo-dark.svg";
+import logoSealUrl from "@/assets/logo-seal.svg";
 import logoUrl from "@/assets/logo.svg";
 import { fetchSession, logout, sessionQueryKey } from "./api/auth";
 import { Button } from "./components/ui/button";
@@ -86,7 +87,7 @@ function OwnerLayout() {
       <header className="flex items-center justify-between gap-3 border-b px-4 py-2 sm:px-6 sm:py-4">
         <div className="flex min-w-0 items-center gap-4 sm:gap-6">
           <span className="shrink-0">
-            <img src="/favicon.svg" alt="Novarium 归藏" className="size-7 sm:hidden" />
+            <img src={logoSealUrl} alt="Novarium 归藏" className="size-7 sm:hidden" />
             <img src={logoUrl} alt="Novarium 归藏" className="h-7 w-auto max-sm:hidden dark:hidden" />
             <img src={logoDarkUrl} alt="Novarium 归藏" className="hidden h-7 w-auto sm:dark:block" />
           </span>
