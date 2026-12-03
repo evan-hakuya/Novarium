@@ -352,6 +352,7 @@ test("searches titles and text and jumps to the highlighted match", async ({ pag
   await results.getByRole("button", { name: /章节标题/ }).click();
   await expect(article.locator("h2")).toHaveText("第1章 灯塔");
   await expect(article.locator("mark[data-highlight]")).toHaveCount(0);
+  await expect(results.getByRole("button", { name: /章节标题/ }).locator("mark")).toHaveText("灯塔");
 });
 
 test("a chapter number typo is fixed by rewriting the title number", async ({ page }) => {

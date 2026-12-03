@@ -41,6 +41,12 @@ export function PreviewBrowser({
   // open：没有高亮时，窄屏也直接打开正文（搜索命中章节标题）。
   const [target, setTarget] = useState<{ order: number; line?: string | { start: number; end: number }; open?: boolean }>();
   const textOf = useCallback((order: number) => chapterText(version.text, version.chapters[order]!), [version]);
+  // 重新整理后搜索结果的位置指向旧正文，不再高亮。
+  const [shownVersion, setShownVersion] = useState(version);
+  if (shownVersion !== version) {
+    setShownVersion(version);
+    setTarget(undefined);
+  }
   const items = useMemo(() => [...reviewNumbers(version.chapters, options), ...aiItems], [version.chapters, options, aiItems]);
   // 挡住导入的异常所在章节标为警告，只供参考的标为提示。
   const flagged = useMemo(() => pendingOrders(items.filter((i) => !isAdvisory(i))), [items]);

@@ -1,4 +1,4 @@
-import { useMemo, useState } from "react";
+import { Fragment, useMemo, useState } from "react";
 import { SearchIcon } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
@@ -23,6 +23,13 @@ export function TextSearch({
   const [submitted, setSubmitted] = useState("");
   const [active, setActive] = useState<number>();
   const result = useMemo(() => (submitted ? searchChapters(chapters, textOf, submitted) : null), [chapters, textOf, submitted]);
+  // 重新整理后自动重新搜索，原来选中的行号指向别的结果。
+  const [shownResult, setShownResult] = useState(result);
+  if (shownResult !== result) {
+    setShownResult(result);
+    setActive(undefined);
+  }
+  const mark = (s: string) => <mark className="rounded-sm bg-amber-200 px-0.5 text-foreground dark:bg-amber-500/40">{s}</mark>;
 
   return (
     <div className="flex flex-col gap-2">
@@ -32,7 +39,6 @@ export function TextSearch({
         onSubmit={(e) => {
           e.preventDefault();
           setSubmitted(query.trim());
-          setActive(undefined);
         }}
       >
         <Input
@@ -62,7 +68,7 @@ export function TextSearch({
           {result.hits.length > 0 && (
             <ol className="max-h-60 overflow-y-auto py-1">
               {result.hits.map((hit, i) => {
-                const title = chapters.find((c) => c.order === hit.order)?.title ?? `#${hit.order}`;
+                const title = chapters[hit.order]?.title ?? `#${hit.order}`;
                 return (
                   <li key={i}>
                     <button
@@ -74,13 +80,20 @@ export function TextSearch({
                       className={cn("flex w-full flex-col px-3 py-1.5 text-left hover:bg-muted pointer-coarse:py-3", active === i && "bg-muted")}
                     >
                       <span className="truncate text-xs text-muted-foreground">
-                        {title}
+                        {hit.kind === "title"
+                          ? title.split(submitted).map((part, k) => (
+                              <Fragment key={k}>
+                                {k > 0 && mark(submitted)}
+                                {part}
+                              </Fragment>
+                            ))
+                          : title}
                         {hit.kind === "title" && " · 章节标题"}
                       </span>
                       {hit.kind === "body" && (
                         <span className="truncate">
                           {hit.before}
-                          <mark className="rounded-sm bg-amber-200 px-0.5 text-foreground dark:bg-amber-500/40">{submitted}</mark>
+                          {mark(submitted)}
                           {hit.after}
                         </span>
                       )}
