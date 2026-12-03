@@ -37,6 +37,19 @@ describe("AI 复核条目", () => {
     ]);
   });
 
+  it("规则判为卷名、AI 判为章节时算一致，不生成条目也不自动采用；判为正文仍采用", () => {
+    const volumes = ["〇① 甲", "第一章 开端", "　　正文。", "〇② 乙", "第二章 继续", "　　正文。", "第三章 再续", "　　正文。"].join("\n");
+    const candidates = findCandidateLines(volumes, base);
+    const chapters = splitChapters(volumes, base);
+    expect(chapters.map((c) => c.volume)).toEqual(["〇① 甲", "〇② 乙", "〇② 乙"]);
+    const map = new Map<string, AiResult>([
+      ["0|〇① 甲", { kind: "body", confidence: 0.9 }],
+      ["0|〇② 乙", { kind: "chapter", confidence: 0.95 }],
+    ]);
+    expect(reviewAiLines(candidates, chapters, base, map).map((i) => i.ai.text)).toEqual(["〇① 甲"]);
+    expect(autoApply(candidates, base, map)?.lineOverrides).toEqual(["body|0|〇① 甲"]);
+  });
+
   it("置信度不低于 0.8 的不一致判断自动采用，作者公告也一样；低置信度的不自动采用", () => {
     const { candidates, map } = setup(base, {
       "0|第二章 继续": { kind: "body", confidence: 0.85 },
