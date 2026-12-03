@@ -103,10 +103,10 @@ describe("numberTypo fix", () => {
   it("修复后改写标题序号，章节变为第 n+1 章，不再有异常", async () => {
     // 每章两行正文：两个同号标题只隔一行时，清洗会把它们当作重复标题合并。
     const body = ["第一段。", "第二段。"];
-    const manuscript = ["第五章 开端", ...body, "第六章 清晨", ...body, "第六章 选择", ...body, "第八章 结尾", ...body].join("\n");
+    const manuscript = ["第五章 开端", ...body, "第六章 黄昏", ...body, "第六章 选择", ...body, "第八章 结尾", ...body].join("\n");
     const book = await processManuscript(new TextEncoder().encode(manuscript), { ...DEFAULT_PROCESS_OPTIONS, numberFixes: ["numberTypo|0|7|第六章 选择"] });
     expect(book.chapters.map((c) => [c.title, c.number])).toEqual([
-      ["第五章 开端", 5], ["第六章 清晨", 6], ["第七章 选择", 7], ["第八章 结尾", 8],
+      ["第五章 开端", 5], ["第六章 黄昏", 6], ["第七章 选择", 7], ["第八章 结尾", 8],
     ]);
     expect(findNumberAnomalies(book.chapters)).toEqual([]);
   });
