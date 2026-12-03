@@ -1,6 +1,7 @@
 // 移植自 rockbenben/novel-processor（MIT，© 2026 rockbenben），见同目录 README.md 与 LICENSE。
 import { chapterPattern, isChapterTitleLine, detectChapterUnit, pureNumberRegex, novelSectionHeaderRegex, specialLineStartRegex, numberStartRegex, punctuationEndRegex, numberEndRegex, CHAPTER_MARKERS } from "./regex";
 import { splitTextIntoLines, compressNewlines, normalizeNewlines, toHalfWidth, cleanLines, filterLines, splitParagraph, dedupeAdjacentLines, isSeparatorBar, escapeRegExp } from "./text";
+import { symbolNumber } from "../../number-symbols";
 
 // 章节标题判定（标题正则 + 长度/标点约束）统一收在 utils/regex.ts 的 isChapterTitleLine
 const isTitleLine = isChapterTitleLine;
@@ -294,26 +295,27 @@ export const collapseDuplicateChapterTitles = (lines: string[]): string[] => {
   return lines.filter((_, i) => !drop.has(i));
 };
 
-const CIRCLED = "①②③④⑤⑥⑦⑧⑨";
 const CHINESE_DIGITS = "一二三四五六七八九";
 const CHINESE_NUMERAL = /[〇零一二两三四五六七八九十百千万]/;
-/** 行首「第…章」这类行的序号部分，含带圈数字时才处理。不跨行。 */
-const circledTitleRegex = /^([ \t　]*第)([\d〇零一二两三四五六七八九十百千万①-⑨]{1,10})(?=[ \t]*[章节回话卷集部篇幕])(.*)$/gm;
+/** 行首「第…章」这类行的序号部分，含数字符号（见 symbolNumber）时才处理。不跨行。 */
+const circledTitleRegex = /^([ \t　]*第)([\d〇零一二两三四五六七八九十百千万\p{No}]{1,10})(?=[ \t]*[章节回话卷集部篇幕])(.*)$/gmu;
 
 /**
- * Novarium 本地补充：标题序号里的带圈数字（「第7⑨章」「第⑨十⑨章」）换成普通数字。
- * 挨着中文数字的换成中文数字（⑨十⑨ → 九十九），否则换成阿拉伯数字（7⑨ → 79）。
+ * Novarium 本地补充：标题序号里的数字符号（「第7⑨章」「第⑨十⑨章」「第❶❷章」）换成普通数字。
+ * 一位数挨着中文数字的换成中文数字（⑨十⑨ → 九十九），否则换成阿拉伯数字（7⑨ → 79，⑫ → 12）。
  * 换完仍是章节标题才采用，「第①集团军……」这类正文不动。
  */
 export const normalizeCircledTitleNumbers = (text: string): string =>
   text.replace(circledTitleRegex, (line, head: string, num: string, rest: string) => {
-    if (!/[①-⑨]/.test(num)) return line;
     const chars = [...num];
+    const values = chars.map((c) => (/\p{No}/u.test(c) ? symbolNumber(c) : undefined));
+    // 没有数字符号，或含上标、分数这类读不出序号的字符。
+    if (!values.some((v) => v != null) || values.includes(null)) return line;
     const isChinese = (c: string | undefined) => !!c && CHINESE_NUMERAL.test(c);
     const out = chars.map((c, i) => {
-      const k = CIRCLED.indexOf(c);
-      if (k < 0) return c;
-      return isChinese(chars[i - 1]) || isChinese(chars[i + 1]) ? CHINESE_DIGITS[k] : String(k + 1);
+      const v = values[i];
+      if (v == null) return c;
+      return v >= 1 && v <= 9 && (isChinese(chars[i - 1]) || isChinese(chars[i + 1])) ? CHINESE_DIGITS[v - 1] : String(v);
     });
     const next = head + out.join("") + rest;
     return isChapterTitleLine(next) ? next : line;

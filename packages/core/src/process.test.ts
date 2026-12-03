@@ -19,6 +19,30 @@ describe("processManuscript", () => {
     expect(text).toContain("第①集团军开了过来，第②部分人马随后。");
   });
 
+  it("reads other number symbols in chapter numbers", async () => {
+    const raw = ["第❶❷章 甲", "　　正文。", "第⑬章 乙", "　　正文。", "第二十➃章 丙", "　　正文。"].join("\n");
+    const { chapters } = await processManuscript(new TextEncoder().encode(raw), DEFAULT_PROCESS_OPTIONS);
+    expect(chapters.map((c) => [c.title, c.number])).toEqual([
+      ["第12章 甲", 12],
+      ["第13章 乙", 13],
+      ["第二十四章 丙", 24],
+    ]);
+    // 上标、分数读不出序号，原样保留。
+    const odd = await processManuscript(new TextEncoder().encode("第一章 甲\n　　正文。\n第²章 乙\n　　正文。\n第½章 丙"), DEFAULT_PROCESS_OPTIONS);
+    expect(odd.text).toContain("第²章 乙");
+    expect(odd.text).toContain("第½章 丙");
+  });
+
+  it("keeps a symbol-numbered heading on its own line after an unfinished note", async () => {
+    const raw = [
+      "第一章 甲", "　　正文。", "　　ps.明天再更，今天有点累了", "　　〇② 新的一卷", "",
+      "第二章 乙", "　　正文。", "　　ps.这卷写完了，下一卷见", "　　〇③ 又一卷", "",
+      "第三章 丙", "　　正文。", "第四章 丁", "　　正文。",
+    ].join("\n");
+    const { chapters } = await processManuscript(new TextEncoder().encode(raw), DEFAULT_PROCESS_OPTIONS);
+    expect(chapters.map((c) => c.volume)).toEqual([null, "〇② 新的一卷", "〇③ 又一卷", "〇③ 又一卷"]);
+  });
+
   it("decodes GBK, cleans the text and splits chapters", async () => {
     const raw = [
       "第一章：出发 他推开门，外面下着雨。",
