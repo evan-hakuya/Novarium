@@ -35,13 +35,12 @@ export function UsageCard() {
       </CardHeader>
       <CardContent className="flex flex-col gap-4">
         <div className="flex flex-wrap items-center gap-3">
-          <div role="radiogroup" aria-label="Cloudflare 层级" className="inline-flex rounded-md border p-0.5">
+          <div role="group" aria-label="Cloudflare 层级" className="inline-flex rounded-md border p-0.5">
             {plans.map((p) => (
               <button
                 key={p.value}
                 type="button"
-                role="radio"
-                aria-checked={data?.plan === p.value}
+                aria-pressed={data?.plan === p.value}
                 disabled={!data || plan.isPending}
                 onClick={() => data?.plan !== p.value && plan.mutate(p.value)}
                 className={cn(
@@ -57,9 +56,17 @@ export function UsageCard() {
             <RefreshCw className={cn(usage.isFetching && "animate-spin")} aria-hidden />
             刷新
           </Button>
-          {plan.isError && <span className="text-sm text-destructive">{describeError(plan.error)}</span>}
+          {plan.isError && (
+            <span role="alert" className="text-sm text-destructive">
+              {describeError(plan.error)}
+            </span>
+          )}
         </div>
-        {usage.isError && <p className="text-sm text-destructive">{describeError(usage.error)}</p>}
+        {usage.isError && (
+          <p role="alert" className="text-sm text-destructive">
+            {describeError(usage.error)}
+          </p>
+        )}
         {!data && usage.isPending && <p className="text-sm text-muted-foreground">加载中</p>}
         {data && (
           <ul className="flex flex-col gap-3">

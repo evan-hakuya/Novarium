@@ -22,8 +22,8 @@ const pick = (usage: Usage, plan: "free" | "paid") =>
 describe("usageMeters", () => {
   it("免费版按天统计 D1 与 Workers", () => {
     expect(pick(cloud, "free")).toEqual({
-      "D1 数据库": [1000, 5 * 1024 ** 3],
-      "R2 文稿": [35, 10 * 1024 ** 3],
+      "D1 数据库": [1000, 500 * 1024 ** 2],
+      "R2 书库文件": [35, 10 * 1024 ** 3],
       "Workers AI": [13, 10_000],
       "D1 读取行数": [1, 5_000_000],
       "D1 写入行数": [3, 100_000],
@@ -35,6 +35,7 @@ describe("usageMeters", () => {
 
   it("付费版按月统计 D1 与 Workers", () => {
     const meters = pick(cloud, "paid");
+    expect(meters["D1 数据库"]).toEqual([1000, 10 * 1024 ** 3]);
     expect(meters["D1 读取行数"]).toEqual([2, 25_000_000_000]);
     expect(meters["D1 写入行数"]).toEqual([4, 50_000_000]);
     expect(meters["Workers 请求"]).toEqual([6, 10_000_000]);
@@ -47,6 +48,6 @@ describe("usageMeters", () => {
       storage: { database: 100, original: 1, text: 2, cover: 3, other: 4, disk: { free: 30, total: 100 } },
       analytics: { configured: false },
     };
-    expect(pick(docker, "free")).toEqual({ 数据库文件: [100, null], 文稿文件: [10, null], 磁盘: [70, 100] });
+    expect(pick(docker, "free")).toEqual({ 数据库文件: [100, null], 书库文件: [10, null], 磁盘: [70, 100] });
   });
 });

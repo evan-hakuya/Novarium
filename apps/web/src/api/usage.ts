@@ -42,6 +42,7 @@ export const LIMITS_AS_OF = "2026 年 11 月";
 export const PRICING_URL = "https://developers.cloudflare.com/workers/platform/pricing/";
 
 const GB = 1024 ** 3;
+const MB = 1024 ** 2;
 
 export interface Meter {
   label: string;
@@ -62,11 +63,15 @@ export function usageMeters(usage: Usage, plan: UsagePlan): Meter[] {
   const meters: Meter[] = [];
   if (usage.runtime === "cloudflare") {
     if (storage.database !== null)
-      meters.push({ label: "D1 数据库", used: storage.database, limit: 5 * GB, unit: "bytes", note: free ? "超出后无法写入" : "超出部分按量计费" });
-    meters.push({ label: "R2 文稿", used: files, limit: 10 * GB, unit: "bytes", note: "每月免费 10 GB，超出部分按量计费" });
+      meters.push(
+        free
+          ? { label: "D1 数据库", used: storage.database, limit: 500 * MB, unit: "bytes", note: "单个数据库上限，超出后无法写入" }
+          : { label: "D1 数据库", used: storage.database, limit: 10 * GB, unit: "bytes", note: "单个数据库上限，不能扩容，超出后无法写入" },
+      );
+    meters.push({ label: "R2 书库文件", used: files, limit: 10 * GB, unit: "bytes", note: "每月免费 10 GB，超出部分按量计费" });
   } else {
     if (storage.database !== null) meters.push({ label: "数据库文件", used: storage.database, limit: null, unit: "bytes", note: "含 WAL" });
-    meters.push({ label: "文稿文件", used: files, limit: null, unit: "bytes", note: "DATA_DIR 中的原稿、正文与封面" });
+    meters.push({ label: "书库文件", used: files, limit: null, unit: "bytes", note: "DATA_DIR 中的原稿、正文与封面" });
     if (storage.disk)
       meters.push({ label: "磁盘", used: storage.disk.total - storage.disk.free, limit: storage.disk.total, unit: "bytes", note: "数据目录所在磁盘" });
   }

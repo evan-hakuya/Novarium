@@ -1,7 +1,7 @@
 import { describe, expect, it } from "vitest";
 import { coverKey, originalKey, versionTextKey } from "./storage/keys";
 import { createTestApp, ownerCookieHeader } from "./test-app";
-import { fetchCloudUsage, r2Class } from "./usage";
+import { AnalyticsError, fetchCloudUsage, r2Class } from "./usage";
 
 const ID = "00000000-0000-4000-8000-000000000001";
 const config = { accountId: "acc", token: "secret-token" };
@@ -69,8 +69,20 @@ describe("用量", () => {
     expect(res.status).toBe(200);
     expect(((await res.json()) as { analytics: unknown }).analytics).toEqual({
       configured: true,
-      error: "not authorized",
+      error: "分析令牌无效或没有「帐户分析：读取」权限。",
     });
+  });
+
+  it.each([
+    ["HTTP 403", async () => new Response("forbidden", { status: 403 }), "auth"],
+    ["HTTP 500 且不是 JSON", async () => new Response("<html>", { status: 500 }), "unavailable"],
+    ["找不到账户", async () => Response.json({ data: { viewer: { accounts: [] } }, errors: null }), "account"],
+    ["网络错误", async () => Promise.reject(new TypeError("fetch failed")), "unavailable"],
+    ["超时", async () => Promise.reject(new DOMException("timed out", "TimeoutError")), "timeout"],
+  ] as [string, typeof fetch, string][])("账户分析失败归类：%s", async (_name, fetchFn, kind) => {
+    const error = await fetchCloudUsage(config, "node", new Date(), fetchFn).catch((e: unknown) => e);
+    expect(error).toBeInstanceOf(AnalyticsError);
+    expect((error as AnalyticsError).kind).toBe(kind);
   });
 
   it("Cloudflare 部署汇总当天与本月的 D1、Workers 与 R2 调用", async () => {

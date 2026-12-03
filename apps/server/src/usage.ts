@@ -11,6 +11,18 @@ type Env = { Variables: { deps: AppDeps } };
 export type UsagePlan = "free" | "paid";
 const PLAN_KEY = "usage_plan";
 const GRAPHQL_URL = "https://api.cloudflare.com/client/v4/graphql";
+const ANALYTICS_TIMEOUT_MS = 10_000;
+
+/** 账户分析查询失败的类别；message 是给所有者看的中文说明。 */
+export class AnalyticsError extends Error {
+  constructor(
+    readonly kind: "auth" | "account" | "timeout" | "unavailable",
+    message: string,
+  ) {
+    super(message);
+    this.name = "AnalyticsError";
+  }
+}
 
 /** 部署相关的用量来源，由入口文件注入。 */
 export interface UsageDeps {
@@ -53,18 +65,30 @@ export async function fetchCloudUsage(
       : []),
   ];
   const query = `query($account:String!,$today:Date!,$month:Date!){viewer{accounts(filter:{accountTag:$account}){${datasets.join(" ")}}}}`;
-  const res = await fetchFn(GRAPHQL_URL, {
-    method: "POST",
-    headers: { authorization: `Bearer ${config.token}`, "content-type": "application/json" },
-    body: JSON.stringify({ query, variables: { account: config.accountId, today, month } }),
-  });
+  let res: Response;
+  try {
+    res = await fetchFn(GRAPHQL_URL, {
+      method: "POST",
+      headers: { authorization: `Bearer ${config.token}`, "content-type": "application/json" },
+      body: JSON.stringify({ query, variables: { account: config.accountId, today, month } }),
+      signal: AbortSignal.timeout(ANALYTICS_TIMEOUT_MS),
+    });
+  } catch (error) {
+    if (error instanceof Error && (error.name === "TimeoutError" || error.name === "AbortError"))
+      throw new AnalyticsError("timeout", "账户分析查询超时，请稍后刷新。");
+    throw new AnalyticsError("unavailable", "无法连接 Cloudflare 账户分析，请稍后刷新。");
+  }
   const body = (await res.json().catch(() => null)) as {
     data?: { viewer?: { accounts?: Record<string, Group[] | undefined>[] } };
     errors?: { message: string }[] | null;
   } | null;
-  if (!res.ok || body?.errors?.length) throw new Error(body?.errors?.[0]?.message ?? `HTTP ${res.status}`);
+  const upstream = body?.errors?.[0]?.message ?? `HTTP ${res.status}`;
+  if (res.status === 401 || res.status === 403 || /authoriz|authenticat|permission/i.test(body?.errors?.[0]?.message ?? ""))
+    throw new AnalyticsError("auth", "分析令牌无效或没有「帐户分析：读取」权限。");
+  if (!res.ok || body?.errors?.length || !body?.data)
+    throw new AnalyticsError("unavailable", `Cloudflare 账户分析暂时不可用（${upstream}），请稍后刷新。`);
   const account = body?.data?.viewer?.accounts?.[0];
-  if (!account) throw new Error("account not found");
+  if (!account) throw new AnalyticsError("account", "找不到这个 Cloudflare 账户，请检查 CLOUDFLARE_ACCOUNT_ID。");
 
   const total = (groups: Group[] | undefined, field: string, onlyToday = false) =>
     (groups ?? []).reduce((n, g) => (onlyToday && g.dimensions.date !== today ? n : n + (g.sum[field] ?? 0)), 0);
@@ -113,7 +137,8 @@ export function createUsageRoutes() {
         analytics.data = await fetchCloudUsage(usage.analytics, runtime, new Date(), fetchFn);
       } catch (error) {
         console.error(JSON.stringify({ message: "usage analytics failed", error: String(error) }));
-        analytics = { configured: true, error: String(error instanceof Error ? error.message : error) };
+        const message = error instanceof AnalyticsError ? error.message : "账户分析查询失败，请稍后刷新。";
+        analytics = { configured: true, error: message };
       }
     }
     return c.json({
