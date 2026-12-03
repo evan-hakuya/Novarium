@@ -6,6 +6,7 @@ import { fetchDefaultProcessOptions, processOptionsQueryKey, saveDefaultProcessO
 import { AiSettingsCard } from "@/components/ai-settings-card";
 import { CleaningStepsForm, STEPS } from "@/components/process-options-form";
 import { ScrapeSettingsCard } from "@/components/scrape-settings-card";
+import { UsageCard } from "@/components/usage-card";
 import { Button } from "@/components/ui/button";
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
 import { Input } from "@/components/ui/input";
@@ -169,6 +170,7 @@ export function SettingsPage() {
       </Card>
       <AiSettingsCard />
       <ScrapeSettingsCard />
+      <UsageCard />
     </div>
   );
 }

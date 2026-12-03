@@ -1,6 +1,6 @@
 import { createReadStream, createWriteStream } from "node:fs";
-import { mkdir, rm, stat, writeFile } from "node:fs/promises";
-import { dirname, resolve, sep } from "node:path";
+import { mkdir, readdir, rm, stat, writeFile } from "node:fs/promises";
+import { dirname, join, relative, resolve, sep } from "node:path";
 import { Readable, Writable } from "node:stream";
 import type { ByteRange, StorageProvider } from "./types";
 
@@ -46,6 +46,15 @@ export function createFsStorage(root: string): StorageProvider {
         return s.isFile() ? s.size : null;
       } catch {
         return null;
+      }
+    },
+    async *list(prefix) {
+      const entries = await readdir(base, { recursive: true, withFileTypes: true }).catch(() => []);
+      for (const entry of entries) {
+        if (!entry.isFile()) continue;
+        const path = join(entry.parentPath, entry.name);
+        const key = relative(base, path).split(sep).join("/");
+        if (key.startsWith(prefix)) yield { key, size: (await stat(path)).size };
       }
     },
   };

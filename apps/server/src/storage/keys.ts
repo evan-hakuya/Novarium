@@ -8,5 +8,13 @@ export const coverKey = (bookId: string, uploadId: string) => `books/${bookId}/c
 export const currentOriginalKey = (book: { id: string; originalKey: string | null }) => book.originalKey ?? originalKey(book.id);
 export const versionTextKey = (bookId: string, versionId: string) => `books/${bookId}/versions/${versionId}.txt`;
 
+/** 对象属于哪一类文件，用于统计占用空间。 */
+export function keyKind(key: string): "original" | "text" | "cover" | "other" {
+  if (/^books\/[^/]+\/(original|originals\/[^/]+)$/.test(key)) return "original";
+  if (/^books\/[^/]+\/versions\//.test(key)) return "text";
+  if (/^books\/[^/]+\/covers\//.test(key)) return "cover";
+  return "other";
+}
+
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/;
 export const isUuid = (s: string) => UUID.test(s);

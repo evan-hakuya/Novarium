@@ -1,4 +1,5 @@
-import { existsSync, mkdirSync } from "node:fs";
+import { existsSync, mkdirSync, statSync } from "node:fs";
+import { statfs } from "node:fs/promises";
 import { join, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 import Database from "better-sqlite3";
@@ -36,6 +37,22 @@ const deps: AppDeps = {
   storage: createFsStorage(join(dataDir, "books")),
   // 设置 WORKERS_AI_ACCOUNT_ID 与 WORKERS_AI_TOKEN 后，经 REST 接口调用 Workers AI。
   ai: createAiClient({ accountId: process.env.WORKERS_AI_ACCOUNT_ID, token: process.env.WORKERS_AI_TOKEN }),
+  usage: {
+    // 数据库文件加上 WAL 与共享内存文件。
+    databaseBytes: async () =>
+      ["", "-wal", "-shm"].reduce((n, suffix) => {
+        const path = join(dataDir, `novarium.db${suffix}`);
+        return n + (existsSync(path) ? statSync(path).size : 0);
+      }, 0),
+    disk: async () => {
+      const s = await statfs(dataDir);
+      return { free: s.bavail * s.bsize, total: s.blocks * s.bsize };
+    },
+    analytics:
+      process.env.CLOUDFLARE_ACCOUNT_ID && process.env.CLOUDFLARE_ANALYTICS_TOKEN
+        ? { accountId: process.env.CLOUDFLARE_ACCOUNT_ID, token: process.env.CLOUDFLARE_ANALYTICS_TOKEN }
+        : null,
+  },
   ownerPassword: process.env.OWNER_PASSWORD || undefined,
   // better-sqlite3 是同步驱动：在一个事务中依次执行。
   batch: async (queries) => {
