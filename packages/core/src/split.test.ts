@@ -70,6 +70,12 @@ describe("splitChapters", () => {
       ["第2话 继续", 2],
       ["第三话", 3],
     ]);
+    // 「1.」式标题里的「二话」不是序号；「第一话题」不是标题。
+    const listed = ["11. 开始", "　　内容。", "12. 二话不说", "　　内容。", "第一话题是天气", "　　内容。"].join("\n");
+    expect(splitChapters(listed, builtin).map((c) => [c.title, c.number])).toEqual([
+      ["11. 开始", 11],
+      ["12. 二话不说", 12],
+    ]);
   });
 
   it("does not treat decimals, thousands or times as numbered titles", () => {
