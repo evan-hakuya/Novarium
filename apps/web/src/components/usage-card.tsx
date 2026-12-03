@@ -1,5 +1,6 @@
+import { useState, type ReactNode } from "react";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
-import { ExternalLink, Info, RefreshCw } from "lucide-react";
+import { ChartBarBig, ChartPie, ExternalLink, Info, RefreshCw } from "lucide-react";
 import { describeError, formatBytes } from "@/api/books";
 import {
   ANALYTICS_TOKEN_URL,
@@ -16,6 +17,7 @@ import {
 } from "@/api/usage";
 import { Button } from "@/components/ui/button";
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
+import { Segmented } from "@/components/ui/segmented";
 import { cn } from "@/lib/utils";
 
 const plans: { value: UsagePlan; label: string }[] = [
@@ -24,6 +26,13 @@ const plans: { value: UsagePlan; label: string }[] = [
 ];
 
 const format = (m: Meter, n: number) => (m.unit === "bytes" ? formatBytes(n) : n.toLocaleString("zh-CN"));
+
+type View = "bars" | "rings";
+const VIEW_KEY = "novarium.usage.view";
+const views: { value: View; label: ReactNode }[] = [
+  { value: "bars", label: <><ChartBarBig aria-hidden />条形</> },
+  { value: "rings", label: <><ChartPie aria-hidden />圆环</> },
+];
 
 /** 设置页的「用量」：存储占用与 Cloudflare 账户的调用量，对照所选层级的额度。 */
 export function UsageCard() {
@@ -43,6 +52,21 @@ export function UsageCard() {
   });
   const data = usage.data;
   const cloudflare = data?.runtime === "cloudflare";
+  const [view, setView] = useState<View>(() => {
+    try {
+      return localStorage.getItem(VIEW_KEY) === "rings" ? "rings" : "bars";
+    } catch {
+      return "bars"; // 浏览器禁用存储时用默认样式。
+    }
+  });
+  const chooseView = (next: View) => {
+    setView(next);
+    try {
+      localStorage.setItem(VIEW_KEY, next);
+    } catch {
+      // 存不下时只在本次页面生效。
+    }
+  };
 
   return (
     <Card>
@@ -54,23 +78,13 @@ export function UsageCard() {
       </CardHeader>
       <CardContent className="flex flex-col gap-4">
         <div className="flex flex-wrap items-center gap-3">
-          <div role="group" aria-label="Cloudflare 层级" className="inline-flex rounded-md border p-0.5">
-            {plans.map((p) => (
-              <button
-                key={p.value}
-                type="button"
-                aria-pressed={data?.plan === p.value}
-                disabled={!data || plan.isPending}
-                onClick={() => data?.plan !== p.value && plan.mutate(p.value)}
-                className={cn(
-                  "rounded-sm px-3 py-1 text-sm transition-colors disabled:opacity-50",
-                  data?.plan === p.value ? "bg-primary text-primary-foreground" : "text-muted-foreground hover:text-foreground",
-                )}
-              >
-                {p.label}
-              </button>
-            ))}
-          </div>
+          <Segmented
+            label="Cloudflare 层级"
+            options={plans}
+            value={data?.plan}
+            onChange={(next) => plan.mutate(next)}
+            disabled={!data || plan.isPending}
+          />
           <Button variant="outline" size="sm" disabled={usage.isFetching} onClick={() => void usage.refetch()}>
             <RefreshCw className={cn(usage.isFetching && "animate-spin")} aria-hidden />
             刷新
@@ -80,6 +94,9 @@ export function UsageCard() {
               {describeError(plan.error)}
             </span>
           )}
+          <div className="ml-auto">
+            <Segmented label="显示样式" options={views} value={view} onChange={chooseView} />
+          </div>
         </div>
         {usage.isError && (
           <p role="alert" className="text-sm text-destructive">
@@ -88,14 +105,22 @@ export function UsageCard() {
         )}
         {!data && usage.isPending && <p className="text-sm text-muted-foreground">加载中</p>}
         {data && (
-          <div className="flex flex-col gap-5">
+          // 圆环视图里各组并排，放不下再换行，用满横向空间。
+          <div className={view === "rings" ? "flex flex-wrap gap-x-10 gap-y-6" : "flex flex-col gap-5"}>
             {usageGroups(data, data.plan).map((group, i) => (
               <section key={group.title} aria-labelledby={`usage-group-${i}`} className="flex flex-col gap-2">
                 <h3 id={`usage-group-${i}`} className="border-b pb-1 text-sm font-semibold">
                   {group.title}
                 </h3>
                 {group.error && <p className="text-sm text-destructive">查询失败：{group.error}</p>}
-                {group.meters.length > 0 && (
+                {group.meters.length > 0 && view === "rings" && (
+                  <ul className="flex flex-wrap gap-4">
+                    {group.meters.map((m) => (
+                      <MeterRing key={m.label} meter={m} />
+                    ))}
+                  </ul>
+                )}
+                {group.meters.length > 0 && view === "bars" && (
                   <ul className="flex flex-col gap-3">
                     {group.meters.map((m) => (
                       <MeterRow key={m.label} meter={m} />
@@ -170,9 +195,28 @@ function TokenGuide({ cloudflare }: { cloudflare: boolean }) {
   );
 }
 
-function MeterRow({ meter }: { meter: Meter }) {
+/** 条形与圆环共用：占比、是否超过 80%、画出的比例（用过就至少 1%），以及 meter 的无障碍属性。 */
+function meterFill(meter: Meter) {
   const ratio = meter.limit ? meter.used / meter.limit : null;
-  const high = ratio !== null && ratio >= 0.8;
+  return {
+    ratio,
+    high: ratio !== null && ratio >= 0.8,
+    shown: ratio === null ? 0 : Math.min(1, Math.max(ratio, meter.used > 0 ? 0.01 : 0)),
+    aria:
+      ratio === null
+        ? {}
+        : {
+            role: "meter",
+            "aria-label": meter.label,
+            "aria-valuemin": 0,
+            "aria-valuemax": meter.limit!,
+            "aria-valuenow": Math.min(meter.used, meter.limit!),
+          },
+  };
+}
+
+function MeterRow({ meter }: { meter: Meter }) {
+  const { ratio, high, shown, aria } = meterFill(meter);
   return (
     <li className="flex flex-col gap-1">
       <div className="flex flex-wrap items-baseline justify-between gap-x-3 text-sm">
@@ -183,19 +227,59 @@ function MeterRow({ meter }: { meter: Meter }) {
         </span>
       </div>
       {ratio !== null && (
-        <div
-          role="meter"
-          aria-label={meter.label}
-          aria-valuemin={0}
-          aria-valuemax={meter.limit!}
-          aria-valuenow={Math.min(meter.used, meter.limit!)}
-          className="h-1.5 overflow-hidden rounded-full bg-muted"
-        >
+        <div {...aria} className="h-1.5 overflow-hidden rounded-full bg-muted">
           <div
             className={cn("h-full rounded-full", high ? "bg-amber-500" : "bg-primary")}
-            style={{ width: `${Math.min(100, Math.max(ratio * 100, meter.used > 0 ? 1 : 0))}%` }}
+            style={{ width: `${shown * 100}%` }}
           />
         </div>
+      )}
+      <span className="text-xs text-muted-foreground">{meter.note}</span>
+    </li>
+  );
+}
+
+const RADIUS = 34;
+const CIRCUMFERENCE = 2 * Math.PI * RADIUS;
+
+/** 圆环里的百分比；很小但不是 0 时写「<1%」，免得看起来像没用过。 */
+const percentText = (ratio: number) => (ratio > 0 && ratio < 0.01 ? "<1%" : `${Math.round(ratio * 100)}%`);
+
+function MeterRing({ meter }: { meter: Meter }) {
+  const { ratio, high, shown, aria } = meterFill(meter);
+  return (
+    <li className="flex w-32 flex-col items-center gap-1.5 text-center">
+      <div {...aria} className="relative size-24">
+        <svg viewBox="0 0 80 80" className="size-full -rotate-90" aria-hidden>
+          <circle cx="40" cy="40" r={RADIUS} fill="none" strokeWidth="7" className="stroke-muted" />
+          {shown > 0 && (
+            <circle
+              cx="40"
+              cy="40"
+              r={RADIUS}
+              fill="none"
+              strokeWidth="7"
+              strokeLinecap="round"
+              strokeDasharray={`${shown * CIRCUMFERENCE} ${CIRCUMFERENCE}`}
+              className={high ? "stroke-amber-500" : "stroke-primary"}
+            />
+          )}
+        </svg>
+        <span
+          className={cn(
+            "absolute inset-0 flex items-center justify-center font-semibold tabular-nums",
+            ratio === null ? "px-2 text-xs" : "text-base",
+            high && "text-amber-700 dark:text-amber-400",
+          )}
+        >
+          {ratio === null ? format(meter, meter.used) : percentText(ratio)}
+        </span>
+      </div>
+      <span className="text-sm font-medium">{meter.label}</span>
+      {meter.limit !== null && (
+        <span className="text-xs tabular-nums text-muted-foreground">
+          {format(meter, meter.used)} / {format(meter, meter.limit)}
+        </span>
       )}
       <span className="text-xs text-muted-foreground">{meter.note}</span>
     </li>

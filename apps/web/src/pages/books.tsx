@@ -9,6 +9,7 @@ import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { Card, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
 import { Input } from "@/components/ui/input";
+import { Segmented } from "@/components/ui/segmented";
 import { cn } from "@/lib/utils";
 import {
   filterBooks,
@@ -115,24 +116,7 @@ export function BooksPage() {
           {/* 排序是三选一的分段控件（aria-pressed），不是切换面板的标签页；靠右放，筛选按钮变宽时不挤动它。 */}
           <div role="group" aria-label="排序" className="ml-auto hidden items-center gap-2 text-sm sm:flex">
             <span className="text-muted-foreground">排序</span>
-            <div className="inline-flex rounded-lg bg-muted p-[3px]">
-              {LIBRARY_SORTS.map((s) => (
-                <button
-                  key={s.value}
-                  type="button"
-                  aria-pressed={sort === s.value}
-                  className={cn(
-                    "h-7 rounded-md border border-transparent px-2.5 text-[0.8rem] font-medium whitespace-nowrap transition-colors outline-none focus-visible:border-ring focus-visible:ring-3 focus-visible:ring-ring/50 pointer-coarse:h-10",
-                    sort === s.value
-                      ? "bg-background text-foreground shadow-sm dark:border-input dark:bg-input/30"
-                      : "text-muted-foreground hover:text-foreground",
-                  )}
-                  onClick={() => chooseSort(s.value)}
-                >
-                  {s.label}
-                </button>
-              ))}
-            </div>
+            <Segmented options={LIBRARY_SORTS} value={sort} onChange={chooseSort} />
           </div>
           {/* 手机上排序收成下拉，和「筛选」同一行。 */}
           <label className="ml-auto flex items-center gap-2 text-sm text-muted-foreground sm:hidden">
