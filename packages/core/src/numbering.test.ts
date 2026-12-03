@@ -111,6 +111,34 @@ describe("numberTypo fix", () => {
     expect(findNumberAnomalies(book.chapters)).toEqual([]);
   });
 
+  it("连续几章序号整体写错：逐章报笔误，全部修复后没有异常", async () => {
+    // 第 13–15 章写成了第 3–5 章：3、4、5 在前面已有，13–15 缺号。
+    const numbers = [1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 3, 4, 5, 16];
+    const body = ["第一段。", "第二段。"];
+    const manuscript = numbers.flatMap((n, i) => [`第${n}章 第${i}篇`, ...body]).join("\n");
+    const typos = findNumberAnomalies((await processManuscript(new TextEncoder().encode(manuscript), DEFAULT_PROCESS_OPTIONS)).chapters).filter(
+      (a) => a.kind === "numberTypo",
+    );
+    expect(typos.map((a) => a.kind === "numberTypo" && [a.number, a.expected])).toEqual([[3, 13], [4, 14], [5, 15]]);
+    const book = await processManuscript(new TextEncoder().encode(manuscript), { ...DEFAULT_PROCESS_OPTIONS, numberFixes: typos.map((a) => a.key) });
+    expect(book.chapters.map((c) => c.number)).toEqual([1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16]);
+    expect(findNumberAnomalies(book.chapters)).toEqual([]);
+  });
+
+  it("被整体挪走的几章（序号没有重复）是乱序，不是笔误", () => {
+    // 第 3–5 章挪到了第 12 章之后。
+    const list = chapters([1, 2, 6, 7, 8, 9, 10, 11, 12, 3, 4, 5, 13]);
+    expect(findNumberAnomalies(list).some((a) => a.kind === "numberTypo")).toBe(false);
+    expect(findNumberAnomalies(list).filter((a) => a.kind === "outOfOrder")).toHaveLength(3);
+  });
+
+  it("连续写错超过 10 章时不当作笔误", () => {
+    // 第 31–41 章写成了第 3–13 章（11 章）；同样的 10 章则是笔误。
+    const run = (n: number) => chapters([...Array.from({ length: 30 }, (_, i) => i + 1), ...Array.from({ length: n }, (_, i) => i + 3), 31 + n]);
+    expect(findNumberAnomalies(run(11)).some((a) => a.kind === "numberTypo")).toBe(false);
+    expect(findNumberAnomalies(run(10)).filter((a) => a.kind === "numberTypo")).toHaveLength(10);
+  });
+
   it("按卷分别检查：卷内序号从 1 开始不算异常，也不是推断的分卷边界", () => {
     const list = [
       { order: 0, number: 1, title: "第一章", volume: "第一卷" },
