@@ -89,6 +89,7 @@ CMYK 是从 RGB 直接换算的。印刷前要按色卡打样。
 
 - 浏览器图标：`apps/web/public/favicon.svg`（即 `guicang-seal-dark.svg`）、`favicon.ico`（16、32、48）、`apple-touch-icon.png`（180，红色满版底，系统自己裁圆角）。
 - 后台页头：`apps/web/src/assets/logo.svg` 与 `logo-dark.svg`，即 `guicang-horizontal.svg` 与 `guicang-horizontal-dark.svg`，高 28 px。手机宽度下只显示印章 `logo-seal.svg`（即 `guicang-seal-dark.svg`）。
+- 登录页：`apps/web/src/assets/logo-stacked.svg` 与 `logo-stacked-dark.svg`，即 `guicang-stacked.svg` 与 `guicang-stacked-dark.svg`，高 144 px，放在登录卡片上方。
 - README 页头：`guicang-horizontal-en.svg`，深色模式用 `guicang-horizontal-en-dark.svg`。
 
 替换标志时，这几处要一起改。

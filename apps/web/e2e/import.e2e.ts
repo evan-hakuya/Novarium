@@ -13,6 +13,7 @@ const PATTERN_BUDGET_MS = 10_000;
 
 const login = async (page: import("@playwright/test").Page) => {
   await page.goto("/login");
+  await expect(page.getByRole("img", { name: "Novarium 归藏" })).toBeVisible();
   await page.locator("#password").fill(OWNER_PASSWORD);
   await page.getByRole("button", { name: "登录" }).click();
   await expect(page).not.toHaveURL(/\/login/);
