@@ -1,4 +1,5 @@
 import { useEffect, useId, useMemo, useRef, useState } from "react";
+import { ArrowLeftIcon } from "lucide-react";
 import { useQuery } from "@tanstack/react-query";
 import { getRouteApi, Link } from "@tanstack/react-router";
 import type { ProcessOptions } from "@novarium/core";
@@ -66,8 +67,9 @@ function BookDetail({ bookId, data }: { bookId: string; data: BookDetailData }) 
 
   return (
     <div className="flex flex-col gap-4">
-      <Link to="/" className="text-sm text-muted-foreground hover:underline">
-        ← 书库
+      <Link to="/" className="flex w-fit items-center gap-1 text-sm text-muted-foreground hover:underline">
+        <ArrowLeftIcon aria-hidden className="size-4" />
+        书库
       </Link>
       {importedNotice && (
         <div

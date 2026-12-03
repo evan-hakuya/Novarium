@@ -1,4 +1,5 @@
 import { useState, type KeyboardEvent } from "react";
+import { XIcon } from "lucide-react";
 import { Badge } from "@/components/ui/badge";
 
 /** 可增删的短文本列表，例如标签与别名。回车或逗号添加，输入框为空时退格删除最后一个。 */
@@ -36,7 +37,7 @@ export function ChipInput({
         <Badge key={value} variant="secondary" className="gap-1">
           {value}
           <button type="button" aria-label={`${removeLabel} ${value}`} onClick={() => onChange(values.filter((v) => v !== value))}>
-            ×
+            <XIcon aria-hidden className="size-3" />
           </button>
         </Badge>
       ))}

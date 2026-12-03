@@ -1,7 +1,7 @@
 import { useEffect, useMemo, useState } from "react";
 import { useQuery } from "@tanstack/react-query";
 import { Link } from "@tanstack/react-router";
-import { Check, ChevronDown, X } from "lucide-react";
+import { Check, ChevronDown, Info, TriangleAlert, X } from "lucide-react";
 import { booksQueryKey, describeError, fetchBooks, formatBytes, type BookSummary } from "@/api/books";
 import { formatDate } from "@/api/scrape";
 import { BookCover } from "@/components/book-metadata";
@@ -280,13 +280,14 @@ function HealthLine({ book }: { book: BookSummary }) {
     <>
       {warnings.length > 0 && (
         <span className="text-amber-700 dark:text-amber-400">
-          <span aria-hidden>⚠ </span>
+          <TriangleAlert aria-hidden className="mr-1 inline size-3.5 align-[-2px]" />
           {warnings.join("；")}
         </span>
       )}
       {notes.length > 0 && (
         <span>
-          <span aria-hidden>ⓘ </span>供参考：{notes.join("、")}
+          <Info aria-hidden className="mr-1 inline size-3.5 align-[-2px]" />
+          供参考：{notes.join("、")}
         </span>
       )}
     </>

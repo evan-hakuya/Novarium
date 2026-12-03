@@ -1,5 +1,5 @@
 import { createContext, useContext, useEffect, useMemo, useRef, useState, type ReactNode } from "react";
-import { ChevronRightIcon } from "lucide-react";
+import { ArrowLeftIcon, ChevronRightIcon, InfoIcon, TriangleAlertIcon } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { cn } from "@/lib/utils";
 
@@ -201,7 +201,8 @@ export function ChapterBrowser({
       >
         {/* 正文加载中或出错时没有吸底工具栏，用此按钮返回章节列表；有吸底工具栏时由 CSS 隐藏。 */}
         <Button data-fallback-back variant="ghost" size="sm" className="-ml-2 mb-2 pointer-coarse:h-11 md:hidden" onClick={() => setReading(false)}>
-          ← 章节列表
+          <ArrowLeftIcon aria-hidden />
+          章节列表
         </Button>
         <BackToListContext.Provider value={() => setReading(false)}>
           {current && (
@@ -220,10 +221,10 @@ export function ChapterBrowser({
 
 const without = (set: ReadonlySet<number>, value: number) => new Set([...set].filter((s) => s !== value));
 
-/** 异常提示：屏幕上显示 ⚠，读屏软件读出 label。 */
+/** 异常提示：屏幕上显示警告图标，读屏软件读出 label。 */
 const WarningMark = ({ label }: { label: string }) => (
   <>
-    <span aria-hidden>⚠ </span>
+    <TriangleAlertIcon aria-hidden className="mr-1 inline size-3.5 align-[-2px]" />
     <span className="sr-only">{label}</span>
   </>
 );
@@ -231,7 +232,7 @@ const WarningMark = ({ label }: { label: string }) => (
 /** 只供参考的异常：中性颜色，不用警告符号。 */
 const InfoMark = () => (
   <>
-    <span aria-hidden className="text-muted-foreground">ⓘ </span>
+    <InfoIcon aria-hidden className="mr-1 inline size-3.5 align-[-2px] text-muted-foreground" />
     <span className="sr-only">供参考</span>
   </>
 );
@@ -347,7 +348,8 @@ export function ChapterText({ text, highlight }: { text: string; highlight?: str
       <div className="flex items-center gap-2">
         {backToList && (
           <Button variant="ghost" size="sm" className="-ml-2 pointer-coarse:h-11 md:hidden" onClick={backToList}>
-            ← 章节列表
+            <ArrowLeftIcon aria-hidden />
+            章节列表
           </Button>
         )}
         <span>本章 {text.length.toLocaleString()} 字</span>

@@ -1,4 +1,5 @@
 import { useCallback, useEffect, useMemo, useState } from "react";
+import { ArrowLeftIcon } from "lucide-react";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { getRouteApi, Link, useNavigate } from "@tanstack/react-router";
 import type { ProcessOptions } from "@novarium/core";
@@ -99,8 +100,9 @@ export function ReprocessPage() {
 
   return (
     <div className="flex flex-col gap-4">
-      <Link to="/books/$bookId" params={{ bookId }} className="text-sm text-muted-foreground hover:underline">
-        ← {current.book.title}
+      <Link to="/books/$bookId" params={{ bookId }} className="flex w-fit items-center gap-1 text-sm text-muted-foreground hover:underline">
+        <ArrowLeftIcon aria-hidden className="size-4" />
+        {current.book.title}
       </Link>
       <h1 className="font-heading text-3xl font-semibold tracking-tight">重新整理</h1>
       <p className="text-sm text-muted-foreground">
