@@ -294,6 +294,31 @@ export const collapseDuplicateChapterTitles = (lines: string[]): string[] => {
   return lines.filter((_, i) => !drop.has(i));
 };
 
+const CIRCLED = "①②③④⑤⑥⑦⑧⑨";
+const CHINESE_DIGITS = "一二三四五六七八九";
+const CHINESE_NUMERAL = /[〇零一二两三四五六七八九十百千万]/;
+/** 行首「第…章」这类行的序号部分，含带圈数字时才处理。不跨行。 */
+const circledTitleRegex = /^([ \t　]*第)([\d〇零一二两三四五六七八九十百千万①-⑨]{1,10})(?=[ \t]*[章节回话卷集部篇幕])(.*)$/gm;
+
+/**
+ * Novarium 本地补充：标题序号里的带圈数字（「第7⑨章」「第⑨十⑨章」）换成普通数字。
+ * 挨着中文数字的换成中文数字（⑨十⑨ → 九十九），否则换成阿拉伯数字（7⑨ → 79）。
+ * 换完仍是章节标题才采用，「第①集团军……」这类正文不动。
+ */
+export const normalizeCircledTitleNumbers = (text: string): string =>
+  text.replace(circledTitleRegex, (line, head: string, num: string, rest: string) => {
+    if (!/[①-⑨]/.test(num)) return line;
+    const chars = [...num];
+    const isChinese = (c: string | undefined) => !!c && CHINESE_NUMERAL.test(c);
+    const out = chars.map((c, i) => {
+      const k = CIRCLED.indexOf(c);
+      if (k < 0) return c;
+      return isChinese(chars[i - 1]) || isChinese(chars[i + 1]) ? CHINESE_DIGITS[k] : String(k + 1);
+    });
+    const next = head + out.join("") + rest;
+    return isChapterTitleLine(next) ? next : line;
+  });
+
 export interface NovelFormatOptions {
   enableChapterSplit: boolean;
   filterText: string;
@@ -318,6 +343,7 @@ export const formatNovelText = async (text: string, opts: NovelFormatOptions): P
 
   // 全角字符转半角
   processedInput = toHalfWidth(processedInput);
+  processedInput = normalizeCircledTitleNumbers(processedInput);
 
   // 排版标签先转断点，再做广告清理：让广告判据看到的是干净文本，
   // 而 <img> 等白名单外标签仍在，stripAdLines 的"标签内不下刀"守卫继续生效。
