@@ -329,6 +329,32 @@ test("volumes fold their chapters and unfold on a jump", async ({ page }) => {
   await expect(page.getByText("当前 4 章 · 2 卷 → 新版本 4 章 · 2 卷 · 整理后", { exact: false })).toBeVisible({ timeout: 60_000 });
 });
 
+test("searches titles and text and jumps to the highlighted match", async ({ page }) => {
+  // 第2章很长，搜索词在第 2 页，跳转后要打开这一页并高亮。
+  const filler = Array.from({ length: 1500 }, (_, k) => `　　填充第${k}段，没有要找的词。`).join("\n");
+  const text = ["第1章 灯塔", "　　正文。", "第2章 海边", filler, "　　远处有一座旧灯塔。", "第3章 归来", "　　正文。"].join("\n");
+  await login(page);
+  await page.goto("/import");
+  await page.locator("#file").setInputFiles({ name: "搜索测试.txt", mimeType: "text/plain", buffer: Buffer.from(text) });
+  await expect(page.getByText("3 章 · 整理后")).toBeVisible({ timeout: 60_000 });
+
+  await page.getByRole("searchbox", { name: "搜索章节标题和正文" }).fill("灯塔");
+  await page.getByRole("button", { name: "搜索", exact: true }).click();
+  await expect(page.getByText("找到 2 处")).toBeVisible();
+  const results = page.getByRole("search").locator("xpath=following-sibling::div");
+  await results.getByRole("button", { name: /远处有一座旧灯塔/ }).click();
+  const article = page.locator("article[data-chapter-scroll]");
+  await expect(article.locator("h2")).toHaveText("第2章 海边");
+  await expect(article.locator("mark[data-highlight]")).toHaveText("灯塔");
+  await expect(article.locator("mark[data-highlight]")).toBeInViewport();
+  await expect(article.getByText(/第 2 \/ \d+ 页/)).toBeVisible();
+
+  await results.getByRole("button", { name: /章节标题/ }).click();
+  await expect(article.locator("h2")).toHaveText("第1章 灯塔");
+  await expect(article.locator("mark[data-highlight]")).toHaveCount(0);
+  await expect(results.getByRole("button", { name: /章节标题/ }).locator("mark")).toHaveText("灯塔");
+});
+
 test("a chapter number typo is fixed by rewriting the title number", async ({ page }) => {
   // 两个第六章、没有第七章：第二个第六章应为第七章。每章两行正文，避免清洗合并重复标题。
   const body = ["　　第一段。", "　　第二段。"];
