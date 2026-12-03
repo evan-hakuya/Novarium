@@ -7,6 +7,8 @@ import { DEFAULT_PROCESS_OPTIONS, findCandidateLines, findNumberAnomalies, proce
 
 const DIR = process.env.NOVARIUM_SAMPLES;
 const BASELINE = DIR && join(DIR, "baseline.json");
+/** 编号对照表 `{ "S01": { "file": "…" } }`：表格用编号代替文件名，表格可以贴进 PR；下面的 -/+ 行是原文标题，只在本机看（docs/agents/import-samples.md）。 */
+const MAP = DIR && join(DIR, "samples-map.json");
 /** 每本书最多列出多少条有变化的章节标题。 */
 const MAX_DIFF = 30;
 
@@ -63,6 +65,10 @@ test("diffTitles 按出现次数比较", () => {
 test.skipIf(!DIR || !existsSync(DIR))("samples", async () => {
   const files = readdirSync(DIR!).filter((f) => f.endsWith(".txt")).sort();
   expect(files.length).toBeGreaterThan(0);
+  const map: Record<string, { file: string }> = existsSync(MAP!) ? JSON.parse(readFileSync(MAP!, "utf8")) : {};
+  const codes = new Map(Object.entries(map).map(([code, { file }]) => [file, code]));
+  // 没有编号的书显示文件名，补进对照表之前不要贴出去。
+  const label = (file: string) => codes.get(file) ?? `（未编号）${file}`;
   const baseline: Record<string, Result> = existsSync(BASELINE!) ? JSON.parse(readFileSync(BASELINE!, "utf8")) : {};
   const current: Record<string, Result> = {};
   const rows: string[] = [];
@@ -75,17 +81,17 @@ test.skipIf(!DIR || !existsSync(DIR))("samples", async () => {
     const countKeys = Object.keys(counts) as (keyof typeof counts)[];
     keys = countKeys;
     const moved = (k: keyof typeof counts) => !!b && b[k] !== r[k];
-    rows.push([file, ...countKeys.map((k) => (moved(k) ? `${b![k]}→${r[k]}` : String(r[k])))].join("\t"));
+    rows.push([label(file), ...countKeys.map((k) => (moved(k) ? `${b![k]}→${r[k]}` : String(r[k])))].join("\t"));
     const diff = b ? diffTitles(b.titles, titles) : [];
     if (!b || diff.length || countKeys.some(moved)) changed++;
     if (diff.length) rows.push(...diff.slice(0, MAX_DIFF).map((d) => `    ${d}`), ...(diff.length > MAX_DIFF ? [`    …共 ${diff.length} 条`] : []));
   }
   // 基线里有、样本目录里已经没有的书。
   for (const file of Object.keys(baseline).filter((f) => !files.includes(f))) {
-    rows.push(`- ${file}（已不在样本目录中）`);
+    rows.push(`- ${label(file)}（已不在样本目录中）`);
     changed++;
   }
-  const header = ["file", ...keys].join("\t");
+  const header = ["sample", ...keys].join("\t");
   console.log([header, ...rows, `${changed} 本与基线不同${existsSync(BASELINE!) ? "" : "（还没有基线）"}`].join("\n"));
   if (process.env.UPDATE_BASELINE) writeFileSync(BASELINE!, JSON.stringify(current, null, 1));
 });

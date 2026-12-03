@@ -99,7 +99,7 @@ export const detectChapterUnit = (lines: string[]): string | null => {
     if (!t || [...t].length > CHAPTER_TITLE_MAX_LEN) continue;
     const head = t.match(chapterHeadRegex);
     if (!head) continue;
-    // 「第一部总结兼请假」是作者公告，不为「部」投票。
+    // 「第一部总结与请假」是作者公告，不为「部」投票。
     if (NOTICE_TITLE.test(t)) continue;
     // 句子样的不参与投票（它可能是正文，不是单位）。「章」要参与投票：
     // 竞技文里干净的「第N章」961 条、正文句的「第N节」里不带句号的也有 70 余条，

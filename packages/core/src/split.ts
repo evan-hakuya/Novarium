@@ -164,7 +164,7 @@ const MAIN_STYLE_SHARE = 0.9;
 
 /**
  * 主体用「第 N 章」写法的书中，「1.」「2.」式标题后面还有「第 N 章」标题时，多半是作者说明或正文里的列表项，
- * 不是章节：改为正文，返回这些行，作为可疑的候选行交给 AI 复核。结尾成串的「01.【药尘】」这类（后面没有「第 N 章」）保留。
+ * 不是章节：改为正文，返回这些行，作为可疑的候选行交给 AI 复核。结尾成串的「01.【某人】」这类（后面没有「第 N 章」）保留。
  * 本书正则命中的行保留。
  */
 function demoteMixedNumberTitles(lines: string[], kinds: Map<number, TitleKind>, custom: ((line: string) => boolean) | null): number[] {

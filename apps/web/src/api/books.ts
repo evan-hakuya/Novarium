@@ -95,7 +95,7 @@ export interface BookDetail {
     originalSize: number;
     /** 刮削来源（ADR 0006）。没有刮削过时为 null。 */
     scrapeSource: string | null;
-    /** 刮削源中的作品 ID，例如 qidian/1010868264。再次刮削时直接按它读取。 */
+    /** 刮削源中的作品 ID，例如 qidian/1000000001。再次刮削时直接按它读取。 */
     scrapeRef: string | null;
     scrapeUrl: string | null;
     scrapedAt: string | null;

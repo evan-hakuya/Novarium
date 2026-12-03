@@ -26,10 +26,10 @@ const KEY = "ds_test_0123456789abcdef";
 
 const book = {
   source: "qidian",
-  source_book_id: "1010868264",
-  url: "https://daosearch.io/book/qidian/1010868264",
-  title: { en: "Lord of the Mysteries", zh: "诡秘之主" },
-  author: { en: null, zh: "爱潜水的乌贼" },
+  source_book_id: "1000000001",
+  url: "https://daosearch.io/book/qidian/1000000001",
+  title: { en: "Lamp of Solitude", zh: "孤灯集" },
+  author: { en: null, zh: "钓鱼的海龟" },
   cover_url: "https://daosearch.io/covers/1.jpg",
   synopsis_zh: "蒸汽与机械的浪潮中……",
   tags: [{ en: "Mystery", zh: "悬疑" }, { en: null, zh: "克苏鲁" }],
@@ -39,8 +39,8 @@ const book = {
   genre: { en: "Eastern Fantasy", zh: "玄幻" },
   subgenre: { en: null, zh: "异世大陆" },
   other_names: [
-    { name: "诡秘之主", name_translated: null, kind: "source_alias", last_seen_at: "x" },
-    { name: null, name_translated: "LOTM", kind: "nickname", last_seen_at: "x" },
+    { name: "孤灯集", name_translated: null, kind: "source_alias", last_seen_at: "x" },
+    { name: null, name_translated: "LOS", kind: "nickname", last_seen_at: "x" },
     { name: "旧书名", name_translated: "Old", kind: "former", last_seen_at: "x" },
   ],
   updated_at: "2025-08-14T01:00:00Z",
@@ -51,7 +51,7 @@ const book = {
     { key: "vip", label: "VIP", value: true, value_label: "VIP" },
   ],
   mature: false,
-  source_url: "https://www.qidian.com/book/1010868264/",
+  source_url: "https://www.qidian.com/book/1000000001/",
   also_on: [
     { source: "zongheng", source_book_id: "1", url: "https://daosearch.io/zongheng/book/1/x" },
     { source: "qimao", source_book_id: "2", url: "javascript:alert(1)" },
@@ -84,10 +84,10 @@ const withSources = (respond: (url: string) => Response | Promise<Response>) => 
   new URL(url).pathname.endsWith("/sources") ? json(200, { data: sources }) : respond(url);
 
 const scraped = {
-  ref: "qidian/1010868264",
+  ref: "qidian/1000000001",
   url: book.url,
-  title: "诡秘之主",
-  author: "爱潜水的乌贼",
+  title: "孤灯集",
+  author: "钓鱼的海龟",
   intro: book.synopsis_zh,
   tags: ["悬疑", "克苏鲁"],
   coverUrl: book.cover_url,
@@ -97,7 +97,7 @@ const scraped = {
   released: { date: "2018-04-01", precision: "day", estimated: false },
   genre: "玄幻",
   subgenre: "异世大陆",
-  aliases: ["LOTM", "旧书名", "Lord of the Mysteries"],
+  aliases: ["LOS", "旧书名", "Lamp of Solitude"],
   authorEn: null,
   sourceUpdatedAt: "2025-08-14T01:00:00Z",
   facets: [
@@ -105,7 +105,7 @@ const scraped = {
     { key: "vip", label: "VIP", value: "VIP" },
   ],
   mature: false,
-  sourceUrl: "https://www.qidian.com/book/1010868264/",
+  sourceUrl: "https://www.qidian.com/book/1000000001/",
   alsoOn: [{ platform: "zongheng", url: "https://daosearch.io/zongheng/book/1/x" }],
   snapshot: {
     metrics: [
@@ -152,31 +152,31 @@ describe("DaoSearch 刮削源", () => {
   it("搜索只调用 /search，返回候选，不读取详情", async () => {
     const { url, title, author, cover_url, source, source_book_id } = book;
     const { calls, doFetch } = fakeFetch(() => json(200, { data: [{ source, source_book_id, url, title, author, cover_url }] }));
-    const results = await createDaoSearchSource(KEY, doFetch).search("诡秘 之主");
+    const results = await createDaoSearchSource(KEY, doFetch).search("孤灯 集");
     expect(calls).toHaveLength(1);
-    expect(new URL(calls[0]!.url).searchParams.get("q")).toBe("诡秘 之主");
-    expect(results).toEqual([{ ref: scraped.ref, url, title: "诡秘之主", author: "爱潜水的乌贼", coverUrl: cover_url, platform: "qidian" }]);
+    expect(new URL(calls[0]!.url).searchParams.get("q")).toBe("孤灯 集");
+    expect(results).toEqual([{ ref: scraped.ref, url, title: "孤灯集", author: "钓鱼的海龟", coverUrl: cover_url, platform: "qidian" }]);
   });
 
   it("搜索失败时按错误归类", async () => {
     const { doFetch } = fakeFetch(() => apiError(429, "quota_exceeded", { "retry-after": "600" }));
-    const error = await scrapeError(createDaoSearchSource(KEY, doFetch).search("诡秘"));
+    const error = await scrapeError(createDaoSearchSource(KEY, doFetch).search("孤灯"));
     expect(error.kind).toBe("quota");
     expect(error.retryAfterSeconds).toBe(600);
   });
 
   it("按 ID 读取作品，取中文的书名、作者、简介与标签", async () => {
     const { calls, doFetch } = fakeFetch(withSources(() => json(200, { data: book })));
-    const result = await createDaoSearchSource(KEY, doFetch).getBook("qidian/1010868264");
-    expect(calls[0]!.url).toBe(`${DAOSEARCH_BASE}/books/qidian/1010868264`);
+    const result = await createDaoSearchSource(KEY, doFetch).getBook("qidian/1000000001");
+    expect(calls[0]!.url).toBe(`${DAOSEARCH_BASE}/books/qidian/1000000001`);
     expect(result).toEqual(scraped);
   });
 
   it("快照：数据项用平台的中文名；/sources 读取失败时用英文名，刮削不受影响", async () => {
     const { doFetch } = fakeFetch((url) => (new URL(url).pathname.endsWith("/sources") ? apiError(503, "api_disabled") : json(200, { data: book })));
-    const result = await createDaoSearchSource(KEY, doFetch).getBook("qidian/1010868264");
+    const result = await createDaoSearchSource(KEY, doFetch).getBook("qidian/1000000001");
     expect(result.snapshot.metrics.map((m) => m.label)).toEqual(["Monthly votes", "Fans", "Unknown"]);
-    expect(result.title).toBe("诡秘之主");
+    expect(result.title).toBe("孤灯集");
   });
 
   it("快照：带上评分满分；没有快照数据的作品得到空快照", async () => {
@@ -198,7 +198,7 @@ describe("DaoSearch 刮削源", () => {
 
   it("快照：更新速度缺少数字时整体为 null", async () => {
     const { doFetch } = fakeFetch(withSources(() => json(200, { data: { ...book, pace: { paused: false } } })));
-    expect((await createDaoSearchSource(KEY, doFetch).getBook("qidian/1010868264")).snapshot.pace).toBeNull();
+    expect((await createDaoSearchSource(KEY, doFetch).getBook("qidian/1000000001")).snapshot.pace).toBeNull();
   });
 
   it("拒绝格式不对的作品 ID，不发请求", async () => {
@@ -259,7 +259,7 @@ describe("DaoSearch 响应缓存", () => {
     };
     return { rows, cache, now: () => clock, advance: (ms: number) => (clock += ms) };
   }
-  const PATH = "/books/qidian/1010868264";
+  const PATH = "/books/qidian/1000000001";
 
   it("缓存未过期时不发请求", async () => {
     const mem = memoryCache();
@@ -320,7 +320,7 @@ describe("DaoSearch 响应缓存", () => {
     const { doFetch } = fakeFetch(() => apiError(503, "api_disabled"));
     const source = createDaoSearchSource(KEY, doFetch, { cache: mem.cache, now: mem.now });
     expect((await scrapeError(source.getBook(scraped.ref))).kind).toBe("unavailable");
-    expect((await scrapeError(source.search("诡秘"))).kind).toBe("unavailable");
+    expect((await scrapeError(source.search("孤灯"))).kind).toBe("unavailable");
     expect(mem.rows.size).toBe(0);
   });
 
@@ -346,7 +346,7 @@ describe("DaoSearch 响应缓存", () => {
     mem.advance(DAOSEARCH_CACHE_MS);
     expect(await source.bookStatus(scraped.ref)).toBe("stale");
     expect(calls).toHaveLength(requests);
-    expect(await createDaoSearchSource(KEY, doFetch).searchStatus("诡秘")).toBe("none");
+    expect(await createDaoSearchSource(KEY, doFetch).searchStatus("孤灯")).toBe("none");
   });
 
   it("详情的缓存状态也看 /sources；格式不对的缓存当作没有", async () => {

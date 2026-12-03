@@ -175,7 +175,7 @@ function toBook(book: DaoSearchBook, info: PlatformInfo | null): ScrapedBook {
   };
 }
 
-/** ref 的格式是「平台/作品 ID」，例如 qidian/1010868264。 */
+/** ref 的格式是「平台/作品 ID」，例如 qidian/1000000001。 */
 function parseRef(ref: string): { platform: string; id: string } {
   const slash = ref.indexOf("/");
   const platform = ref.slice(0, slash);

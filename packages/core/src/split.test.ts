@@ -117,8 +117,8 @@ describe("splitChapters", () => {
     const marked = findCandidateLines(text, builtin).filter((c) => c.rule === "body");
     expect(marked.map((c) => [c.text, c.suspicious])).toEqual([["1.纪念日是她的回合", true], ["2.清野没打算插手，是母亲的安排", true]]);
     // 结尾成串、后面没有「第 N 章」的仍是章节；本书正则命中的也保留；只用本书正则时不降级。
-    const tail = [...main, "01.【药尘】", "　　内容。", "02.【萧炎】", "　　内容。"].join("\n");
-    expect(splitChapters(tail, builtin).map((c) => c.title).slice(-2)).toEqual(["01.【药尘】", "02.【萧炎】"]);
+    const tail = [...main, "01.【某人】", "　　内容。", "02.【另一人】", "　　内容。"].join("\n");
+    expect(splitChapters(tail, builtin).map((c) => c.title).slice(-2)).toEqual(["01.【某人】", "02.【另一人】"]);
     expect(splitChapters(text, { chapterPattern: "^1\\." }).map((c) => c.title)).toContain("1.纪念日是她的回合");
     expect(splitChapters(text, { chapterPattern: "^(第\\d+章|\\d\\.)", chapterPatternMode: "replace" }).map((c) => c.title)).toContain("1.纪念日是她的回合");
     // 「1.」写法不占少数时不降级。
@@ -140,10 +140,10 @@ describe("splitChapters", () => {
   });
 
   it("does not assign a body chapter number to numbered extras", () => {
-    const text = "第一章 开始\n番外：最喜欢的一章\n内容。";
+    const text = "第一章 开始\n番外：某天的午后\n内容。";
     expect(splitChapters(text, builtin).map((c) => [c.title, c.number])).toEqual([
       ["第一章 开始", 1],
-      ["番外：最喜欢的一章", null],
+      ["番外：某天的午后", null],
     ]);
   });
 
@@ -245,7 +245,7 @@ describe("splitChapters", () => {
       "　　正文。",
       "第二章 梦",
       "　　（第一部完）",
-      "第一部总结兼请假（求月票）",
+      "第一部总结与请假（求月票）",
       "　　感谢大家。",
       "第二部 无面人",
       "第一章 新生",
@@ -260,7 +260,7 @@ describe("splitChapters", () => {
     expect(splitChapters(text, builtin).map((c) => [c.title, c.number, c.volume])).toEqual([
       ["第一章 绯红", 1, null],
       ["第二章 梦", 2, null],
-      ["第一部总结兼请假（求月票）", null, null],
+      ["第一部总结与请假（求月票）", null, null],
       ["第一章 新生", 1, "第二部 无面人"],
       ["第二章 尾声", 2, "第二部 无面人"],
       ["完本感言!", null, "第二部 无面人"],
