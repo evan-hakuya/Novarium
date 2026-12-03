@@ -214,6 +214,9 @@ const kindText: Record<string, string> = {
   network: "无法连接 DaoSearch",
 };
 
+/** 刮削错误类型的文字。 */
+export const scrapeKindText = (kind: string) => kindText[kind] ?? kindText.unavailable;
+
 /** 刮削请求失败的原因，例如「请求过于频繁，30 秒后重试」。其他错误（如登录失效）按通用文字显示。 */
 export function scrapeFailureReason(error: unknown): string {
   if (error instanceof ApiError) {

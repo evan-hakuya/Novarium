@@ -7,7 +7,7 @@ import {
   LIMITS_AS_OF,
   PRICING_URL,
   saveUsagePlan,
-  usageMeters,
+  usageGroups,
   usageQueryKey,
   workerSettingsUrl,
   type Meter,
@@ -81,11 +81,23 @@ export function UsageCard() {
         )}
         {!data && usage.isPending && <p className="text-sm text-muted-foreground">加载中</p>}
         {data && (
-          <ul className="flex flex-col gap-3">
-            {usageMeters(data, data.plan).map((m) => (
-              <MeterRow key={m.label} meter={m} />
+          <div className="flex flex-col gap-5">
+            {usageGroups(data, data.plan).map((group, i) => (
+              <section key={group.title} aria-labelledby={`usage-group-${i}`} className="flex flex-col gap-2">
+                <h3 id={`usage-group-${i}`} className="border-b pb-1 text-sm font-semibold">
+                  {group.title}
+                </h3>
+                {group.error && <p className="text-sm text-destructive">查询失败：{group.error}</p>}
+                {group.meters.length > 0 && (
+                  <ul className="flex flex-col gap-3">
+                    {group.meters.map((m) => (
+                      <MeterRow key={m.label} meter={m} />
+                    ))}
+                  </ul>
+                )}
+              </section>
             ))}
-          </ul>
+          </div>
         )}
         {data && !data.analytics.configured && <TokenGuide cloudflare={cloudflare} />}
         {data?.analytics.error && <p className="text-sm text-destructive">账户分析查询失败：{data.analytics.error}</p>}
@@ -157,7 +169,7 @@ function MeterRow({ meter }: { meter: Meter }) {
   return (
     <li className="flex flex-col gap-1">
       <div className="flex flex-wrap items-baseline justify-between gap-x-3 text-sm">
-        <span className="font-medium">{meter.label}</span>
+        <span>{meter.label}</span>
         <span className={cn("tabular-nums", high ? "text-amber-700 dark:text-amber-400" : "text-muted-foreground")}>
           {format(meter, meter.used)}
           {meter.limit !== null && ` / ${format(meter, meter.limit)}`}
