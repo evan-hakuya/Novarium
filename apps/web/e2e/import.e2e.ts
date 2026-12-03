@@ -332,7 +332,7 @@ test("volumes fold their chapters and unfold on a jump", async ({ page }) => {
 test("a chapter number typo is fixed by rewriting the title number", async ({ page }) => {
   // 两个第六章、没有第七章：第二个第六章应为第七章。每章两行正文，避免清洗合并重复标题。
   const body = ["　　第一段。", "　　第二段。"];
-  const text = ["第五章 开端", ...body, "第六章 清晨", ...body, "第六章 选择", ...body, "第八章 结尾", ...body].join("\n");
+  const text = ["第五章 开端", ...body, "第六章 黄昏", ...body, "第六章 选择", ...body, "第八章 结尾", ...body].join("\n");
   await login(page);
   await page.goto("/import");
   await page.locator("#file").setInputFiles({ name: "笔误测试.txt", mimeType: "text/plain", buffer: Buffer.from(text) });
