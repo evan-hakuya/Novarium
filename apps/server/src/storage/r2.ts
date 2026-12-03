@@ -18,5 +18,13 @@ export function createR2Storage(bucket: R2Bucket): StorageProvider {
     async size(key) {
       return (await bucket.head(key))?.size ?? null;
     },
+    async *list(prefix) {
+      let cursor: string | undefined;
+      do {
+        const page = await bucket.list({ prefix, cursor });
+        for (const object of page.objects) yield { key: object.key, size: object.size };
+        cursor = page.truncated ? page.cursor : undefined;
+      } while (cursor);
+    },
   };
 }

@@ -23,6 +23,7 @@ import { createScrapeRoutes } from "./scrape-routes";
 import { createSettingsRoutes } from "./settings";
 import type { StorageProvider } from "./storage/types";
 import { createImportRoutes, createTokenRoutes, requireAccessToken } from "./tokens";
+import { createUsageRoutes, type UsageDeps } from "./usage";
 
 export type Runtime = "cloudflare" | "node";
 
@@ -34,6 +35,8 @@ export interface AppDeps {
   ai: AiClient | null;
   /** 调用刮削源等外部服务用的 fetch。不提供时用全局 fetch；测试注入假的响应。 */
   fetch?: typeof fetch;
+  /** 设置页「用量」的数据来源。 */
+  usage: UsageDeps;
   // 部署时设置的所有者密码；未设置时无法登录。
   ownerPassword: string | undefined;
   /** 原子地执行一组写入：全部成功或全部不生效。 */
@@ -110,6 +113,7 @@ export function createApi(getDeps: (c: { env: unknown }) => AppDeps) {
   api.route("/admin", createAiMetadataRoutes());
   api.route("/admin", createAiLineRoutes());
   api.route("/admin", createScrapeRoutes());
+  api.route("/admin", createUsageRoutes());
 
   // 阅读客户端用的书源 API，凭访问令牌访问。
   const sourcePath = SOURCE_BASE.slice("/api".length);

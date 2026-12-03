@@ -5,13 +5,23 @@ import { cleanupScrapeCache, cleanupStaleUploads } from "./cleanup";
 import * as schema from "./db/schema";
 import { createR2Storage } from "./storage/r2";
 
-function createDeps(env: Env): AppDeps {
+/** 可选的 secret：没有写进 wrangler.jsonc，所以生成的 Env 类型里没有。 */
+type OptionalSecrets = { CLOUDFLARE_ACCOUNT_ID?: string; CLOUDFLARE_ANALYTICS_TOKEN?: string };
+
+function createDeps(env: Env & OptionalSecrets): AppDeps {
   const db = drizzle(env.DB, { schema });
   return {
     runtime: "cloudflare",
     db,
     storage: createR2Storage(env.BOOKS),
     ai: env.AI ? createBindingAiClient(env.AI) : null,
+    usage: {
+      databaseBytes: async () => (await env.DB.prepare("select 1").run()).meta.size_after ?? null,
+      analytics:
+        env.CLOUDFLARE_ACCOUNT_ID && env.CLOUDFLARE_ANALYTICS_TOKEN
+          ? { accountId: env.CLOUDFLARE_ACCOUNT_ID, token: env.CLOUDFLARE_ANALYTICS_TOKEN }
+          : null,
+    },
     ownerPassword: env.OWNER_PASSWORD || undefined,
     // D1 的 batch 在一个事务中执行。
     batch: async (queries) => {

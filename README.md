@@ -67,6 +67,17 @@ docker compose up -d
 
 设置页的「测试连接」会发出一道很小的测试题，确认配置可用。
 
+## 用量（可选）
+
+设置页的「用量」卡片显示本书库占用的存储（数据库、原稿、正文、封面），Docker 部署还显示磁盘剩余空间。在卡片中选择 Cloudflare 层级（默认免费版），额度按所选层级显示。
+
+要同时显示 Cloudflare 账户的调用量（Workers AI、D1 读写行数、Workers 请求、R2 操作；Docker 部署只显示 Workers AI），需要一个只读的分析令牌：
+
+1. 在 Cloudflare 控制台「我的个人资料 → API 令牌」创建自定义令牌，权限只选「帐户 → 帐户分析 → 读取」（Account Analytics:Read）。
+2. Cloudflare 部署：`wrangler secret put CLOUDFLARE_ACCOUNT_ID` 与 `wrangler secret put CLOUDFLARE_ANALYTICS_TOKEN`（在 `apps/server` 下用 `pnpm exec` 运行）。Docker 部署：在 `.env` 中设置同名环境变量。
+
+调用量按整个账户统计，因为免费额度按账户计算；数据有几分钟延迟。令牌只在服务端使用。卡片中的额度抄自官方文档，可能过时，以 Cloudflare 官方文档为准。
+
 ## 登录保护
 
 同一来源 IP 在 15 分钟内登录失败 5 次后，这个 IP 要等到窗口结束才能再登录（密码正确也不行）。全书库在 15 分钟内失败 50 次后，所有登录暂停到窗口结束。登录页会显示还需等待多久。

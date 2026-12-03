@@ -18,7 +18,9 @@ export const ORIGIN = "https://novarium.example";
 export const PASSWORD = "test-password";
 const migrationsFolder = fileURLToPath(new URL("../migrations", import.meta.url));
 
-export function createTestApp(options: { ai?: AiClient | null; fetch?: typeof fetch } = {}) {
+export function createTestApp(
+  options: { ai?: AiClient | null; fetch?: typeof fetch; analytics?: AppDeps["usage"]["analytics"] } = {},
+) {
   const sqlite = new Database(":memory:");
   const db = drizzle(sqlite, { schema });
   migrate(db, { migrationsFolder });
@@ -28,6 +30,7 @@ export function createTestApp(options: { ai?: AiClient | null; fetch?: typeof fe
     storage: createFsStorage(mkdtempSync(join(tmpdir(), "novarium-test-"))),
     ai: options.ai ?? null,
     fetch: options.fetch,
+    usage: { databaseBytes: async () => 4096, analytics: options.analytics ?? null },
     ownerPassword: PASSWORD,
     batch: async (queries) => {
       sqlite.transaction(() => {

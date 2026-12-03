@@ -11,4 +11,6 @@ export interface StorageProvider {
   exists(key: string): Promise<boolean>;
   /** 对象的字节数；对象不存在时返回 null。 */
   size(key: string): Promise<number | null>;
+  /** 逐个列出键名以 prefix 开头的对象与字节数，用于统计占用空间。 */
+  list(prefix: string): AsyncIterable<{ key: string; size: number }>;
 }
