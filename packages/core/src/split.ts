@@ -182,9 +182,14 @@ function recoverMissingChapters(lines: string[], kinds: Map<number, TitleKind>):
     const p = numbered[k - 1]!;
     const q = numbered[k]!;
     if (q.n - p.n < 2 || q.n - p.n > MAX_RECOVER_GAP + 1) continue;
+    // 缺口内只认严格递增的序号，同一个序号只认第一行。
+    let last = p.n;
     for (let j = p.i + 1; j < q.i; j++) {
       const n = kinds.has(j) ? null : looseTitleNumber(lines[j]!);
-      if (n !== null && n > p.n && n < q.n) kinds.set(j, "chapter");
+      if (n !== null && n > last && n < q.n) {
+        kinds.set(j, "chapter");
+        last = n;
+      }
     }
   }
 }
@@ -333,8 +338,9 @@ function chapterSegments(lines: string[], options: SplitOptions): Segment[] {
       segments.push({ title, number: null, titleLine: lineIndex, from, to, volume, volumeStart: true, isChapter: hasBody });
     } else {
       const notice = kind === "notice";
-      // 单位字缺失或写错的标题（规则从序号缺口找回，或 AI 设为章节）按「第」后的数字取序号。
-      const number = notice ? null : (extractChapterOrder(title) ?? looseTitleNumber(title));
+      // 先按「第」后的数字取序号，与 recoverMissingChapters 一致：单位字缺失或写错的标题里还有别的数字时，
+      // extractChapterOrder 会退到标题中的第一段数字。「第N章」两者读出的序号相同。
+      const number = notice ? null : (looseTitleNumber(title) ?? extractChapterOrder(title));
       // 单独一行的「正文」「正文卷」只是正文开始的标记，后面没有内容时不成为空章节。
       const marker = TEXT_MARKER.test(title) && !lines.slice(lineIndex + 1, to).some((line) => line.trim());
       // 并入开头内容的前言：章节正文是连续字节，从文件开头起，含「前言」这一行。

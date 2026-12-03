@@ -223,6 +223,13 @@ describe("splitChapters", () => {
     ]);
     // 规则找回的章节仍交给 AI 复核。
     expect(findCandidateLines(text, builtin).find((c) => c.text === "第三掌 丙")).toMatchObject({ rule: "chapter", suspicious: true });
+    // 标题里另有数字时，序号仍取「第」后的数字；缺口内同一个序号只认第一行。
+    const more = ["第二十八章 甲", "正文。", "第二十九 1v1决战", "正文。", "第二十九 又一行", "正文。", "第三十一章 乙", "正文。"].join("\n");
+    expect(splitChapters(more, builtin).map((c) => [c.title, c.number])).toEqual([
+      ["第二十八章 甲", 28],
+      ["第二十九 1v1决战", 29],
+      ["第三十一章 乙", 31],
+    ]);
   });
 
   describe("卷", () => {
