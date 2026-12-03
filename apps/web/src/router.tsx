@@ -9,7 +9,7 @@ import {
   useNavigate,
   Link,
 } from "@tanstack/react-router";
-import { LogOutIcon, MonitorIcon, MoonIcon, SunIcon } from "lucide-react";
+import { LogOutIcon, MoonIcon, SunIcon, SunMoonIcon } from "lucide-react";
 import { useTheme, type Theme } from "@/lib/theme";
 import { fetchSession, logout, sessionQueryKey } from "./api/auth";
 import { Button } from "./components/ui/button";
@@ -27,7 +27,7 @@ interface RouterContext {
 
 /** 主题按钮依次切换：跟随系统 → 浅色 → 深色。 */
 const themeButton: Record<Theme, { label: string; Icon: typeof SunIcon; next: Theme }> = {
-  system: { label: "跟随系统", Icon: MonitorIcon, next: "light" },
+  system: { label: "跟随系统", Icon: SunMoonIcon, next: "light" },
   light: { label: "浅色", Icon: SunIcon, next: "dark" },
   dark: { label: "深色", Icon: MoonIcon, next: "system" },
 };
