@@ -114,6 +114,12 @@ export function ReprocessPage() {
   const version = preview?.version;
   const orphans = orphanCount(version);
   const volumeChange = describeVolumes(volumeNames(current.chapters), version ? volumeNames(version.chapters) : []);
+  // 摘要行和编辑工具栏共用一个按钮：编辑时滚到哪里都够得着（#249）。
+  const saveButton = (
+    <Button onClick={onSave} disabled={processing || saving || pending > 0 || orphans > 0 || !!review.progress}>
+      保存为新版本
+    </Button>
+  );
 
   return (
     <div className="flex flex-col gap-4">
@@ -127,7 +133,10 @@ export function ReprocessPage() {
       </p>
 
       {/* 编辑时整理选项收起，编辑区直接出现在首屏（#241、#243）。 */}
-      <OptionsPanel options={options} onChange={(next) => void run(original.data, next)} disabled={saving} open={!editing} />
+      {/* 手机上编辑时整理选项整行隐藏，给正文腾地方（#249）。 */}
+      <div className={editing ? "max-md:hidden" : undefined}>
+        <OptionsPanel options={options} onChange={(next) => void run(original.data, next)} disabled={saving} open={!editing} />
+      </div>
       <div className="flex flex-wrap items-center gap-2 text-xs text-muted-foreground">
         当前版本使用 {options.filterWords.length} 个过滤词。
         <Button variant="outline" size="xs" disabled={saving || processing} onClick={useLibraryFilterWords}>
@@ -149,9 +158,7 @@ export function ReprocessPage() {
               {pending > 0 && <span className="text-destructive"> · 还有 {pending} 处章节异常待处理</span>}
               {orphans > 0 && <span className="text-destructive"> · 还有 {orphans} 处失效的手动修改</span>}
             </span>
-            <Button onClick={onSave} disabled={processing || saving || pending > 0 || orphans > 0 || !!review.progress}>
-              保存为新版本
-            </Button>
+            {saveButton}
           </div>
           <PreviewBrowser
             version={version}
@@ -165,6 +172,7 @@ export function ReprocessPage() {
             editable
             initialEditing={edit}
             onEditingChange={setEditing}
+            saveAction={saveButton}
           />
         </>
       )}

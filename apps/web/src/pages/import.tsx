@@ -464,14 +464,17 @@ export function ImportPage() {
 
       {options && source && (
         <Step n={3} current={step}>
-          <OptionsPanel
-            key={source.file.name + source.file.lastModified}
-            options={options}
-            onChange={rerun}
-            disabled={uploading}
-            // 编辑时收起（#243）；平时由使用者自己展开。
-            open={editing ? false : undefined}
-          />
+          {/* 手机上编辑时整理选项整行隐藏，给正文腾地方（#249）。 */}
+          <div className={editing ? "max-md:hidden" : undefined}>
+            <OptionsPanel
+              key={source.file.name + source.file.lastModified}
+              options={options}
+              onChange={rerun}
+              disabled={uploading}
+              // 编辑时收起（#243）；平时由使用者自己展开。
+              open={editing ? false : undefined}
+            />
+          </div>
           {version && (
             <PreviewBrowser
               version={version}
@@ -484,6 +487,12 @@ export function ImportPage() {
               disabled={busy}
               editable
               onEditingChange={setEditing}
+              // 宽屏编辑时「导入这本书」也放进编辑工具栏；手机上步骤栏里已经有（#249）。
+              saveAction={
+                <Button className="max-md:hidden" onClick={onSubmit} disabled={blockers.length > 0}>
+                  导入这本书
+                </Button>
+              }
             />
           )}
           {errorAt === "process" && errorLine}

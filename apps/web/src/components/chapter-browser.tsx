@@ -347,7 +347,6 @@ export function ChapterText({
   onEditLine,
   onSetSelection,
   editDisabled,
-  footerExtra,
 }: {
   text: string;
   highlight?: string | { start: number; end: number };
@@ -355,8 +354,6 @@ export function ChapterText({
   onSetSelection?: SetSelection;
   /** 重新整理期间暂停编辑。 */
   editDisabled?: boolean;
-  /** 放进吸底工具栏的额外控件（如手机上的撤销、重做）。 */
-  footerExtra?: ReactNode;
 }) {
   const backToList = useContext(BackToListContext);
   const starts = useMemo(() => pageStarts(text), [text]);
@@ -406,7 +403,6 @@ export function ChapterText({
         )}
         <span>本章 {text.length.toLocaleString()} 字</span>
       </div>
-      {footerExtra}
       {pages > 1 && (
         <div className="flex items-center gap-2">
           <Button size="sm" variant="outline" disabled={current === 0} onClick={() => go(current - 1)}>

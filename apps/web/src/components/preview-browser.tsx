@@ -63,6 +63,7 @@ export function PreviewBrowser({
   editable = false,
   initialEditing = false,
   onEditingChange,
+  saveAction,
 }: {
   version: ProcessedVersion;
   options: ProcessOptions;
@@ -80,6 +81,8 @@ export function PreviewBrowser({
   initialEditing?: boolean;
   /** 编辑开关变化时通知调用方，用来收起整理选项（#243）。 */
   onEditingChange?: (editing: boolean) => void;
+  /** 页面的保存动作（如「保存为新版本」），编辑时放进编辑工具栏，滚到哪里都够得着（#249）。 */
+  saveAction?: ReactNode;
 }) {
   const [selected, setSelected] = useState(0);
   const [reveal, setReveal] = useState(0);
@@ -266,7 +269,8 @@ export function PreviewBrowser({
       )}
       {/* 编辑时异常面板收成一行，编辑器上方的高度不随处理异常或修改而变（#243）。 */}
       {editing ? (
-        <p className="flex min-h-9 items-center rounded-lg border px-3 py-1.5 text-sm text-muted-foreground">
+        // 手机上没有待处理时不显示这一行，给正文腾地方（#249）。
+        <p className={cn("flex min-h-9 items-center rounded-lg border px-3 py-1.5 text-sm text-muted-foreground", pendingCount === 0 && "max-md:hidden")}>
           章节异常：{pendingCount > 0 ? `${pendingCount} 条待处理` : "没有待处理"}。退出编辑后查看和处理。
         </p>
       ) : (
@@ -357,6 +361,7 @@ export function PreviewBrowser({
           <div className="flex items-center gap-2 max-md:hidden">
             {undoRedo("sm")}
             {statusText}
+            {saveAction}
           </div>
         )}
       </div>
@@ -393,6 +398,14 @@ export function PreviewBrowser({
           </Popover.Root>
         </div>
       )}
+      {editing && (
+        // 手机上状态、撤销、重做与保存放在一条吸顶小栏里：看章节列表和看正文时都在眼前（#249）。
+        <div className="sticky top-0 z-20 -mx-4 -my-2 flex min-h-12 items-center gap-1 border-b bg-background/95 px-4 py-1.5 backdrop-blur md:hidden">
+          <div className="min-w-0 flex-1">{statusText}</div>
+          {undoRedo("icon")}
+          {saveAction}
+        </div>
+      )}
       <ChapterBrowser
         chapters={version.chapters}
         selected={selected}
@@ -414,14 +427,6 @@ export function PreviewBrowser({
             text={textOf(c.order)}
             highlight={target?.order === c.order ? target.line : undefined}
             editDisabled={disabled}
-            footerExtra={
-              editing && (
-                <div className="flex min-w-0 items-center gap-1 md:hidden">
-                  {statusText}
-                  {undoRedo("icon")}
-                </div>
-              )
-            }
             onEditLine={
               editing
                 ? (line, k, next) => {
