@@ -1162,21 +1162,29 @@ test("a long press on a chapter row opens its menu on a phone", async ({ browser
   await expect(page.getByText("手机上长按章节列表中的章节或卷名打开菜单。")).toBeVisible();
 
   const row = page.locator("ol").getByRole("button", { name: /^第二章 继续/ });
-  await row.scrollIntoViewIfNeeded();
-  const box = (await row.boundingBox())!;
-  const point = { x: box.x + 40, y: box.y + box.height / 2 };
   const cdp = await context.newCDPSession(page);
-  const touch = (type: "touchStart" | "touchMove" | "touchEnd", points = [point]) => cdp.send("Input.dispatchTouchEvent", { type, touchPoints: points });
-  // 手指移动即取消。
-  await touch("touchStart");
-  await touch("touchMove", [{ x: point.x, y: point.y + 30 }]);
+  // 每次按下前把这一行滚到视口中间再取位置：贴着视口底部时会被吸底的步骤栏挡住；并确认手指落在这一行上。
+  const rowPoint = async () => {
+    await row.evaluate((el) => el.scrollIntoView({ block: "center" }));
+    const box = (await row.boundingBox())!;
+    const p = { x: box.x + 40, y: box.y + box.height / 2 };
+    expect(await row.evaluate((el, { x, y }) => el.contains(document.elementFromPoint(x, y)), p)).toBe(true);
+    return p;
+  };
+  const touch = (type: "touchStart" | "touchMove" | "touchEnd", points: { x: number; y: number }[]) =>
+    cdp.send("Input.dispatchTouchEvent", { type, touchPoints: points });
+  // 手指移动即取消。横向移动：纵向拖动会让页面惯性滚动，下一次按下只会停住滚动、不算长按。
+  const point = await rowPoint();
+  await touch("touchStart", [point]);
+  await touch("touchMove", [{ x: point.x + 30, y: point.y }]);
   await page.waitForTimeout(700);
   await touch("touchEnd", []);
   await expect(page.getByRole("menu")).toHaveCount(0);
-  // 按住约半秒打开菜单，松手后不打开这一章。
-  await touch("touchStart");
-  await page.waitForTimeout(700);
+  // 按住约半秒打开菜单（按住到菜单出现，CI 较慢时计时器会晚到），松手后菜单还在，也不打开这一章。
+  await touch("touchStart", [await rowPoint()]);
+  await expect(page.getByRole("menuitem", { name: "设为分卷", exact: true })).toBeVisible();
   await touch("touchEnd", []);
+  await page.waitForTimeout(300);
   await expect(page.getByRole("menuitem", { name: "设为分卷", exact: true })).toBeVisible();
   await expect(page.locator("article[data-chapter-scroll]")).toBeHidden();
   await page.getByRole("menuitem", { name: "设为分卷", exact: true }).tap();
@@ -1244,4 +1252,66 @@ test("find and replace: one hit becomes a text edit, replace-all becomes a remov
   await expect(rules).toHaveCount(0, { timeout: 30_000 });
   await expect(page.getByRole("heading", { name: /失效的手动修改/ })).toHaveCount(0, { timeout: 30_000 });
   await expect(page.getByText(/找到 \d+ 处/)).toBeVisible();
+});
+
+test("undo/redo manual edits, and the manual edits tab lists, jumps, undoes and shows usage", async ({ page }) => {
+  await login(page);
+  await page.goto("/import");
+  await page.locator("#file").setInputFiles({ name: "撤销测试.txt", mimeType: "text/plain", buffer: Buffer.from(MENU_BOOK) });
+  await expect(page.getByText("4 章 · 2 卷 · 整理后")).toBeVisible({ timeout: 60_000 });
+  await page.getByRole("button", { name: "编辑", exact: true }).click();
+  const list = page.locator("ol").filter({ hasText: "第一章 开端" });
+  const article = page.locator("article[data-chapter-scroll]");
+  const settled = () => expect(article.getByText("整理中…")).toHaveCount(0, { timeout: 30_000 });
+  const undoButton = page.getByRole("button", { name: "撤销（Ctrl+Z）" });
+  const redoButton = page.getByRole("button", { name: "重做（Ctrl+Shift+Z）" });
+  await expect(undoButton).toBeDisabled();
+
+  // 选中一行的一部分设为章节：拆行与设为章节是一步。
+  await list.getByRole("button", { name: /^第二章 继续/ }).click();
+  await page.evaluate(() => {
+    const node = [...document.querySelectorAll("article [data-line]")].find((e) => e.textContent!.includes("我们走吧"))!.firstChild!;
+    const range = document.createRange();
+    range.setStart(node, node.textContent!.indexOf("好的"));
+    range.setEnd(node, node.textContent!.length);
+    document.getSelection()!.addRange(range);
+  });
+  await article.getByRole("toolbar", { name: "选中的文字" }).getByRole("button", { name: "设为章节" }).click();
+  await expect(list.getByRole("button", { name: /^好的，我们走吧。/ })).toBeVisible({ timeout: 30_000 });
+  await settled();
+
+  // 键盘撤销：新章节消失，这一行恢复原样；重做再回来。
+  await page.locator("body").press("ControlOrMeta+z");
+  await expect(list.getByRole("button", { name: /^好的，我们走吧。/ })).toHaveCount(0, { timeout: 30_000 });
+  await settled();
+  await expect(article.getByRole("button", { name: /他说，好的，我们走吧。/ })).toBeVisible();
+  await page.locator("body").press("ControlOrMeta+Shift+z");
+  await expect(list.getByRole("button", { name: /^好的，我们走吧。/ })).toBeVisible({ timeout: 30_000 });
+  await settled();
+
+  // 改一段，再用按钮撤销、重做。
+  await list.getByRole("button", { name: /^第三章 渡河/ }).click();
+  await article.getByRole("button", { name: /他们沿着河岸往前走。/ }).click();
+  await article.getByRole("textbox", { name: "修改这一段" }).fill("他们沿着河岸往回走。");
+  await article.getByRole("textbox", { name: "修改这一段" }).press("Enter");
+  await settled();
+  await expect(article.getByRole("button", { name: /往回走/ })).toBeVisible();
+  await undoButton.click();
+  await settled();
+  await expect(article.getByRole("button", { name: /往前走/ })).toBeVisible();
+  await redoButton.click();
+  await settled();
+  await expect(article.getByRole("button", { name: /往回走/ })).toBeVisible();
+
+  // 「手动修改」标签页：用量、列表、跳转、逐条撤销。
+  await page.getByRole("tab", { name: /手动修改/ }).click();
+  await expect(page.getByText("正文修改 2 / 5000 · 替换规则 0 / 200", { exact: false })).toBeVisible();
+  const entries = page.getByRole("list", { name: "手动修改" });
+  await expect(entries.getByRole("listitem")).toHaveCount(3);
+  const chapterEntry = entries.getByRole("listitem").filter({ hasText: "设为章节" });
+  await chapterEntry.getByRole("button", { name: "跳转" }).click();
+  await expect(article.getByRole("heading", { name: "好的，我们走吧。" })).toBeVisible();
+  await entries.getByRole("listitem").filter({ hasText: "往回走" }).getByRole("button", { name: "撤销" }).click();
+  await expect(entries.getByRole("listitem")).toHaveCount(2, { timeout: 30_000 });
+  await expect(page.getByText("正文修改 1 / 5000", { exact: false })).toBeVisible();
 });

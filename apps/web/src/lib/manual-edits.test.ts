@@ -1,6 +1,19 @@
-import { DEFAULT_PROCESS_OPTIONS, manualOverrideKey, processManuscript } from "@novarium/core";
+import { DEFAULT_PROCESS_OPTIONS, lineOverrideKey, manualOverrideKey, processManuscript } from "@novarium/core";
 import { describe, expect, it } from "vitest";
-import { canReplaceHit, editParagraph, orphanEdits, renameTitle, replaceHit, setSelectionKind, titleLineOf } from "./manual-edits";
+import {
+  canReplaceHit,
+  chapterOfLine,
+  editParagraph,
+  manualEntries,
+  manualStep,
+  orphanEdits,
+  redoStep,
+  renameTitle,
+  replaceHit,
+  setSelectionKind,
+  titleLineOf,
+  undoStep,
+} from "./manual-edits";
 import { chapterText } from "./process";
 import { searchChapters } from "./search";
 
@@ -11,6 +24,49 @@ async function version(options = DEFAULT_PROCESS_OPTIONS) {
   const draft = await processManuscript(raw, options);
   return { ...draft, text: encoder.encode(draft.text) };
 }
+
+describe("undo, redo and the manual edits tab", () => {
+  it("undo/redo a split-and-set pair as one step, keeping a later AI fix; entries list and jump", async () => {
+    const v = await version();
+    const step1 = setSelectionKind(DEFAULT_PROCESS_OPTIONS, v, v.chapters[1]!, "又一段。", 0, 1, 4, "chapter")!;
+    expect(step1.textEdits).toHaveLength(1);
+    const step = manualStep(DEFAULT_PROCESS_OPTIONS, step1);
+    const ai = lineOverrideKey("notice", "好。", 0);
+    const later = { ...step1, lineOverrides: [...step1.lineOverrides, ai] };
+    const undone = undoStep(later, step);
+    expect([undone.textEdits, undone.lineOverrides]).toEqual([[], [ai]]);
+    const redone = redoStep(undone, step);
+    expect(redone.textEdits).toEqual(step1.textEdits);
+    expect(new Set(redone.lineOverrides)).toEqual(new Set(later.lineOverrides));
+
+    const entries = manualEntries({ ...step1, replaceRules: [{ find: "好", replace: "" }] });
+    expect(entries.map((e) => [e.kind, e.text, e.line])).toEqual([
+      ["结构修改", "把 「一段。」 设为章节", { text: "一段。", occurrence: 0 }],
+      ["正文修改", "把 「又一段。」 改为 「又\n一段。」", { text: "又", occurrence: 0 }],
+      ["替换规则", "全部 「好」 替换为 空（删除）", null],
+    ]);
+    const after = await version(step1);
+    expect(chapterOfLine(after, "一段。")).toBe(2);
+    expect(chapterOfLine(after, "又")).toBe(1);
+    expect(chapterOfLine(after, "好。", 1)).toBe(1);
+    // 只撤销拆行那条正文修改：指向拆出部分的结构修改一起撤销，不留下失效的修改。
+    const split = manualEntries(step1).find((e) => e.kind === "正文修改")!;
+    expect(split.remove(step1)).toMatchObject({ textEdits: [], lineOverrides: [] });
+  });
+
+  it("restores a removed edit at its old position, so ordered edits still apply in order", () => {
+    const a = { line: "好。", occurrence: 0, text: "很好。" };
+    const b = { line: "很好。", occurrence: 0, text: "非常好。" };
+    const both = { ...DEFAULT_PROCESS_OPTIONS, textEdits: [a, b] };
+    const withoutA = { ...both, textEdits: [b] };
+    const step = manualStep(both, withoutA);
+    expect(undoStep(withoutA, step).textEdits).toEqual([a, b]);
+    // 之后又加了一条，撤销仍插回原位。
+    const c = { line: "又一段。", occurrence: 0, text: "" };
+    expect(undoStep({ ...withoutA, textEdits: [b, c] }, step).textEdits).toEqual([a, b, c]);
+  });
+
+});
 
 describe("replaceHit", () => {
   it("只替换那一处：第二章的第一个「好。」，以及章节标题中的结果", async () => {
