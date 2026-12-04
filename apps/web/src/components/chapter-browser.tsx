@@ -134,7 +134,15 @@ export function ChapterBrowser({
     }
     const mark = article.querySelector<HTMLElement>("[data-highlight]");
     if (mark) {
-      mark.scrollIntoView({ block: "center" });
+      const box = article.getBoundingClientRect();
+      if (desktop && box.top < innerHeight && box.bottom > 0) {
+        // 宽屏正文栏已在视口里：只滚正文栏，不滚窗口，吸顶的编辑工具栏不跟着跳（#248）。
+        const at = mark.getBoundingClientRect();
+        article.scrollTo({ top: article.scrollTop + at.top - box.top - article.clientHeight / 2 });
+        // 正文栏只露出一部分时，高亮处可能仍在视口外：再让窗口滚最少的距离。
+        const after = mark.getBoundingClientRect();
+        if (after.top < 0 || after.bottom > innerHeight) mark.scrollIntoView({ block: "nearest" });
+      } else mark.scrollIntoView({ block: "center" });
       // 编辑模式下高亮在段落按钮里，焦点给这一段，按 Enter 就能改它。
       (mark.closest<HTMLElement>("[data-line]") ?? mark).focus({ preventScroll: true });
       return;

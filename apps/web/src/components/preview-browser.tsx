@@ -341,7 +341,11 @@ export function PreviewBrowser({
                       const next = replaceHit(options, version, hit, query, replacement);
                       return next !== undefined && apply(next, "已替换 1 处");
                     },
-                    onReplaceAll: (query, replacement) => apply(addReplaceRule(options, { find: query, replace: replacement }), `已全部替换「${query}」`),
+                    onReplaceAll: (query, replacement, count) =>
+                      apply(
+                        addReplaceRule(options, { find: query, replace: replacement }),
+                        replacement ? `已把 ${count.toLocaleString()} 处「${query}」替换为「${replacement}」` : `已删除 ${count.toLocaleString()} 处「${query}」`,
+                      ),
                   }
                 : undefined
             }

@@ -1,6 +1,6 @@
 import { Fragment, useEffect, useId, useMemo, useState } from "react";
 import { MAX_REPLACE_RULE_LENGTH } from "@novarium/core";
-import { SearchIcon, XIcon } from "lucide-react";
+import { ChevronDownIcon, ChevronUpIcon, ListIcon, SearchIcon, XIcon } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { searchChapters, type SearchHit } from "@/lib/search";
@@ -24,7 +24,8 @@ export function TextSearch({
   replace?: {
     /** 返回是否已替换（达到上限等时为 false）。 */
     onReplace: (hit: SearchHit, query: string, replacement: string) => boolean;
-    onReplaceAll: (query: string, replacement: string) => void;
+    /** count 是这次会替换的处数，用于状态文字。 */
+    onReplaceAll: (query: string, replacement: string, count: number) => void;
     /** 这一处能否替换（前言等合成标题不能）。 */
     canReplace: (hit: SearchHit, query: string, replacement: string) => boolean;
     /** 已有完全相同的替换规则。 */
@@ -41,6 +42,8 @@ export function TextSearch({
   // 「替换并查找下一个」：替换后等结果刷新，再跳到这个序号的结果（#243）。
   const [next, setNext] = useState<number>();
   const [jumpTo, setJumpTo] = useState<SearchHit>();
+  // 刚做完「全部替换」：结果变成 0 时说已替换，不说「没有找到」（#248）。
+  const [replacedAll, setReplacedAll] = useState<{ query: string; count: number }>();
   const result = useMemo(() => (submitted ? searchChapters(chapters, textOf, submitted) : null), [chapters, textOf, submitted]);
   // 重新整理后自动重新搜索，原来选中的行号指向别的结果。
   const [shownResult, setShownResult] = useState(result);
@@ -60,6 +63,15 @@ export function TextSearch({
     onJump(jumpTo);
     setJumpTo(undefined);
   }, [jumpTo, onJump]);
+  // 跳到第 i 处并收起列表；越界时绕回另一头。
+  const go = (i: number) => {
+    const hits = result?.hits;
+    if (!hits?.length) return;
+    const k = (i + hits.length) % hits.length;
+    setActive(k);
+    setOpen(false);
+    onJump(hits[k]!);
+  };
   const mark = (s: string) => <mark className="rounded-sm bg-amber-200 px-0.5 text-foreground dark:bg-amber-500/40">{s}</mark>;
 
   return (
@@ -68,7 +80,7 @@ export function TextSearch({
       className="relative flex flex-col gap-2"
       onKeyDown={(e) => {
         // 只在结果浮层开着时拦下 Esc，不吞掉外层（如对话框）的 Esc。
-        if (e.key === "Escape" && result && open) {
+        if (e.key === "Escape" && result && open && result.hits.length > 0) {
           e.stopPropagation();
           setOpen(false);
         }
@@ -81,6 +93,7 @@ export function TextSearch({
           e.preventDefault();
           setSubmitted(query.trim());
           setNext(undefined);
+          setReplacedAll(undefined);
           setOpen(true);
         }}
       >
@@ -146,9 +159,12 @@ export function TextSearch({
               variant="outline"
               title="记成一条替换规则，每次整理时执行"
               disabled={replace.disabled || tooLong || replacement === submitted || duplicate}
-              onClick={() => replace.onReplaceAll(submitted, replacement)}
+              onClick={() => {
+                replace.onReplaceAll(submitted, replacement, result!.total);
+                setReplacedAll({ query: submitted, count: result!.total });
+              }}
             >
-              全部替换
+              全部替换（{result!.total.toLocaleString()} 处）
             </Button>
           </div>
           {hint && (
@@ -161,7 +177,35 @@ export function TextSearch({
         </div>
         );
       })()}
-      {result && open && (
+      {result && !(open && result.hits.length > 0) && (
+        // 结果列表收起时的一行：第几处、上一处/下一处、展开列表；不盖住正文（#248）。
+        <div className="flex min-h-9 flex-wrap items-center gap-1 text-sm text-muted-foreground">
+          <p aria-live="polite" className="mr-1">
+            {result.total === 0
+              ? replacedAll?.query === submitted
+                ? `已全部替换 ${replacedAll.count.toLocaleString()} 处「${submitted}」`
+                : `没有找到「${submitted}」`
+              : active === undefined
+                ? `找到 ${result.total.toLocaleString()} 处`
+                : `第 ${(active + 1).toLocaleString()} / ${result.total.toLocaleString()} 处`}
+          </p>
+          {result.hits.length > 0 && (
+            <>
+              <Button size="icon-sm" variant="ghost" className="pointer-coarse:size-11" aria-label="上一处" onClick={() => go((active ?? 0) - 1)}>
+                <ChevronUpIcon aria-hidden />
+              </Button>
+              <Button size="icon-sm" variant="ghost" className="pointer-coarse:size-11" aria-label="下一处" onClick={() => go(active === undefined ? 0 : active + 1)}>
+                <ChevronDownIcon aria-hidden />
+              </Button>
+              <Button size="sm" variant="ghost" className="pointer-coarse:h-11" onClick={() => setOpen(true)}>
+                <ListIcon aria-hidden />
+                结果列表
+              </Button>
+            </>
+          )}
+        </div>
+      )}
+      {result && open && result.hits.length > 0 && (
         <div className="absolute inset-x-0 top-full z-30 mt-1 max-w-xl rounded-xl border bg-popover text-sm text-popover-foreground shadow-lg">
           <button
             type="button"
@@ -184,12 +228,8 @@ export function TextSearch({
                   <li key={i}>
                     <button
                       type="button"
-                      onClick={() => {
-                        setActive(i);
-                        onJump(hit);
-                        // 窄屏浮层会盖住正文，跳过去后收起。
-                        if (matchMedia("(max-width: 47.99rem)").matches) setOpen(false);
-                      }}
+                      // 跳过去后收起列表，不盖住正文中标出的这一处（#248）。
+                      onClick={() => go(i)}
                       className={cn("flex w-full flex-col px-3 py-1.5 text-left hover:bg-muted pointer-coarse:py-3", active === i && "bg-muted")}
                     >
                       <span className="truncate text-xs text-muted-foreground">
