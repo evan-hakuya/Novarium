@@ -26,7 +26,7 @@ function DialogContent({
         <DialogPrimitive.Close
           disabled={!dismissible}
           // 触屏上点击区放大到 44px，图标位置不变（#250）。
-          className="absolute top-4 right-4 flex items-center justify-center rounded-sm opacity-70 hover:opacity-100 disabled:pointer-events-none disabled:opacity-30 pointer-coarse:top-1 pointer-coarse:right-1 pointer-coarse:size-11"
+          className="absolute top-4 right-4 flex items-center justify-center rounded-sm opacity-70 hover:opacity-100 disabled:pointer-events-none disabled:opacity-30 pointer-coarse:top-0.5 pointer-coarse:right-0.5 pointer-coarse:size-11"
           aria-label="关闭"
         >
           <XIcon className="size-4" />

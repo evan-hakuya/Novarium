@@ -312,6 +312,7 @@ export function PreviewBrowser({
         {editable && (
           <Button
             variant={editing ? "default" : "outline"}
+            className="pointer-coarse:h-11"
             aria-pressed={editing}
             // 读屏名字固定为「编辑」，按下状态由 aria-pressed 表达；「编辑中」只是看得见的文字。
             aria-label="编辑"
@@ -325,7 +326,7 @@ export function PreviewBrowser({
           </Button>
         )}
         {editable && (editing || entries.length > 0) && (
-          <Button variant="outline" onClick={() => setHistoryOpen(true)}>
+          <Button variant="outline" className="pointer-coarse:h-11" onClick={() => setHistoryOpen(true)}>
             <HistoryIcon aria-hidden />
             修改记录 ({entries.length})
           </Button>
