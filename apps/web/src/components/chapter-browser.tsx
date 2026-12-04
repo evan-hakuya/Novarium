@@ -135,7 +135,8 @@ export function ChapterBrowser({
     const mark = article.querySelector<HTMLElement>("[data-highlight]");
     if (mark) {
       mark.scrollIntoView({ block: "center" });
-      mark.focus({ preventScroll: true });
+      // 编辑模式下高亮在段落按钮里，焦点给这一段，按 Enter 就能改它。
+      (mark.closest<HTMLElement>("[data-line]") ?? mark).focus({ preventScroll: true });
       return;
     }
     // 宽屏正文自己滚动：跳到已选中的章节时 selected 不变，要在这里把正文滚回开头。
@@ -427,6 +428,7 @@ export function ChapterText({
           text={text}
           pageStart={pageStart}
           pageEnd={pageEnd}
+          highlight={marked && hit ? hit : undefined}
           onEditLine={onEditLine}
           onSetSelection={onSetSelection}
           disabled={editDisabled}
@@ -476,6 +478,7 @@ function EditableText({
   text,
   pageStart,
   pageEnd,
+  highlight,
   onEditLine,
   onSetSelection,
   disabled,
@@ -483,11 +486,35 @@ function EditableText({
   text: string;
   pageStart: number;
   pageEnd: number;
+  /** 要标出的文字在 text 中的位置（搜索结果、跳转的行），编辑模式下也标出（#243）。 */
+  highlight?: { start: number; end: number };
   onEditLine: (line: string, k: number, next: string) => void;
   onSetSelection?: SetSelection;
   disabled?: boolean;
 }) {
   const lines = useMemo(() => text.slice(pageStart, pageEnd).split("\n"), [text, pageStart, pageEnd]);
+  // 每段在 text 中的起点，用来把高亮位置换算到段内。
+  const lineStarts = useMemo(() => {
+    let at = pageStart;
+    return lines.map((l) => {
+      const s = at;
+      at += l.length + 1;
+      return s;
+    });
+  }, [lines, pageStart]);
+  const withMark = (line: string, i: number) => {
+    const s = lineStarts[i]!;
+    if (!highlight || highlight.start < s || highlight.end > s + line.length) return line;
+    return (
+      <>
+        {line.slice(0, highlight.start - s)}
+        <mark data-highlight className="rounded-sm bg-amber-200 px-0.5 text-foreground dark:bg-amber-500/40">
+          {line.slice(highlight.start - s, highlight.end - s)}
+        </mark>
+        {line.slice(highlight.end - s)}
+      </>
+    );
+  };
   const [editing, setEditing] = useState<{ index: number; draft: string } | null>(null);
   // 刚保存的一段：整理期间先显示新文字（#235）。整理完成时正文更新、它随之清掉；整理失败或没有发起整理时不再显示。
   const [saved, setSaved] = useState<{ index: number; pageStart: number; draft: string } | null>(null);
@@ -713,7 +740,7 @@ function EditableText({
               </span>
             ) : (
               <>
-                {line}
+                {withMark(line, i)}
                 {isRecorded(i) && (
                   <span aria-hidden className="ml-2 rounded-sm bg-primary/10 px-1.5 py-0.5 align-middle text-xs text-primary">
                     已记录

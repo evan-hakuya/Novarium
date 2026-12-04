@@ -227,50 +227,97 @@ function shift(options: ProcessOptions, step: ManualStep, dir: "before" | "after
 export const undoStep = (options: ProcessOptions, step: ManualStep) => shift(options, step, "before");
 export const redoStep = (options: ProcessOptions, step: ManualStep) => shift(options, step, "after");
 
-/** 「手动修改」标签页中的一条：文字、要跳到的行（没有时不能跳转）与撤销这一条后的整理选项。 */
+/** 改动处与前后各 context 字：去掉两边相同的部分，只留不同的一段；前后过长时用「…」截断。 */
+export function diffSnippet(before: string, after: string, context = 12) {
+  let p = 0;
+  while (p < before.length && p < after.length && before[p] === after[p]) p++;
+  let s = 0;
+  while (s < before.length - p && s < after.length - p && before[before.length - 1 - s] === after[after.length - 1 - s]) s++;
+  const head = before.slice(0, p);
+  const tail = before.slice(before.length - s);
+  return {
+    head: (head.length > context ? "…" : "") + head.slice(-context),
+    removed: before.slice(p, before.length - s),
+    added: after.slice(p, after.length - s),
+    tail: tail.slice(0, context) + (tail.length > context ? "…" : ""),
+  };
+}
+
+/** 「修改记录」中的一条（一次操作）：文字、改动处、要跳到的行（没有时不能跳转）与还原这一条后的整理选项。 */
 export interface ManualEntry {
   key: string;
-  kind: "结构修改" | "正文修改" | "替换规则";
+  kind: "结构修改" | "正文修改" | "重命名" | "替换规则";
   text: string;
+  /** 正文修改的改动处，显示时标出删去和加上的文字。 */
+  diff?: ReturnType<typeof diffSnippet>;
   /** 要跳到的行与它是全书第几次出现；没有时不能跳转。 */
   line: { text: string; occurrence: number } | null;
   remove: (options: ProcessOptions) => ProcessOptions;
 }
 
+/**
+ * 每次操作一条：重命名、「选中一部分设为章节」由一条正文修改和指向改后文字的结构修改组成，合成一条显示，
+ * 还原时一起去掉（ADR 0008）。
+ */
 export function manualEntries(options: ProcessOptions): ManualEntry[] {
-  const structure = options.lineOverrides.flatMap((key): ManualEntry[] => {
+  const manual = options.lineOverrides.flatMap((key) => {
     const p = parseLineOverrideKey(key);
-    if (!p?.manual) return [];
-    return [
-      {
-        key: `line:${key}`,
-        kind: "结构修改",
-        text: `把 ${quote(p.text)} 设为${LINE_KIND_TEXT[p.kind]}`,
-        line: { text: p.text, occurrence: p.occurrence },
-        remove: (o) => ({ ...o, lineOverrides: o.lineOverrides.filter((k) => k !== key) }),
-      },
-    ];
+    return p?.manual ? [{ key, ...p }] : [];
   });
+  const folded = new Set<string>();
   const edits = options.textEdits.map((edit, i): ManualEntry => {
     const parts = new Set(edit.text.split("\n").map((p) => p.trim()).filter(Boolean));
     const first = [...parts][0];
+    const set = manual.find((m) => parts.has(m.text));
+    for (const m of manual) if (parts.has(m.text)) folded.add(m.key);
+    // 指向改后文字的手动结构修改（拆行后设为章节、重命名）一起还原，否则它们找不到那一行而失效（ADR 0008）。
+    const remove = (o: ProcessOptions) => ({
+      ...o,
+      textEdits: o.textEdits.filter((e) => e !== edit),
+      lineOverrides: o.lineOverrides.filter((key) => {
+        const p = parseLineOverrideKey(key);
+        return !(p?.manual && parts.has(p.text));
+      }),
+    });
+    if (set && parts.size === 1) {
+      return {
+        key: `text:${i}`,
+        kind: "重命名",
+        text: `${quote(edit.line)} → ${quote(set.text)}`,
+        line: { text: set.text, occurrence: set.occurrence },
+        remove,
+      };
+    }
+    if (set) {
+      return {
+        key: `text:${i}`,
+        kind: "结构修改",
+        text: `从 ${quote(edit.line)} 拆出 ${quote(set.text)} 设为${LINE_KIND_TEXT[set.kind]}`,
+        line: { text: set.text, occurrence: set.occurrence },
+        remove,
+      };
+    }
     return {
       key: `text:${i}`,
       kind: "正文修改",
       text: first ? `把 ${quote(edit.line)} 改为 ${quote(edit.text.trim())}` : `删除 ${quote(edit.line)}`,
+      diff: diffSnippet(edit.line, edit.text.trim()),
       // shortcut: 不知道改后的文字是第几次出现，跳到全书第一处；同文字的行多时可能跳错，需要时在修改里记下次序。
       line: first ? { text: first, occurrence: 0 } : null,
-      // 指向改后文字的手动结构修改（拆行后设为章节、重命名）一起撤销，否则它们找不到那一行而失效（ADR 0008）。
-      remove: (o) => ({
-        ...o,
-        textEdits: o.textEdits.filter((e) => e !== edit),
-        lineOverrides: o.lineOverrides.filter((key) => {
-          const p = parseLineOverrideKey(key);
-          return !(p?.manual && parts.has(p.text));
-        }),
-      }),
+      remove,
     };
   });
+  const structure = manual
+    .filter((m) => !folded.has(m.key))
+    .map(
+      (m): ManualEntry => ({
+        key: `line:${m.key}`,
+        kind: "结构修改",
+        text: `把 ${quote(m.text)} 设为${LINE_KIND_TEXT[m.kind]}`,
+        line: { text: m.text, occurrence: m.occurrence },
+        remove: (o) => ({ ...o, lineOverrides: o.lineOverrides.filter((k) => k !== m.key) }),
+      }),
+    );
   const rules = options.replaceRules.map((rule, i): ManualEntry => ({
     key: `rule:${i}`,
     kind: "替换规则",

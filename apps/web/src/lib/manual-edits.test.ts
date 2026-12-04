@@ -3,6 +3,7 @@ import { describe, expect, it } from "vitest";
 import {
   canReplaceHit,
   chapterOfLine,
+  diffSnippet,
   editParagraph,
   manualEntries,
   manualStep,
@@ -40,9 +41,9 @@ describe("undo, redo and the manual edits tab", () => {
     expect(new Set(redone.lineOverrides)).toEqual(new Set(later.lineOverrides));
 
     const entries = manualEntries({ ...step1, replaceRules: [{ find: "好", replace: "" }] });
+    // 拆行和设为章节是一次操作，合成一条（#243）。
     expect(entries.map((e) => [e.kind, e.text, e.line])).toEqual([
-      ["结构修改", "把 「一段。」 设为章节", { text: "一段。", occurrence: 0 }],
-      ["正文修改", "把 「又一段。」 改为 「又\n一段。」", { text: "又", occurrence: 0 }],
+      ["结构修改", "从 「又一段。」 拆出 「一段。」 设为章节", { text: "一段。", occurrence: 0 }],
       ["替换规则", "全部 「好」 替换为 空（删除）", null],
     ]);
     const after = await version(step1);
@@ -50,8 +51,27 @@ describe("undo, redo and the manual edits tab", () => {
     expect(chapterOfLine(after, "又")).toBe(1);
     expect(chapterOfLine(after, "好。", 1)).toBe(1);
     // 只撤销拆行那条正文修改：指向拆出部分的结构修改一起撤销，不留下失效的修改。
-    const split = manualEntries(step1).find((e) => e.kind === "正文修改")!;
+    const split = manualEntries(step1)[0]!;
     expect(split.remove(step1)).toMatchObject({ textEdits: [], lineOverrides: [] });
+  });
+
+  it("lists a rename as one row, and a plain edit with the changed part", async () => {
+    const v = await version();
+    const at = titleLineOf(v, v.chapters[1]!, "chapter")!;
+    const renamed = renameTitle(DEFAULT_PROCESS_OPTIONS, v, at, "chapter", "第二章 丙")!;
+    const edited = editParagraph(renamed, v, v.chapters[1]!, "又一段。", 0, "又改了一段。")!;
+    const entries = manualEntries(edited);
+    expect(entries.map((e) => [e.kind, e.text])).toEqual([
+      ["重命名", "「第二章 乙」 → 「第二章 丙」"],
+      ["正文修改", "把 「又一段。」 改为 「又改了一段。」"],
+    ]);
+    expect(entries[1]!.diff).toEqual({ head: "又", removed: "", added: "改了", tail: "一段。" });
+    expect(entries[0]!.remove(edited)).toMatchObject({ textEdits: [edited.textEdits[1]], lineOverrides: [] });
+  });
+
+  it("diffSnippet keeps only the changed part with short context", () => {
+    expect(diffSnippet("一二三四五六七八九十", "一二三四X六七八九十", 2)).toEqual({ head: "…三四", removed: "五", added: "X", tail: "六七…" });
+    expect(diffSnippet("删掉的一段", "", 2)).toEqual({ head: "", removed: "删掉的一段", added: "", tail: "" });
   });
 
   it("restores a removed edit at its old position, so ordered edits still apply in order", () => {

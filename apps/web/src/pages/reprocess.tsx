@@ -29,6 +29,7 @@ export function ReprocessPage() {
   const original = useQuery({ queryKey: ["books", bookId, "original"], queryFn: () => fetchOriginal(bookId), staleTime: Infinity, gcTime: 0 });
   const { options, preview, processing, error, setError, run, patchOptions } = useProcessPreview();
   const [saveStep, setSaveStep] = useState<string | null>(null);
+  const [editing, setEditing] = useState(!!edit);
   const rerun = useCallback((next: ProcessOptions) => original.data && void run(original.data, next), [original.data, run]);
   const review = useAiReview({ bytes: original.data ?? null, preview, processing, onChangeOptions: rerun });
   const pending = useMemo(
@@ -125,8 +126,8 @@ export function ReprocessPage() {
         从原稿 {current.book.originalName} 按下面的整理选项重新整理。保存后新版本成为当前版本，旧版本被删除，原稿不变。
       </p>
 
-      {/* 从「编辑」进来时整理选项收起，编辑区直接出现在首屏（#241）。 */}
-      <OptionsPanel options={options} onChange={(next) => void run(original.data, next)} disabled={saving} open={!edit} />
+      {/* 编辑时整理选项收起，编辑区直接出现在首屏（#241、#243）。 */}
+      <OptionsPanel options={options} onChange={(next) => void run(original.data, next)} disabled={saving} open={!editing} />
       <div className="flex flex-wrap items-center gap-2 text-xs text-muted-foreground">
         当前版本使用 {options.filterWords.length} 个过滤词。
         <Button variant="outline" size="xs" disabled={saving || processing} onClick={useLibraryFilterWords}>
@@ -163,6 +164,7 @@ export function ReprocessPage() {
             disabled={saving || processing}
             editable
             initialEditing={edit}
+            onEditingChange={setEditing}
           />
         </>
       )}

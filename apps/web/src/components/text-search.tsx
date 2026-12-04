@@ -1,4 +1,4 @@
-import { Fragment, useId, useMemo, useState } from "react";
+import { Fragment, useEffect, useId, useMemo, useState } from "react";
 import { MAX_REPLACE_RULE_LENGTH } from "@novarium/core";
 import { SearchIcon, XIcon } from "lucide-react";
 import { Button } from "@/components/ui/button";
@@ -37,13 +37,28 @@ export function TextSearch({
   const [submitted, setSubmitted] = useState("");
   const [active, setActive] = useState<number>();
   const [open, setOpen] = useState(true);
+  // 「替换并查找下一个」：替换后等结果刷新，再跳到这个序号的结果（#243）。
+  const [next, setNext] = useState<number>();
+  const [jumpTo, setJumpTo] = useState<SearchHit>();
   const result = useMemo(() => (submitted ? searchChapters(chapters, textOf, submitted) : null), [chapters, textOf, submitted]);
   // 重新整理后自动重新搜索，原来选中的行号指向别的结果。
   const [shownResult, setShownResult] = useState(result);
   if (shownResult !== result) {
     setShownResult(result);
     setActive(undefined);
+    if (next !== undefined && result?.hits.length) {
+      // 替换的是最后一处时回到第一处。
+      const i = next < result.hits.length ? next : 0;
+      setActive(i);
+      setJumpTo(result.hits[i]);
+    }
+    setNext(undefined);
   }
+  useEffect(() => {
+    if (!jumpTo) return;
+    onJump(jumpTo);
+    setJumpTo(undefined);
+  }, [jumpTo, onJump]);
   const mark = (s: string) => <mark className="rounded-sm bg-amber-200 px-0.5 text-foreground dark:bg-amber-500/40">{s}</mark>;
 
   return (
@@ -112,6 +127,18 @@ export function TextSearch({
               }}
             >
               替换
+            </Button>
+            <Button
+              variant="outline"
+              disabled={replace.disabled || !hit || blocked || replacement === submitted}
+              onClick={() => {
+                replace.onReplace(hit!, submitted, replacement);
+                // 换完这一处就从结果中消失，下一处顶到同一个序号；替换词里还含查找词时，这一处仍在，往后一个。
+                setNext(active! + (replacement.includes(submitted) ? 1 : 0));
+                setActive(undefined);
+              }}
+            >
+              替换并查找下一个
             </Button>
             <Button
               variant="outline"
