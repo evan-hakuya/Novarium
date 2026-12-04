@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { lineOverrideKey, lineOverrideMap, parseLineOverrideKey } from "./line-review";
+import { lineOverrideKey, lineOverrideMap, parseLineOverrideKey, utf8Length } from "./line-review";
 import { DEFAULT_PROCESS_OPTIONS, parseProcessOptions } from "./options";
 import { processManuscript } from "./process";
 import { findCandidateLines, splitChapters } from "./split";
@@ -211,5 +211,11 @@ describe("分章应用行级修正", () => {
     expect(plain.chapters.map((c) => c.title)).toEqual(["第一章 开端"]);
     const forced = await processManuscript(utf8(manuscript), { ...DEFAULT_PROCESS_OPTIONS, lineOverrides: ["chapter|0|请假一天"] });
     expect(forced.chapters.map((c) => c.title)).toEqual(["第一章 开端", "请假一天"]);
+  });
+});
+
+describe("utf8Length", () => {
+  it("matches TextEncoder, including astral characters and lone surrogates", () => {
+    for (const s of ["", "abc", "é中文", "😀𠀀x", "\ud800", "a\udc00b", "\ud83d"]) expect(utf8Length(s)).toBe(utf8(s).length);
   });
 });

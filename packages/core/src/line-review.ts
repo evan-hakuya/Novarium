@@ -120,7 +120,20 @@ export function looseTitleNumber(line: string): number | null {
   return m ? chineseNumeralToNumber(m[1]!) : null;
 }
 
-const encoder = new TextEncoder();
+/** 字符串按 UTF-8 编码后的字节数，与 TextEncoder 一致（单个代理项按 U+FFFD 计 3 字节），不分配内存（#235）。 */
+export function utf8Length(s: string): number {
+  let n = 0;
+  for (let i = 0; i < s.length; i++) {
+    const c = s.charCodeAt(i);
+    if (c < 0x80) n += 1;
+    else if (c < 0x800) n += 2;
+    else if (c >= 0xd800 && c <= 0xdbff && (s.charCodeAt(i + 1) & 0xfc00) === 0xdc00) {
+      n += 4;
+      i++;
+    } else n += 3;
+  }
+  return n;
+}
 
 /**
  * 候选行（GLOSSARY「候选行」）：规则已识别为章节或卷的行、规则未识别但较短且含关键词的行，以及下面两个参数带来的短行。
@@ -146,7 +159,7 @@ export function candidateLines(
   let offset = 0;
   lines.forEach((line, i) => {
     const byteOffset = offset;
-    offset += encoder.encode(line).length + 1;
+    offset += utf8Length(line) + 1;
     const id = ids[i];
     if (!id) return;
     const text = line.trim();

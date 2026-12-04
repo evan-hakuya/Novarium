@@ -1,6 +1,7 @@
 import { describe, expect, it } from "vitest";
 import { DEFAULT_PROCESS_OPTIONS } from "./options";
-import { processManuscript } from "./process";
+import { cleaningKey } from "./clean";
+import { createProcessor, processManuscript } from "./process";
 import { encodeAs, readChapter, SAMPLE_PROSE } from "./test-helpers";
 
 describe("processManuscript", () => {
@@ -114,5 +115,31 @@ describe("processManuscript", () => {
       ["第一章 甲", 1, "卷一 风起"],
       ["第一章 乙", 1, "卷二 云涌"],
     ]);
+  });
+});
+
+describe("createProcessor", () => {
+  const raw = ["第一章 开端", "　　他推开门。", "请假一天", "第二章 继续", "　　广告词。"].join("\n");
+  const base = DEFAULT_PROCESS_OPTIONS;
+
+  it("keeps the cleaning key for body edits, and changes it for cleaning inputs", () => {
+    const key = cleaningKey(base);
+    expect(cleaningKey({ ...base, textEdits: [{ line: "　　他推开门。", occurrence: 0, text: "他关上门。" }] })).toBe(key);
+    expect(cleaningKey({ ...base, replaceRules: [{ find: "门", replace: "窗" }], lineIgnores: ["x"] })).toBe(key);
+    expect(cleaningKey({ ...base, filterWords: ["广告词"] })).not.toBe(key);
+    expect(cleaningKey({ ...base, lineOverrides: ["chapter|0|请假一天"] })).not.toBe(key);
+  });
+
+  it("gives the same result as processManuscript across repeated runs", async () => {
+    const bytes = new TextEncoder().encode(raw);
+    const run = createProcessor(bytes);
+    const runs = [
+      base,
+      { ...base, textEdits: [{ line: "他推开门。", occurrence: 0, text: "他关上门。" }] },
+      { ...base, filterWords: ["广告词"] },
+      { ...base, lineOverrides: ["chapter|0|请假一天"] },
+      base,
+    ];
+    for (const options of runs) expect(await run(options)).toEqual(await processManuscript(bytes, options));
   });
 });

@@ -3,9 +3,8 @@ import { isKeptShortLine, lineOverrideMap } from "./line-review";
 import { customTitleMatcher, isVolumeTitleLine } from "./split";
 import { formatNovelText } from "./vendor/novel-processor/novel";
 
-/** 按整理选项清洗解码后的文本：统一换行、去杂质与广告、整理段落和章节标题格式。 */
-export function cleanText(text: string, options: ProcessOptions): Promise<string> {
-  const custom = customTitleMatcher(options.chapterPattern);
+/** 清洗时不能与正文合并的行：行级修正设为章节、卷或作者公告的行，以及重命名过的这类标题的原文。 */
+function forcedTitleLines(options: ProcessOptions): Set<string> {
   // 行级修正设为章节或卷的行，同样不能与正文合并。
   const forcedTitles = new Set(
     [...lineOverrideMap(options.lineOverrides)].filter(([, kind]) => kind !== "body").map(([id]) => id.slice(id.indexOf("|") + 1)),
@@ -15,6 +14,23 @@ export function cleanText(text: string, options: ProcessOptions): Promise<string
   for (const edit of options.textEdits ?? []) {
     if (edit.text.split("\n").some((part) => forcedTitles.has(part.trim()))) forcedTitles.add(edit.line);
   }
+  return forcedTitles;
+}
+
+/**
+ * 清洗结果只取决于这些输入：清洗步骤、过滤词、本书章节正则与不能合并的行。
+ * 两次整理的 key 相同时清洗结果相同，可以复用（改一段正文不用重新清洗，#235）。
+ */
+export function cleaningKey(options: ProcessOptions): string {
+  const { lineOverrides: _l, lineIgnores: _i, numberFixes: _f, numberIgnores: _n, textEdits: _t, replaceRules: _r, chapterPatternMode: _m, ...cleaning } =
+    options;
+  return JSON.stringify([cleaning, [...forcedTitleLines(options)].sort()]);
+}
+
+/** 按整理选项清洗解码后的文本：统一换行、去杂质与广告、整理段落和章节标题格式。 */
+export function cleanText(text: string, options: ProcessOptions): Promise<string> {
+  const custom = customTitleMatcher(options.chapterPattern);
+  const forcedTitles = forcedTitleLines(options);
   return formatNovelText(text, {
     enableChapterSplit: options.splitInlineChapterTitles,
     filterText: options.filterWords.join("\n"),
