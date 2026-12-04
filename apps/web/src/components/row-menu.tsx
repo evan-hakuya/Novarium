@@ -81,7 +81,9 @@ export function RowMenu({ label, actions, children }: { label: string; actions: 
           aria-label={`「${label}」的操作`}
           className={cn(
             "absolute top-1/2 right-1 flex size-7 -translate-y-1/2 items-center justify-center rounded-sm text-muted-foreground opacity-0 outline-none",
-            "group-hover:opacity-100 hover:bg-muted focus-visible:opacity-100 focus-visible:ring-2 focus-visible:ring-ring data-[state=open]:opacity-100",
+            "group-focus-within:opacity-100 group-hover:opacity-100 hover:bg-muted focus-visible:opacity-100 focus-visible:ring-2 focus-visible:ring-ring data-[state=open]:opacity-100",
+            // 手机上「⋯」看不见，用长按打开菜单；不让点在行尾的手指误开菜单。读屏软件仍能找到它。
+            "pointer-coarse:pointer-events-none",
           )}
         >
           <EllipsisIcon aria-hidden className="size-4" />

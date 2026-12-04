@@ -452,10 +452,6 @@ export function ChapterText({
   );
 }
 
-/**
- * 编辑模式下的一页正文：每段是一个按钮，点击后变成输入框。
- * Enter 或离开输入框保存，Esc 取消，Shift+Enter 换行（拆成多段），留空保存删除这一段。
- */
 /** 把选中的文字设为 kind：raw 是所在的那一行（未去空白），k 是这一行在本章正文中第几次出现，[start, end) 是选中部分在 raw 中的位置。 */
 export type SetSelection = (raw: string, k: number, start: number, end: number, kind: TitleKind) => void;
 
@@ -464,7 +460,14 @@ const SELECTION_KINDS: [TitleKind, string][] = [
   ["volume", "设为分卷"],
   ["notice", "设为作者公告"],
 ];
+/** 选中的文字超过这么多字时不能设为标题：再长就不像标题了，也接近行级修正 key 的长度上限。 */
+const MAX_SELECTION_TITLE = 100;
 
+/**
+ * 编辑模式下的一页正文：每段是一个按钮，点击后变成输入框。
+ * Enter 或离开输入框保存，Esc 取消，Shift+Enter 换行（拆成多段），留空保存删除这一段。
+ * 选中一段中的文字时显示工具条（设为章节等、复制）。
+ */
 function EditableText({
   text,
   pageStart,
@@ -494,6 +497,8 @@ function EditableText({
   // 保存或取消后把焦点还给这一段，键盘与读屏用户不用从页面开头重新找起。
   const refocus = useRef<number | null>(null);
   const box = useRef<HTMLDivElement>(null);
+  // 正在按工具条：手机上点下去时选区可能先被清掉，这时保留工具条与选中的位置，点击照常生效。
+  const pressingToolbar = useRef(false);
   useEffect(() => {
     if (refocus.current === null) return;
     box.current?.querySelector<HTMLElement>(`[data-line="${refocus.current}"]`)?.focus();
@@ -508,6 +513,7 @@ function EditableText({
   } | null>(null);
   useEffect(() => {
     const update = () => {
+      if (pressingToolbar.current) return;
       const s = document.getSelection();
       const root = box.current;
       // 在修改中的输入框里选文字不算。
@@ -570,9 +576,12 @@ function EditableText({
   const setSelection = (kind: TitleKind) => {
     const target = selection?.target;
     if (!target || disabled) return;
+    pressingToolbar.current = false;
+    setSelectionState(null);
     document.getSelection()?.removeAllRanges();
     onSetSelection?.(lines[target.index]!, kOf(target.index), target.start, target.end, kind);
   };
+  const tooLong = !!selection && selection.text.trim().length > MAX_SELECTION_TITLE;
   // 手机软键盘没有 Shift+Enter：触屏上 Enter 换行，点别处保存。
   const touch = matchMedia("(pointer: coarse)").matches;
   const onKeyDown = (e: KeyboardEvent<HTMLTextAreaElement>) => {
@@ -649,12 +658,22 @@ function EditableText({
         ),
       )}
       {selection && onSetSelection && (
-        // 按下工具条时不让选区消失。
+        // 按下工具条时不让选区消失（鼠标）；触屏上选区仍可能被清掉，由 pressingToolbar 保住工具条直到点击结束。
         <div
           role="toolbar"
           aria-label="选中的文字"
           style={{ top: selection.top, left: selection.left }}
           onMouseDown={(e) => e.preventDefault()}
+          onPointerDown={() => {
+            pressingToolbar.current = true;
+          }}
+          onPointerUp={() => {
+            // 触屏的 click 在松手之后才到；稍后放开，期间选区的变化不关掉工具条。
+            setTimeout(() => {
+              pressingToolbar.current = false;
+              if (document.getSelection()?.isCollapsed) setSelectionState(null);
+            }, 400);
+          }}
           className="absolute z-10 flex max-w-[calc(100%-1rem)] flex-wrap items-center gap-1 rounded-md border bg-popover p-1 text-sm leading-5 text-popover-foreground shadow-md"
         >
           {SELECTION_KINDS.map(([kind, label]) => (
@@ -662,7 +681,7 @@ function EditableText({
               key={kind}
               size="xs"
               variant="ghost"
-              disabled={!selection.target || !selection.text.trim() || disabled}
+              disabled={!selection.target || !selection.text.trim() || tooLong || disabled}
               onClick={() => setSelection(kind)}
             >
               {label}
@@ -672,6 +691,9 @@ function EditableText({
             复制
           </Button>
           {!selection.target && <span className="px-1 text-xs text-muted-foreground">只能选择一行中的文字</span>}
+          {selection.target && tooLong && (
+            <span className="px-1 text-xs text-muted-foreground">超过 {MAX_SELECTION_TITLE} 字，不能设为标题</span>
+          )}
         </div>
       )}
     </div>

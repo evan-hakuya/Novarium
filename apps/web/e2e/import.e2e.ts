@@ -1181,5 +1181,23 @@ test("a long press on a chapter row opens its menu on a phone", async ({ browser
   await expect(page.locator("article[data-chapter-scroll]")).toBeHidden();
   await page.getByRole("menuitem", { name: "设为分卷", exact: true }).tap();
   await expect(page.locator("ol").getByRole("button", { name: /^第二章 继续.*章$/ })).toBeVisible({ timeout: 30_000 });
+
+  // 选中文字后用手指点工具条：点下去时选区被清掉，工具条仍然响应。
+  await page.locator("ol").getByRole("button", { name: /^第三章 渡河/ }).tap();
+  const article = page.locator("article[data-chapter-scroll]");
+  await expect(article.getByRole("button", { name: /他们沿着河岸往前走。/ })).toBeVisible();
+  await page.evaluate(() => {
+    const el = [...document.querySelectorAll("article [data-line]")].find((e) => e.textContent!.includes("往前走"))!;
+    const range = document.createRange();
+    const node = el.firstChild!;
+    range.setStart(node, node.textContent!.indexOf("往前走"));
+    range.setEnd(node, node.textContent!.indexOf("往前走") + 3);
+    document.getSelection()!.addRange(range);
+  });
+  const setChapter = article.getByRole("toolbar", { name: "选中的文字" }).getByRole("button", { name: "设为章节" });
+  await setChapter.evaluate((el) => el.addEventListener("pointerdown", () => document.getSelection()!.removeAllRanges()));
+  await setChapter.tap();
+  // 窄屏正在看正文，章节列表隐藏，只检查新的一章已经出现。
+  await expect(page.locator("ol").getByRole("button", { name: /^往前走/, includeHidden: true })).toHaveCount(1, { timeout: 30_000 });
   await context.close();
 });
