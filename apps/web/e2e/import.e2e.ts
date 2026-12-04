@@ -1065,3 +1065,139 @@ test("edit mode edits, splits and deletes paragraphs, blocks on orphaned edits, 
   await expect(page.getByRole("button", { name: "编辑", exact: true })).toHaveAttribute("aria-pressed", "true", { timeout: 60_000 });
   await expect(page.locator("article[data-chapter-scroll]").getByRole("button", { name: /拆出的一段。/ })).toBeVisible();
 });
+
+const MENU_BOOK = [
+  "第一卷 风起",
+  "第一章 开端",
+  "　　他推开门走了进去。",
+  "第二章 继续",
+  "　　他说，好的，我们走吧。",
+  "　　她在窗边看书。",
+  "第二卷 云涌",
+  "第三章 渡河",
+  "　　他们沿着河岸往前走。",
+  "第四章 结尾",
+  "　　完。",
+].join("\n");
+
+test("edit menus rename, cancel and set kinds from the chapter list, and the selection toolbar sets part of a line", async ({ page }) => {
+  await login(page);
+  await page.goto("/import");
+  await page.locator("#file").setInputFiles({ name: "菜单测试.txt", mimeType: "text/plain", buffer: Buffer.from(MENU_BOOK) });
+  await expect(page.getByText("4 章 · 2 卷 · 整理后")).toBeVisible({ timeout: 60_000 });
+  const list = page.locator("ol").filter({ hasText: "第一章 开端" });
+  // 「⋯」的名字也含标题，按开头区分行本身。
+  const row = (title: string) => list.getByRole("button", { name: new RegExp(`^${title}`) });
+  const article = page.locator("article[data-chapter-scroll]");
+  await page.getByRole("button", { name: "编辑", exact: true }).click();
+  const settled = () => expect(article.getByText("整理中…")).toHaveCount(0, { timeout: 30_000 });
+  const menuItem = (name: string) => page.getByRole("menuitem", { name, exact: true });
+
+  // 右键章节行：重命名为不像标题的文字，仍是章节。
+  await row("第二章 继续").click({ button: "right" });
+  await menuItem("重命名").click();
+  const name = page.getByRole("textbox", { name: "新名称" });
+  await expect(name).toHaveValue("第二章 继续");
+  await name.fill("插曲");
+  await page.getByRole("button", { name: "重命名", exact: true }).click();
+  await expect(row("插曲")).toBeVisible({ timeout: 30_000 });
+
+  // 「⋯」：取消分章，标题行并入上一章的正文。
+  await row("第三章 渡河").hover();
+  await list.getByRole("button", { name: "「第三章 渡河」的操作" }).click();
+  await menuItem("取消分章（并入上一章）").click();
+  await expect(row("第三章 渡河")).toHaveCount(0, { timeout: 30_000 });
+
+  // 键盘：Shift+F10 打开同一个菜单。
+  await row("第一章 开端").focus();
+  await page.keyboard.press("Shift+F10");
+  await menuItem("设为作者公告").click();
+  await expect(list.getByRole("button", { name: /^第一章 开端.*作者公告/ })).toBeVisible({ timeout: 30_000 });
+
+  // 卷名行：取消分卷后，这一卷的章节并入上一卷。
+  // 卷首有了正文（原来的第三章标题行），多出一个同名的卷首章节；卷名行在前。
+  await row("第二卷 云涌").first().click({ button: "right" });
+  await menuItem("取消分卷").click();
+  await expect(row("第二卷 云涌")).toHaveCount(0, { timeout: 30_000 });
+  await settled();
+
+  // 选中一行中的一部分设为章节：这一行拆开，选中的部分成为新的一章。
+  await row("插曲").click();
+  // 从 from 的开头选到 to 的结尾；各自在含它的那一段中定位（默认整理选项可能被前面的用例改过，缩进不一定有）。
+  const select = (from: string, to: string) =>
+    page.evaluate(
+      ([from, to]) => {
+        const node = (text: string) => [...document.querySelectorAll("article [data-line]")].find((e) => e.textContent!.includes(text))!.firstChild!;
+        const range = document.createRange();
+        range.setStart(node(from!), node(from!).textContent!.indexOf(from!));
+        range.setEnd(node(to!), node(to!).textContent!.indexOf(to!) + to!.length);
+        document.getSelection()!.removeAllRanges();
+        document.getSelection()!.addRange(range);
+      },
+      [from, to],
+    );
+  const toolbar = article.getByRole("toolbar", { name: "选中的文字" });
+  await select("好的，我们走吧。", "她在窗边");
+  await expect(toolbar.getByText("只能选择一行中的文字")).toBeVisible();
+  await expect(toolbar.getByRole("button", { name: "设为章节" })).toBeDisabled();
+  await select("好的，我们走吧。", "好的，我们走吧。");
+  await expect(toolbar.getByText("只能选择一行中的文字")).toHaveCount(0);
+  await toolbar.getByRole("button", { name: "设为章节" }).click();
+  await expect(row("好的，我们走吧。")).toBeVisible({ timeout: 30_000 });
+  await expect(article.getByRole("button", { name: /他说，$/ })).toBeVisible();
+});
+
+test("a long press on a chapter row opens its menu on a phone", async ({ browser }) => {
+  const context = await browser.newContext({ viewport: { width: 390, height: 844 }, hasTouch: true, isMobile: true });
+  const page = await context.newPage();
+  await login(page);
+  await page.goto("/import");
+  await page.locator("#file").setInputFiles({ name: "长按测试.txt", mimeType: "text/plain", buffer: Buffer.from(MENU_BOOK) });
+  // 手机上一步一屏：从书目信息走到检查章节。
+  const bar = page.getByRole("navigation", { name: "导入步骤" });
+  await expect(bar).toContainText("2 / 4 书目信息", { timeout: 60_000 });
+  await bar.getByRole("button", { name: "下一步", exact: true }).click();
+  await expect(bar).toContainText("3 / 4");
+  await page.getByRole("button", { name: "编辑", exact: true }).click();
+  await expect(page.getByText("手机上长按章节列表中的章节或卷名打开菜单。")).toBeVisible();
+
+  const row = page.locator("ol").getByRole("button", { name: /^第二章 继续/ });
+  await row.scrollIntoViewIfNeeded();
+  const box = (await row.boundingBox())!;
+  const point = { x: box.x + 40, y: box.y + box.height / 2 };
+  const cdp = await context.newCDPSession(page);
+  const touch = (type: "touchStart" | "touchMove" | "touchEnd", points = [point]) => cdp.send("Input.dispatchTouchEvent", { type, touchPoints: points });
+  // 手指移动即取消。
+  await touch("touchStart");
+  await touch("touchMove", [{ x: point.x, y: point.y + 30 }]);
+  await page.waitForTimeout(700);
+  await touch("touchEnd", []);
+  await expect(page.getByRole("menu")).toHaveCount(0);
+  // 按住约半秒打开菜单，松手后不打开这一章。
+  await touch("touchStart");
+  await page.waitForTimeout(700);
+  await touch("touchEnd", []);
+  await expect(page.getByRole("menuitem", { name: "设为分卷", exact: true })).toBeVisible();
+  await expect(page.locator("article[data-chapter-scroll]")).toBeHidden();
+  await page.getByRole("menuitem", { name: "设为分卷", exact: true }).tap();
+  await expect(page.locator("ol").getByRole("button", { name: /^第二章 继续.*章$/ })).toBeVisible({ timeout: 30_000 });
+
+  // 选中文字后用手指点工具条：点下去时选区被清掉，工具条仍然响应。
+  await page.locator("ol").getByRole("button", { name: /^第三章 渡河/ }).tap();
+  const article = page.locator("article[data-chapter-scroll]");
+  await expect(article.getByRole("button", { name: /他们沿着河岸往前走。/ })).toBeVisible();
+  await page.evaluate(() => {
+    const el = [...document.querySelectorAll("article [data-line]")].find((e) => e.textContent!.includes("往前走"))!;
+    const range = document.createRange();
+    const node = el.firstChild!;
+    range.setStart(node, node.textContent!.indexOf("往前走"));
+    range.setEnd(node, node.textContent!.indexOf("往前走") + 3);
+    document.getSelection()!.addRange(range);
+  });
+  const setChapter = article.getByRole("toolbar", { name: "选中的文字" }).getByRole("button", { name: "设为章节" });
+  await setChapter.evaluate((el) => el.addEventListener("pointerdown", () => document.getSelection()!.removeAllRanges()));
+  await setChapter.tap();
+  // 窄屏正在看正文，章节列表隐藏，只检查新的一章已经出现。
+  await expect(page.locator("ol").getByRole("button", { name: /^往前走/, includeHidden: true })).toHaveCount(1, { timeout: 30_000 });
+  await context.close();
+});

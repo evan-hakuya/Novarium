@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { addTextEdit } from "./edits";
+import { addTextEdit, setLineKind } from "./edits";
 import { lineOverrideKey, manualOverrideKey } from "./line-review";
 import {
   DEFAULT_PROCESS_OPTIONS,
@@ -178,5 +178,26 @@ describe("addTextEdit", () => {
     const full = { ...DEFAULT_PROCESS_OPTIONS, textEdits: Array.from({ length: MAX_TEXT_EDITS }, () => ({ line: "a", occurrence: 0, text: "" })) };
     expect(addTextEdit(full, "a", { line: "a", occurrence: 0, text: "b" })).toBeNull();
     expect(() => addTextEdit(DEFAULT_PROCESS_OPTIONS, "a\nb", { line: "a", occurrence: 1, text: "c" })).toThrow();
+  });
+});
+
+describe("setLineKind", () => {
+  it("记成手动行级修正，同一行再设一次时替换原来的手动修正，AI 修正保留", async () => {
+    const ai = lineOverrideKey("notice", "请假条", 0);
+    let options: ProcessOptions = setLineKind({ ...DEFAULT_PROCESS_OPTIONS, lineOverrides: [ai] }, "请假条", 0, "chapter")!;
+    expect(options.lineOverrides).toEqual([ai, manualOverrideKey("chapter", "请假条", 0)]);
+    expect(titles(await process(options))).toContainEqual(["请假条", null]);
+    options = setLineKind(options, "请假条", 0, "volume")!;
+    expect(options.lineOverrides).toEqual([ai, manualOverrideKey("volume", "请假条", 0)]);
+    // 取消分章：标题行变回正文，这一章并入上一章。
+    const cancelled = await process(setLineKind(DEFAULT_PROCESS_OPTIONS, "第二章 继续", 0, "body")!);
+    expect(cancelled.chapters.map((c) => c.title)).toEqual(["第一章 开端", "第三章 结尾"]);
+    expect(bodyLines(cancelled.text)).toContain("第二章 继续");
+  });
+
+  it("行级修正条数或 key 长度到上限时返回 null", () => {
+    const full = { ...DEFAULT_PROCESS_OPTIONS, lineOverrides: Array.from({ length: 20_000 }, (_, i) => lineOverrideKey("body", `行${i}`, 0)) };
+    expect(setLineKind(full, "请假条", 0, "chapter")).toBeNull();
+    expect(setLineKind(DEFAULT_PROCESS_OPTIONS, "长".repeat(300), 0, "chapter")).toBeNull();
   });
 });

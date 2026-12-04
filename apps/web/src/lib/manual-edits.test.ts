@@ -1,6 +1,6 @@
 import { DEFAULT_PROCESS_OPTIONS, manualOverrideKey, processManuscript } from "@novarium/core";
 import { describe, expect, it } from "vitest";
-import { editParagraph, orphanEdits } from "./manual-edits";
+import { editParagraph, orphanEdits, renameTitle, setSelectionKind, titleLineOf } from "./manual-edits";
 
 const encoder = new TextEncoder();
 const raw = encoder.encode(["第一章 甲", "好。", "第二章 乙", "好。", "又一段。"].join("\n"));
@@ -33,5 +33,52 @@ describe("orphanEdits", () => {
     const cleaned = list.reduce((o, item) => item.remove(o), options);
     expect((await version(cleaned)).orphans).toEqual({ textEdits: [], lineOverrides: [] });
     expect(cleaned.textEdits).toEqual([{ line: "又一段。", occurrence: 0, text: "再一段。" }]);
+  });
+});
+
+describe("titleLineOf / renameTitle / setSelectionKind", () => {
+  const book = encoder.encode(
+    ["开头的话说在前面。", "第一卷 风起", "卷首语写在这里。", "第一章 甲", "他推开门走了进去。", "第二章 乙", "她在窗边看书。", "第二卷 云涌", "第三章 丙", "他们沿着河岸往前走。", "第四章 丁", "他说，好的，我们走吧。"].join("\n"),
+  );
+  async function load(options = DEFAULT_PROCESS_OPTIONS) {
+    const draft = await processManuscript(book, options);
+    return { ...draft, text: encoder.encode(draft.text) };
+  }
+  const titles = async (options: typeof DEFAULT_PROCESS_OPTIONS) => (await load(options)).chapters.map((c) => [c.title, c.volume, c.notice]);
+
+  it("finds chapter and volume title lines, and has none for the preface and the volume head chapter", async () => {
+    const v = await load();
+    const [preface, volumeHead, first, , third] = v.chapters;
+    expect(v.chapters.map((c) => c.title)).toEqual(["前言", "第一卷 风起", "第一章 甲", "第二章 乙", "第三章 丙", "第四章 丁"]);
+    expect(titleLineOf(v, preface!, "chapter")).toBeNull();
+    expect(titleLineOf(v, volumeHead!, "chapter")).toBeNull();
+    expect(titleLineOf(v, volumeHead!, "volume")).toEqual({ line: "第一卷 风起", occurrence: 0 });
+    expect(titleLineOf(v, first!, "chapter")).toEqual({ line: "第一章 甲", occurrence: 0 });
+    expect(titleLineOf(v, third!, "volume")).toEqual({ line: "第二卷 云涌", occurrence: 0 });
+  });
+
+  it("renames a chapter or volume to a title the rules would not detect, and it keeps its kind", async () => {
+    const v = await load();
+    const chapter = renameTitle(DEFAULT_PROCESS_OPTIONS, v, titleLineOf(v, v.chapters[3]!, "chapter")!, "chapter", "插曲")!;
+    expect((await titles(chapter))[3]).toEqual(["插曲", "第一卷 风起", false]);
+    const volume = renameTitle(DEFAULT_PROCESS_OPTIONS, v, titleLineOf(v, v.chapters[4]!, "volume")!, "volume", "下篇")!;
+    expect((await titles(volume)).slice(4)).toEqual([
+      ["第三章 丙", "下篇", false],
+      ["第四章 丁", "下篇", false],
+    ]);
+  });
+
+  it("splits a line to set the selected part, or sets a whole line", async () => {
+    const v = await load();
+    const raw = "　　他说，好的，我们走吧。";
+    const part = setSelectionKind(DEFAULT_PROCESS_OPTIONS, v, v.chapters[5]!, raw, 0, 5, raw.length, "chapter")!;
+    expect((await titles(part)).slice(-2)).toEqual([
+      ["第四章 丁", "第二卷 云涌", false],
+      ["好的，我们走吧。", "第二卷 云涌", false],
+    ]);
+    expect(new TextDecoder().decode((await load(part)).text)).toContain("他说，");
+    const whole = setSelectionKind(DEFAULT_PROCESS_OPTIONS, v, v.chapters[3]!, "　　她在窗边看书。", 0, 0, 9, "notice")!;
+    expect(whole.textEdits).toEqual([]);
+    expect((await titles(whole))[4]).toEqual(["她在窗边看书。", "第一卷 风起", true]);
   });
 });

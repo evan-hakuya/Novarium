@@ -1,4 +1,4 @@
-import { addTextEdit, parseLineOverrideKey, type ChapterDraft, type ProcessOptions } from "@novarium/core";
+import { addTextEdit, parseLineOverrideKey, setLineKind, type ChapterDraft, type LineKind, type ProcessOptions } from "@novarium/core";
 import { LINE_KIND_TEXT } from "@/lib/ai-review";
 import type { ProcessedVersion } from "@/lib/process";
 
@@ -25,6 +25,82 @@ export function editParagraph(
   const before = decoder.decode(version.text.subarray(0, chapter.byteOffset)).split("\n");
   const occurrence = before.filter((l) => l.trim() === line).length + k;
   return addTextEdit(options, decoder.decode(version.text), { line, occurrence, text: next });
+}
+
+/** 整理后正文中的一行：去掉首尾空白后的文字与它是全书第几次出现（从 0 开始）。 */
+export interface LineRef {
+  line: string;
+  occurrence: number;
+}
+
+/** end 之前最后一个非空行等于 title 时返回它的下标。 */
+function titleBefore(lines: readonly string[], end: number, title: string): number | null {
+  let j = end - 1;
+  while (j >= 0 && !lines[j]!.trim()) j--;
+  return j >= 0 && lines[j]!.trim() === title ? j : null;
+}
+
+const occurrenceAt = (lines: readonly string[], index: number) => {
+  const t = lines[index]!.trim();
+  return lines.slice(0, index).filter((l) => l.trim() === t).length;
+};
+
+/**
+ * 章节列表中一行对应的标题行：kind 为 chapter 时是这一章的标题行，为 volume 时是卷名行（chapter 须是这一卷的第一章）。
+ * 没有标题行（前言、无标题的全文）时为 null；以卷名为标题的卷首章节只能在卷名行上修改，作为章节时也为 null。
+ */
+export function titleLineOf(version: Pick<ProcessedVersion, "text">, chapter: ChapterDraft, kind: "chapter" | "volume"): LineRef | null {
+  // byteOffset 是正文第一行的开头，切出的最后一段是空串；空章节在全书末尾时，最后一段就是标题行。
+  const lines = decoder.decode(version.text.subarray(0, chapter.byteOffset)).split("\n");
+  const t = titleBefore(lines, lines.length, chapter.title);
+  if (t === null) return null;
+  const volumeHead = chapter.title === chapter.volume;
+  if (kind === "chapter") return volumeHead ? null : { line: chapter.title, occurrence: occurrenceAt(lines, t) };
+  if (!chapter.volume) return null;
+  const v = volumeHead ? t : titleBefore(lines, t, chapter.volume);
+  return v === null ? null : { line: chapter.volume, occurrence: occurrenceAt(lines, v) };
+}
+
+/**
+ * 把 at 这一行改成 parts 各行（一条正文修改），再把第 which 行设为 kind（一条手动行级修正）。
+ * 重命名与「选中一行中的一部分设为章节」都用它，两条修改一起记录。达到上限时返回 null。
+ */
+function replaceAndSet(options: ProcessOptions, text: string, at: LineRef, parts: string[], which: number, kind: LineKind) {
+  const target = parts[which]!;
+  if (parts.length === 1 && target === at.line) return setLineKind(options, at.line, at.occurrence, kind);
+  const edited = addTextEdit(options, text, { line: at.line, occurrence: at.occurrence, text: parts.join("\n") });
+  if (!edited) return null;
+  const lines = text.split("\n");
+  let index = -1;
+  for (let seen = 0, i = 0; i < lines.length && index < 0; i++) if (lines[i]!.trim() === at.line && seen++ === at.occurrence) index = i;
+  const occurrence = lines.slice(0, index).filter((l) => l.trim() === target).length + parts.slice(0, which).filter((p) => p === target).length;
+  return setLineKind(edited, target, occurrence, kind);
+}
+
+/** 重命名章节或卷：改标题行的文字，并记一条同类别的手动修正，新标题不符合章节规则时仍是标题。 */
+export const renameTitle = (options: ProcessOptions, version: Pick<ProcessedVersion, "text">, at: LineRef, kind: LineKind, name: string) =>
+  replaceAndSet(options, decoder.decode(version.text), at, [name.trim()], 0, kind);
+
+/**
+ * 把正文中选中的文字设为 kind。raw 是选中文字所在的那一行（未去空白），k 是它在本章正文中第几次出现，
+ * [start, end) 是选中部分在 raw 中的位置。选中整行时只设类别；选中一部分时先把这一行拆开，再设选中的那部分。
+ */
+export function setSelectionKind(
+  options: ProcessOptions,
+  version: Pick<ProcessedVersion, "text">,
+  chapter: Pick<ChapterDraft, "byteOffset">,
+  raw: string,
+  k: number,
+  start: number,
+  end: number,
+  kind: LineKind,
+): ProcessOptions | null {
+  const line = raw.trim();
+  const before = decoder.decode(version.text.subarray(0, chapter.byteOffset)).split("\n");
+  const at = { line, occurrence: before.filter((l) => l.trim() === line).length + k };
+  const head = raw.slice(0, start).trim();
+  const parts = [head, raw.slice(start, end).trim(), raw.slice(end).trim()].filter(Boolean);
+  return replaceAndSet(options, decoder.decode(version.text), at, parts, head ? 1 : 0, kind);
 }
 
 /** 失效的手动修改中的一条：显示的文字与删除它之后的整理选项。 */

@@ -1,17 +1,31 @@
 import { useCallback, useEffect, useMemo, useState, type ReactNode } from "react";
-import { NOTICE_WORDS, type ProcessOptions } from "@novarium/core";
+import { NOTICE_WORDS, setLineKind, type ProcessOptions, type TitleKind } from "@novarium/core";
 import { Link } from "@tanstack/react-router";
 import { PencilIcon, TriangleAlertIcon } from "lucide-react";
 import { ChapterBrowser, ChapterText } from "@/components/chapter-browser";
 import { NumberReviewPanel } from "@/components/number-review-panel";
 import { TextSearch } from "@/components/text-search";
+import type { MenuAction } from "@/components/row-menu";
 import { Button } from "@/components/ui/button";
+import { Dialog, DialogContent, DialogDescription, DialogTitle } from "@/components/ui/dialog";
+import { Input } from "@/components/ui/input";
 import type { AiReviewItem } from "@/lib/ai-review";
-import { EDIT_LIMIT_TEXT, editParagraph, orphanEdits } from "@/lib/manual-edits";
+import { EDIT_LIMIT_TEXT, editParagraph, orphanEdits, renameTitle, setSelectionKind, titleLineOf, type LineRef } from "@/lib/manual-edits";
 import { isAdvisory, pendingOrders, reviewNumbers } from "@/lib/number-review";
 import { chapterText, type ProcessedVersion } from "@/lib/process";
 
 const NO_AI_ITEMS: AiReviewItem[] = [];
+
+/** 手机上第一次进入编辑模式时提示长按，之后不再提示。 */
+const LONG_PRESS_HINT_KEY = "novarium:long-press-hint";
+function takeLongPressHint(): boolean {
+  if (!matchMedia("(pointer: coarse)").matches || localStorage.getItem(LONG_PRESS_HINT_KEY)) return false;
+  localStorage.setItem(LONG_PRESS_HINT_KEY, "1");
+  return true;
+}
+
+/** 标题的最长字数：再长就不像标题了，也接近行级修正 key 的长度上限。 */
+const MAX_TITLE_INPUT = 100;
 
 /**
  * 浏览本地整理结果：章节序号异常的处理与章节正文。
@@ -48,6 +62,33 @@ export function PreviewBrowser({
   const [reveal, setReveal] = useState(0);
   const [editing, setEditing] = useState(editable && initialEditing);
   const [limitHit, setLimitHit] = useState(false);
+  const [longPressHint, setLongPressHint] = useState(() => editable && initialEditing && takeLongPressHint());
+  // 正在重命名的章节或卷。
+  const [renaming, setRenaming] = useState<{ at: LineRef; kind: TitleKind; name: string } | null>(null);
+  /** 记录一次结构修改；达到上限时提示，不记录。 */
+  const apply = (next: ProcessOptions | null) => {
+    setLimitHit(!next);
+    if (next) onChangeOptions(next);
+  };
+  const rowActions = ({ kind, index }: { kind: "chapter" | "volume"; index: number }): MenuAction[] => {
+    const chapter = version.chapters[index]!;
+    const at = titleLineOf(version, chapter, kind);
+    const off = !at || !!disabled;
+    const set = (to: TitleKind | "body") => apply(setLineKind(options, at!.line, at!.occurrence, to));
+    const rename = (titleKind: TitleKind) => setRenaming({ at: at!, kind: titleKind, name: at!.line });
+    if (kind === "volume") {
+      return [
+        { label: "重命名", disabled: off, onSelect: () => rename("volume") },
+        { label: "取消分卷", disabled: off, onSelect: () => set("body") },
+      ];
+    }
+    return [
+      { label: "重命名", disabled: off, onSelect: () => rename(chapter.notice ? "notice" : "chapter") },
+      { label: "取消分章（并入上一章）", disabled: off, onSelect: () => set("body") },
+      { label: "设为作者公告", disabled: off || chapter.notice, onSelect: () => set("notice") },
+      { label: "设为分卷", disabled: off, onSelect: () => set("volume") },
+    ];
+  };
   // 最近一次跳转要高亮的行或搜索结果；只在跳转到的那一章显示，换章后不再显示。
   // open：没有高亮时，窄屏也直接打开正文（搜索命中章节标题）。
   const [target, setTarget] = useState<{ order: number; line?: string | { start: number; end: number }; open?: boolean }>();
@@ -145,6 +186,7 @@ export function PreviewBrowser({
             onClick={() => {
               setEditing(!editing);
               setLimitHit(false);
+              setLongPressHint(!editing && takeLongPressHint());
             }}
           >
             <PencilIcon aria-hidden />
@@ -154,7 +196,9 @@ export function PreviewBrowser({
       </div>
       {editing && (
         <p id="edit-mode-hint" className="text-xs text-muted-foreground">
-          点击正文中的一段修改它。每次修改后重新整理全书，修改记在整理选项中，保存后才生效。
+          点击正文中的一段修改它；选中一行中的文字可以设为章节、分卷或作者公告；在章节列表中右键或点「⋯」重命名、取消分章。
+          每次修改后重新整理全书，修改记在整理选项中，保存后才生效。
+          {longPressHint && <span className="font-medium text-foreground"> 手机上长按章节列表中的章节或卷名打开菜单。</span>}
           {limitHit && (
             <span role="alert" className="text-destructive">
               {" "}
@@ -175,6 +219,7 @@ export function PreviewBrowser({
         noted={noted}
         revealKey={reveal}
         revealTarget={target?.line || target?.open ? "content" : "list"}
+        rowActions={editing ? rowActions : undefined}
         renderContent={(c) => (
           // 每次跳转换 key 重新挂载，让正文打开高亮行所在的页。
           <ChapterText
@@ -191,9 +236,48 @@ export function PreviewBrowser({
                   }
                 : undefined
             }
+            onSetSelection={
+              editing
+                ? (raw, k, start, end, kind) => apply(setSelectionKind(options, version, version.chapters[c.order]!, raw, k, start, end, kind))
+                : undefined
+            }
           />
         )}
       />
+      <Dialog open={!!renaming} onOpenChange={(open) => !open && setRenaming(null)}>
+        <DialogContent className="max-w-md">
+          <DialogTitle>重命名{renaming?.kind === "volume" ? "分卷" : "章节"}</DialogTitle>
+          <DialogDescription>改的是正文中的标题行，章节号按新标题重新读取。</DialogDescription>
+          {renaming && (
+            <form
+              className="flex flex-col gap-3"
+              onSubmit={(e) => {
+                e.preventDefault();
+                const name = renaming.name.trim();
+                if (!name || name === renaming.at.line) return;
+                setRenaming(null);
+                apply(renameTitle(options, version, renaming.at, renaming.kind, name));
+              }}
+            >
+              <Input
+                autoFocus
+                aria-label="新名称"
+                maxLength={MAX_TITLE_INPUT}
+                value={renaming.name}
+                onChange={(e) => setRenaming({ ...renaming, name: e.target.value })}
+              />
+              <div className="flex justify-end gap-2">
+                <Button type="button" variant="outline" onClick={() => setRenaming(null)}>
+                  取消
+                </Button>
+                <Button type="submit" disabled={!renaming.name.trim() || renaming.name.trim() === renaming.at.line || disabled}>
+                  重命名
+                </Button>
+              </div>
+            </form>
+          )}
+        </DialogContent>
+      </Dialog>
     </div>
   );
 }
