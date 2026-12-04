@@ -1163,11 +1163,13 @@ test("a long press on a chapter row opens its menu on a phone", async ({ browser
 
   const row = page.locator("ol").getByRole("button", { name: /^第二章 继续/ });
   const cdp = await context.newCDPSession(page);
-  // 每次按下前重新取行的位置：上一次手指移动可能让页面或列表滚动了。
+  // 每次按下前把这一行滚到视口中间再取位置：贴着视口底部时会被吸底的步骤栏挡住；并确认手指落在这一行上。
   const rowPoint = async () => {
-    await row.scrollIntoViewIfNeeded();
+    await row.evaluate((el) => el.scrollIntoView({ block: "center" }));
     const box = (await row.boundingBox())!;
-    return { x: box.x + 40, y: box.y + box.height / 2 };
+    const p = { x: box.x + 40, y: box.y + box.height / 2 };
+    expect(await row.evaluate((el, { x, y }) => el.contains(document.elementFromPoint(x, y)), p)).toBe(true);
+    return p;
   };
   const touch = (type: "touchStart" | "touchMove" | "touchEnd", points: { x: number; y: number }[]) =>
     cdp.send("Input.dispatchTouchEvent", { type, touchPoints: points });
