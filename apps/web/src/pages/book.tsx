@@ -3,6 +3,7 @@ import { ArrowLeftIcon } from "lucide-react";
 import { useQuery } from "@tanstack/react-query";
 import { getRouteApi, Link } from "@tanstack/react-router";
 import type { ProcessOptions } from "@novarium/core";
+import { aiFixCount } from "@/lib/ai-review";
 import {
   describeError,
   fetchBook,
@@ -270,7 +271,7 @@ function OptionsSummary({ options }: { options: Partial<ProcessOptions> }) {
     }`,
     ...(options.numberFixes?.length ? [`修复序号异常 ${options.numberFixes.length} 处`] : []),
     ...(options.numberIgnores?.length ? [`忽略序号异常 ${options.numberIgnores.length} 处`] : []),
-    ...(options.lineOverrides?.length ? [`AI 修正 ${options.lineOverrides.length} 处`] : []),
+    ...(aiFixCount(options) ? [`AI 修正 ${aiFixCount(options)} 处`] : []),
     `过滤词 ${options.filterWords?.length ?? 0} 个（阈值 ${options.filterMaxLineLength || "不限"}）`,
   ];
   return (

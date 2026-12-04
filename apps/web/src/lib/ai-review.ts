@@ -163,6 +163,10 @@ export function undoAllAiFixes(options: ProcessOptions): ProcessOptions {
 
 const isManual = (key: string) => !!parseLineOverrideKey(key)?.manual;
 
+/** AI 修正的条数，不含手动修正（ADR 0008）。 */
+export const aiFixCount = (options: Partial<Pick<ProcessOptions, "lineOverrides">>) =>
+  (options.lineOverrides ?? []).filter((k) => !isManual(k)).length;
+
 /** 去掉指向这些行的 AI 记录；手动修正不受 AI 复核的操作影响。 */
 function dropIds(keys: readonly string[], ids: ReadonlySet<string>) {
   return keys.filter((k) => isManual(k) || !ids.has(parseLineOverrideKey(k)?.id ?? ""));

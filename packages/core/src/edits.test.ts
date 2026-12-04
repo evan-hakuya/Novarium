@@ -40,6 +40,7 @@ describe("手动修改的校验", () => {
     ["正文修改超过条数上限", { textEdits: Array.from({ length: MAX_TEXT_EDITS + 1 }, () => ({ line: "a", occurrence: 0, text: "" })) }],
     ["修改后的文字超长", { textEdits: [{ line: "a", occurrence: 0, text: "x".repeat(MAX_TEXT_EDIT_LENGTH + 1) }] }],
     ["定位的行带首尾空白", { textEdits: [{ line: " a", occurrence: 0, text: "" }] }],
+    ["定位的行含换行", { textEdits: [{ line: "a\nb", occurrence: 0, text: "" }] }],
     ["出现次序为负数", { textEdits: [{ line: "a", occurrence: -1, text: "" }] }],
     ["替换规则超过条数上限", { replaceRules: Array.from({ length: MAX_REPLACE_RULES + 1 }, () => ({ find: "a", replace: "b" })) }],
     ["查找词超长", { replaceRules: [{ find: "a".repeat(MAX_REPLACE_RULE_LENGTH + 1), replace: "" }] }],
@@ -130,6 +131,18 @@ describe("addTextEdit", () => {
     expect(options.lineOverrides).toEqual([manualOverrideKey("chapter", "第二章半 请假", 0)]);
     const book = await processManuscript(utf8(raw), options);
     expect(book.chapters.map((c) => c.title)).toContain("第二章半 请假");
+    expect(book.orphans).toEqual({ textEdits: [], lineOverrides: [] });
+  });
+
+  it("智能分段会合并的短行，设为章节再重命名后，下次整理仍然有效", async () => {
+    // 「门外」不是标题、也不含公告用词，智能分段时会并进下一行；行级修正让它单独成行。
+    const manuscript = utf8(["第一章 开端", "他走到", "门外", "看见了她。", "第二章 继续", "完。"].join("\n"));
+    let options: ProcessOptions = { ...DEFAULT_PROCESS_OPTIONS, smartLineBreak: true, lineOverrides: [manualOverrideKey("chapter", "门外", 0)] };
+    const { text, chapters } = await processManuscript(manuscript, options);
+    expect(chapters.map((c) => c.title)).toContain("门外");
+    options = addTextEdit(options, text, { line: "门外", occurrence: 0, text: "第一章半 门外" })!;
+    const book = await processManuscript(manuscript, options);
+    expect(book.chapters.map((c) => c.title)).toContain("第一章半 门外");
     expect(book.orphans).toEqual({ textEdits: [], lineOverrides: [] });
   });
 

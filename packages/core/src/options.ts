@@ -181,6 +181,7 @@ export function parseProcessOptions(
         e.line.length > 0 &&
         e.line.length <= MAX_EDIT_ANCHOR_LENGTH &&
         e.line === e.line.trim() &&
+        !e.line.includes("\n") &&
         Number.isSafeInteger(e.occurrence) &&
         e.occurrence >= 0 &&
         typeof e.text === "string" &&

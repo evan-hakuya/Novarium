@@ -37,6 +37,7 @@ function replacement(lines: readonly string[], at: number, text: string): { remo
 /**
  * 按顺序套用正文修改：每条按前面的修改套用后的正文定位，所以同一行可以改了再改。
  * 返回修改后的正文与找不到那一行的修改（失效的手动修改）的下标。
+ * 已知局限：前面一条失效后，后面按「第 N 次出现」定位的修改可能落到另一处同文字的行上，不会报失效。
  */
 export function applyTextEdits(text: string, edits: readonly TextEdit[]): { text: string; orphans: number[] } {
   if (edits.length === 0) return { text, orphans: [] };
