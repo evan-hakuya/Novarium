@@ -2,6 +2,8 @@ import { extractChapterOrder } from "./vendor/novel-processor/novel";
 import { CHAPTER_TITLE_MAX_LEN, detectChapterUnit, isChapterTitleLine, isNoticeTitle } from "./vendor/novel-processor/regex";
 import { applyNumberFixes, findNumberAnomalies, renumberTitle } from "./numbering";
 import { isSymbolNumberedHeading } from "./number-symbols";
+import { editedLineTexts } from "./edits";
+import type { TextEdit } from "./options";
 import {
   candidateLines,
   leadLine,
@@ -10,6 +12,7 @@ import {
   LONG_CHAPTER_FACTOR,
   looseTitleNumber,
   markSuspicious,
+  parseLineOverrideKey,
   TEXT_MARKER,
   type CandidateLine,
   type TitleKind,
@@ -28,6 +31,8 @@ export interface SplitOptions {
   chapterPatternMode?: ChapterPatternMode;
   /** AI 复核得出的行级修正，优先于规则（见 line-review.ts）。 */
   lineOverrides?: readonly string[];
+  /** 手动的正文修改：改过的行不交给 AI 复核（ADR 0008）。 */
+  textEdits?: readonly TextEdit[];
 }
 
 /** 第一个章节标题之前有正文时，这段正文作为一个章节，使用此标题。 */
@@ -290,6 +295,10 @@ export function findCandidateLines(text: string, options: SplitOptions): Candida
     else if (a.kind === "outOfOrder") anomalous.add(a.order);
     else if (a.kind === "numberTypo") anomalous.add(a.previous).add(a.order);
   }
+  // 手动修正过、手动改过的行不交给 AI 复核（ADR 0008）。
+  // shortcut: 改过的行按文字排除，其他位置文字相同的行也会被排除；如果需要精确，改由 applyTextEdits 返回改过的行号。
+  const manual = new Set((options.lineOverrides ?? []).map(parseLineOverrideKey).filter((p) => p?.manual).map((p) => p!.id));
+  const edited = editedLineTexts(options.textEdits);
   return markSuspicious(
     candidates,
     chapters.map((c) => ({
@@ -298,7 +307,7 @@ export function findCandidateLines(text: string, options: SplitOptions): Candida
       chars: charsOf(c),
       numberAnomaly: anomalous.has(c.order),
     })),
-  );
+  ).filter((c) => !manual.has(c.id) && !edited.has(c.text));
 }
 
 function chapterSegments(lines: string[], options: SplitOptions): Segment[] {

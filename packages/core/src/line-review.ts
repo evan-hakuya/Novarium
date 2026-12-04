@@ -29,21 +29,32 @@ export const lineId = (text: string, occurrence: number) => `${occurrence}|${tex
 /** 行级修正与忽略记录的 key：`类别|出现次序|文字`。 */
 export const lineOverrideKey = (kind: LineKind, text: string, occurrence: number) => `${kind}|${lineId(text, occurrence)}`;
 
-export function parseLineOverrideKey(key: string): { kind: LineKind; text: string; occurrence: number; id: string } | null {
-  const [kind, occurrence, ...rest] = key.split("|");
+/** 所有者手动修正的前缀（ADR 0008）：同一行上手动修正优先于 AI 修正。 */
+const MANUAL_PREFIX = "manual|";
+/** 手动行级修正的 key：`manual|类别|出现次序|文字`。 */
+export const manualOverrideKey = (kind: LineKind, text: string, occurrence: number) => MANUAL_PREFIX + lineOverrideKey(kind, text, occurrence);
+
+export function parseLineOverrideKey(
+  key: string,
+): { kind: LineKind; text: string; occurrence: number; id: string; manual: boolean } | null {
+  const manual = key.startsWith(MANUAL_PREFIX);
+  const [kind, occurrence, ...rest] = (manual ? key.slice(MANUAL_PREFIX.length) : key).split("|");
   const text = rest.join("|");
   if (!(kind === "chapter" || kind === "volume" || kind === "notice" || kind === "body") || !occurrence || !/^\d+$/.test(occurrence) || !text) {
     return null;
   }
-  return { kind, text, occurrence: Number(occurrence), id: lineId(text, Number(occurrence)) };
+  return { kind, text, occurrence: Number(occurrence), id: lineId(text, Number(occurrence)), manual };
 }
 
-/** 整理选项中的行级修正，按行标识索引。 */
+/** 整理选项中的行级修正，按行标识索引。同一行既有手动修正又有 AI 修正时，用手动修正。 */
 export function lineOverrideMap(keys: readonly string[] | undefined): Map<string, LineKind> {
   const map = new Map<string, LineKind>();
+  const manual = new Set<string>();
   for (const key of keys ?? []) {
     const parsed = parseLineOverrideKey(key);
-    if (parsed) map.set(parsed.id, parsed.kind);
+    if (!parsed || (manual.has(parsed.id) && !parsed.manual)) continue;
+    map.set(parsed.id, parsed.kind);
+    if (parsed.manual) manual.add(parsed.id);
   }
   return map;
 }

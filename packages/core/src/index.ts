@@ -1,5 +1,18 @@
 // 整理引擎：把原稿整理成版本（解码、清洗、分章）。纯 TypeScript，不依赖平台。
-export { DEFAULT_PROCESS_OPTIONS, parseProcessOptions, type ProcessOptions } from "./options";
+export {
+  DEFAULT_PROCESS_OPTIONS,
+  manualEditBytes,
+  MAX_MANUAL_EDIT_BYTES,
+  MAX_REPLACE_RULE_LENGTH,
+  MAX_REPLACE_RULES,
+  MAX_TEXT_EDIT_LENGTH,
+  MAX_TEXT_EDITS,
+  parseProcessOptions,
+  type ProcessOptions,
+  type ReplaceRule,
+  type TextEdit,
+} from "./options";
+export { addTextEdit, applyReplaceRules, applyTextEdits } from "./edits";
 export { decodeManuscript } from "./decode";
 export { manuscriptHead } from "./head";
 export * from "./line-review";

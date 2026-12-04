@@ -27,7 +27,7 @@ describe("整理选项", () => {
     expect(await getDefaults()).toEqual(DEFAULT_PROCESS_OPTIONS);
   });
 
-  it("保存默认整理选项与过滤词表；默认值不保存章节正则与序号异常的处理", async () => {
+  it("保存默认整理选项与过滤词表；默认值不保存章节正则、序号异常的处理与手动修改", async () => {
     const res = await putDefaults({
       ...DEFAULT_PROCESS_OPTIONS,
       indent: false,
@@ -36,6 +36,9 @@ describe("整理选项", () => {
       chapterPattern: "^卷.+$",
       numberFixes: ["outOfOrder|0|2|第二章"],
       numberIgnores: ["missing|0|4|4"],
+      lineOverrides: ["manual|chapter|0|请假条"],
+      textEdits: [{ line: "他推开门。", occurrence: 0, text: "他走了。" }],
+      replaceRules: [{ find: "甲", replace: "乙" }],
     });
     expect(res.status).toBe(200);
     expect(await getDefaults()).toEqual({

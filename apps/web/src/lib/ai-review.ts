@@ -52,11 +52,12 @@ export const LINE_KIND_TEXT: Record<LineKind, string> = { chapter: "章节", vol
  */
 const agrees = (rule: LineKind, ai: LineKind) => ai === rule || (ai === "chapter" && (rule === "notice" || rule === "volume"));
 
+/** AI 的修正与忽略记录，按行标识索引。手动修正（ADR 0008）不是 AI 复核的条目，跳过。 */
 const byId = (keys: readonly string[]) => {
   const map = new Map<string, NonNullable<ReturnType<typeof parseLineOverrideKey>>>();
   for (const key of keys) {
     const parsed = parseLineOverrideKey(key);
-    if (parsed) map.set(parsed.id, parsed);
+    if (parsed && !parsed.manual) map.set(parsed.id, parsed);
   }
   return map;
 };
@@ -145,7 +146,7 @@ export function ignoreAiLines(options: ProcessOptions, items: readonly AiReviewI
 /** 撤销修复：去掉修正，并记为已忽略，避免下次复核时被再次采用。 */
 export function unfixAiLines(options: ProcessOptions, items: readonly AiReviewItem[]): ProcessOptions {
   const ids = new Set(items.map((i) => i.ai.id));
-  const undone = options.lineOverrides.filter((k) => ids.has(parseLineOverrideKey(k)?.id ?? ""));
+  const undone = options.lineOverrides.filter((k) => !isManual(k) && ids.has(parseLineOverrideKey(k)?.id ?? ""));
   return { ...options, lineOverrides: dropIds(options.lineOverrides, ids), lineIgnores: [...dropIds(options.lineIgnores, ids), ...undone] };
 }
 
@@ -153,14 +154,18 @@ export function unignoreAiLines(options: ProcessOptions, items: readonly AiRevie
   return { ...options, lineIgnores: dropIds(options.lineIgnores, new Set(items.map((i) => i.ai.id))) };
 }
 
-/** 撤销全部 AI 修正。 */
+/** 撤销全部 AI 修正，保留手动修正。 */
 export function undoAllAiFixes(options: ProcessOptions): ProcessOptions {
-  const ids = new Set(options.lineOverrides.map((k) => parseLineOverrideKey(k)?.id ?? ""));
-  return { ...options, lineOverrides: [], lineIgnores: [...dropIds(options.lineIgnores, ids), ...options.lineOverrides] };
+  const ai = options.lineOverrides.filter((k) => !isManual(k));
+  const ids = new Set(ai.map((k) => parseLineOverrideKey(k)?.id ?? ""));
+  return { ...options, lineOverrides: options.lineOverrides.filter(isManual), lineIgnores: [...dropIds(options.lineIgnores, ids), ...ai] };
 }
 
+const isManual = (key: string) => !!parseLineOverrideKey(key)?.manual;
+
+/** 去掉指向这些行的 AI 记录；手动修正不受 AI 复核的操作影响。 */
 function dropIds(keys: readonly string[], ids: ReadonlySet<string>) {
-  return keys.filter((k) => !ids.has(parseLineOverrideKey(k)?.id ?? ""));
+  return keys.filter((k) => isManual(k) || !ids.has(parseLineOverrideKey(k)?.id ?? ""));
 }
 
 /** 复核范围：只发送可疑行，或发送全部候选行。 */

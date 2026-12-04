@@ -24,7 +24,9 @@ describe("行级修正的记法", () => {
   it("key 记录类别、出现次序与文字，文字中可以有竖线", () => {
     const key = lineOverrideKey("chapter", "番外|雨夜", 2);
     expect(key).toBe("chapter|2|番外|雨夜");
-    expect(parseLineOverrideKey(key)).toEqual({ kind: "chapter", text: "番外|雨夜", occurrence: 2, id: "2|番外|雨夜" });
+    expect(parseLineOverrideKey(key)).toEqual({ kind: "chapter", text: "番外|雨夜", occurrence: 2, id: "2|番外|雨夜", manual: false });
+    expect(parseLineOverrideKey("manual|" + key)).toEqual({ kind: "chapter", text: "番外|雨夜", occurrence: 2, id: "2|番外|雨夜", manual: true });
+    expect(parseLineOverrideKey("manual|bad|0|x")).toBeNull();
     expect(parseLineOverrideKey("bad|0|x")).toBeNull();
     expect(parseLineOverrideKey("chapter|x|y")).toBeNull();
     expect(lineOverrideMap(["notice|0|请假条", "body|0|第一章 开端"])).toEqual(
