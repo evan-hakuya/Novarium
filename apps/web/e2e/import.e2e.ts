@@ -1062,6 +1062,9 @@ test("edit mode edits, splits and deletes paragraphs, blocks on orphaned edits, 
   await expect(page).toHaveURL(/\/books\/[^/]+$/, { timeout: 60_000 });
   await page.getByRole("link", { name: "编辑", exact: true }).click();
   await expect(page).toHaveURL(/\/reprocess\?edit=true$/);
+  // 从「编辑」进来：整理选项收起，编辑区在首屏（#241）。
+  await expect(page.getByRole("checkbox", { name: "智能分段" })).toBeHidden();
+  await expect(page.getByRole("button", { name: "编辑", exact: true })).toBeInViewport({ timeout: 60_000 });
   await expect(page.getByRole("button", { name: "编辑", exact: true })).toHaveAttribute("aria-pressed", "true", { timeout: 60_000 });
   await expect(page.locator("article[data-chapter-scroll]").getByRole("button", { name: /拆出的一段。/ })).toBeVisible();
 
@@ -1248,6 +1251,22 @@ test("a long press on a chapter row opens its menu on a phone", async ({ browser
   await setChapter.tap();
   // 窄屏正在看正文，章节列表隐藏，只检查新的一章已经出现。
   await expect(page.locator("ol").getByRole("button", { name: /^往前走/, includeHidden: true })).toHaveCount(1, { timeout: 30_000 });
+  // 手机上撤销在正文的吸底栏里，读正文时够得着（#241）。
+  const undoOnPhone = article.getByRole("button", { name: "撤销上一步" });
+  await expect(undoOnPhone).toBeInViewport();
+  await undoOnPhone.tap();
+  await expect(page.locator("ol").getByRole("button", { name: /^往前走/, includeHidden: true })).toHaveCount(0, { timeout: 30_000 });
+  // 触屏上点「取消」时输入框可能先失焦；失焦不能被当成保存（#241）。
+  await article.getByRole("button", { name: /他们沿着河岸往前走。/ }).tap();
+  const input = article.getByRole("textbox", { name: "修改这一段" });
+  await input.fill("不算数。");
+  const cancel = article.getByRole("button", { name: "取消", exact: true });
+  // 在 window 的冒泡阶段失焦：晚于 React 的处理，和浏览器在 pointerdown 之后才挪走焦点的顺序一致。
+  await page.evaluate(() => window.addEventListener("pointerdown", () => (document.activeElement as HTMLElement | null)?.blur(), { once: true }));
+  await cancel.tap();
+  await expect(input).toHaveCount(0);
+  await expect(article.getByRole("button", { name: /他们沿着河岸往前走。/ })).toBeVisible();
+  await expect(article.getByRole("button", { name: /不算数/ })).toHaveCount(0);
   await context.close();
 });
 
@@ -1304,8 +1323,9 @@ test("undo/redo manual edits, and the manual edits tab lists, jumps, undoes and 
   const list = page.locator("ol").filter({ hasText: "第一章 开端" });
   const article = page.locator("article[data-chapter-scroll]");
   const settled = () => expect(article.getByText("整理中…")).toHaveCount(0, { timeout: 30_000 });
-  const undoButton = page.getByRole("button", { name: "撤销（Ctrl+Z）" });
-  const redoButton = page.getByRole("button", { name: "重做（Ctrl+Shift+Z）" });
+  const undoButton = page.getByRole("button", { name: "撤销上一步" });
+  const redoButton = page.getByRole("button", { name: "重做上一步" });
+  const status = page.getByRole("status", { name: "编辑状态" }).filter({ visible: true });
   await expect(undoButton).toBeDisabled();
 
   // 选中一行的一部分设为章节：拆行与设为章节是一步。
@@ -1330,18 +1350,25 @@ test("undo/redo manual edits, and the manual edits tab lists, jumps, undoes and 
   await expect(list.getByRole("button", { name: /^好的，我们走吧。/ })).toBeVisible({ timeout: 30_000 });
   await settled();
 
-  // 改一段，再用按钮撤销、重做。
+  // 改一段：「取消」不改，「保存」记录；工具栏状态写明刚做了什么；再用按钮撤销、重做（#241）。
   await list.getByRole("button", { name: /^第三章 渡河/ }).click();
   await article.getByRole("button", { name: /他们沿着河岸往前走。/ }).click();
+  await article.getByRole("textbox", { name: "修改这一段" }).fill("不算数。");
+  await article.getByRole("button", { name: "取消", exact: true }).click();
+  await expect(article.getByRole("button", { name: /他们沿着河岸往前走。/ })).toBeVisible();
+  await article.getByRole("button", { name: /他们沿着河岸往前走。/ }).click();
   await article.getByRole("textbox", { name: "修改这一段" }).fill("他们沿着河岸往回走。");
-  await article.getByRole("textbox", { name: "修改这一段" }).press("Enter");
+  await article.getByRole("button", { name: "保存", exact: true }).click();
   await settled();
+  await expect(status).toHaveText("已修改「第三章 渡河」中的一段");
   await expect(article.getByRole("button", { name: /往回走/ })).toBeVisible();
   await undoButton.click();
   await settled();
+  await expect(status).toHaveText("已撤销上一步");
   await expect(article.getByRole("button", { name: /往前走/ })).toBeVisible();
   await redoButton.click();
   await settled();
+  await expect(status).toHaveText("已重做");
   await expect(article.getByRole("button", { name: /往回走/ })).toBeVisible();
 
   // 「手动修改」标签页：用量、列表、跳转、逐条撤销。

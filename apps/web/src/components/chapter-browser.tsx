@@ -1,4 +1,4 @@
-import { createContext, useContext, useEffect, useMemo, useRef, useState, type KeyboardEvent, type ReactNode } from "react";
+import { createContext, useContext, useEffect, useMemo, useRef, useState, type KeyboardEvent, type PointerEvent, type ReactNode } from "react";
 import { MAX_TEXT_EDIT_LENGTH, type TitleKind } from "@novarium/core";
 import { ArrowLeftIcon, ChevronRightIcon, InfoIcon, TriangleAlertIcon } from "lucide-react";
 import { Button } from "@/components/ui/button";
@@ -335,6 +335,7 @@ export function ChapterText({
   onEditLine,
   onSetSelection,
   editDisabled,
+  footerExtra,
 }: {
   text: string;
   highlight?: string | { start: number; end: number };
@@ -342,6 +343,8 @@ export function ChapterText({
   onSetSelection?: SetSelection;
   /** 重新整理期间暂停编辑。 */
   editDisabled?: boolean;
+  /** 放进吸底工具栏的额外控件（如手机上的撤销、重做）。 */
+  footerExtra?: ReactNode;
 }) {
   const backToList = useContext(BackToListContext);
   const starts = useMemo(() => pageStarts(text), [text]);
@@ -391,6 +394,7 @@ export function ChapterText({
         )}
         <span>本章 {text.length.toLocaleString()} 字</span>
       </div>
+      {footerExtra}
       {pages > 1 && (
         <div className="flex items-center gap-2">
           <Button size="sm" variant="outline" disabled={current === 0} onClick={() => go(current - 1)}>
@@ -465,7 +469,7 @@ const MAX_SELECTION_TITLE = 100;
 
 /**
  * 编辑模式下的一页正文：每段是一个按钮，点击后变成输入框。
- * Enter 或离开输入框保存，Esc 取消，Shift+Enter 换行（拆成多段），留空保存删除这一段。
+ * 「保存」、Enter 或点到别处保存，「取消」或 Esc 取消，Shift+Enter 换行（拆成多段），留空保存删除这一段。
  * 选中一段中的文字时显示工具条（设为章节等、复制）。
  */
 function EditableText({
@@ -499,11 +503,26 @@ function EditableText({
   const box = useRef<HTMLDivElement>(null);
   // 正在按工具条：手机上点下去时选区可能先被清掉，这时保留工具条与选中的位置，点击照常生效。
   const pressingToolbar = useRef(false);
+  // 正在按「保存」「取消」：触屏上 preventDefault 拦不住失焦，失焦时看到它就不按保存处理，交给按钮的点击。
+  const pressingButtons = useRef(false);
+  const pressButton = (e: PointerEvent) => {
+    e.preventDefault();
+    pressingButtons.current = true;
+  };
+  const releaseButton = () => {
+    pressingButtons.current = false;
+  };
   useEffect(() => {
     if (refocus.current === null) return;
     box.current?.querySelector<HTMLElement>(`[data-line="${refocus.current}"]`)?.focus();
     refocus.current = null;
   });
+  // 打开输入框时把它连同保存按钮滚进视口；scroll-mb 留出手机上正文吸底栏和步骤栏两层的高度，按钮不被盖住（#241）。
+  const editingIndex = editing?.index;
+  useEffect(() => {
+    if (editingIndex === undefined) return;
+    box.current?.querySelector(`[data-edit-line="${editingIndex}"]`)?.scrollIntoView({ block: "nearest" });
+  }, [editingIndex]);
   // 正文中选中的文字：工具条的位置（相对 box）与所在的段；跨段或选在被分页切开的段上时 target 为 null。
   const [selection, setSelectionState] = useState<{
     top: number;
@@ -601,7 +620,7 @@ function EditableText({
         !line.trim() ? (
           <div key={i} className="h-8" aria-hidden />
         ) : editing?.index === i ? (
-          <div key={i} className="flex flex-col gap-1 py-1">
+          <div key={i} data-edit-line={i} className="flex scroll-mt-16 scroll-mb-40 flex-col gap-1 py-1">
             <textarea
               autoFocus
               aria-label="修改这一段"
@@ -611,14 +630,43 @@ function EditableText({
               onChange={(e) => setEditing({ index: i, draft: e.target.value })}
               onKeyDown={onKeyDown}
               // 切到别的窗口或标签页时也会 blur，这时不保存，回来后接着改；点到页面别处才保存，焦点留在点到的地方。
-              onBlur={() => document.hasFocus() && finish(true, false)}
+              onBlur={() => !pressingButtons.current && document.hasFocus() && finish(true, false)}
               className="field-sizing-content min-h-16 w-full resize-none rounded-md border bg-background px-2 py-1 leading-8 outline-none focus-visible:ring-3 focus-visible:ring-ring/50 dark:bg-input/30"
             />
-            <span id="edit-paragraph-hint" className="text-xs leading-5 text-muted-foreground">
-              {touch ? "换行拆成多段，点输入框以外的地方保存" : "Enter 保存，Shift+Enter 换行拆成多段，Esc 取消"}
-              ；清空后保存会删除这一段。最多 {MAX_TEXT_EDIT_LENGTH.toLocaleString()} 字（
-              {editing.draft.length.toLocaleString()}）。
-            </span>
+            <div className="flex flex-wrap items-center gap-2">
+              {/* 按下时不让输入框失焦：失焦会按「保存」处理，点「取消」就来不及了。 */}
+              <Button
+                size="sm"
+                className="pointer-coarse:h-11"
+                onPointerDown={pressButton}
+                onPointerCancel={releaseButton}
+                onMouseDown={(e) => e.preventDefault()}
+                onClick={() => {
+                  releaseButton();
+                  finish(true);
+                }}
+              >
+                保存
+              </Button>
+              <Button
+                size="sm"
+                variant="outline"
+                className="pointer-coarse:h-11"
+                onPointerDown={pressButton}
+                onPointerCancel={releaseButton}
+                onMouseDown={(e) => e.preventDefault()}
+                onClick={() => {
+                  releaseButton();
+                  finish(false);
+                }}
+              >
+                取消
+              </Button>
+              <span id="edit-paragraph-hint" className="min-w-0 flex-1 text-xs leading-5 text-muted-foreground">
+                {touch ? "换行拆成多段，点别处也会保存" : "Enter 保存，Shift+Enter 换行拆成多段，Esc 取消"}；清空后保存会删除这一段。最多{" "}
+                {MAX_TEXT_EDIT_LENGTH.toLocaleString()} 字（{editing.draft.length.toLocaleString()}）。
+              </span>
+            </div>
           </div>
         ) : partial(i) ? (
           <div key={i} className="whitespace-pre-wrap">

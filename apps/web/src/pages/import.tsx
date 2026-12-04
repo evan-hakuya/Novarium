@@ -365,7 +365,10 @@ export function ImportPage() {
           <Label htmlFor="file">TXT 文件，每个不超过 100 MB；一次选多个可批量导入（最多 50 个）</Label>
           <Input id="file" type="file" multiple accept=".txt,text/plain" disabled={busy} onChange={onFile} />
         </div>
-        {processing && <p className="text-sm text-muted-foreground">整理中：{source?.file.name}</p>}
+        {/* 固定一行高度：整理开始和结束时下面的预览不上下跳（#241）。 */}
+        {(source || processing) && (
+          <p className="min-h-5 text-sm text-muted-foreground">{processing ? `整理中：${source?.file.name ?? ""}` : ""}</p>
+        )}
         {!options && errorLine}
         {scrapeFailure && (
           <p className="text-sm text-destructive">

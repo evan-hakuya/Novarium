@@ -125,7 +125,8 @@ export function ReprocessPage() {
         从原稿 {current.book.originalName} 按下面的整理选项重新整理。保存后新版本成为当前版本，旧版本被删除，原稿不变。
       </p>
 
-      <OptionsPanel options={options} onChange={(next) => void run(original.data, next)} disabled={saving} open />
+      {/* 从「编辑」进来时整理选项收起，编辑区直接出现在首屏（#241）。 */}
+      <OptionsPanel options={options} onChange={(next) => void run(original.data, next)} disabled={saving} open={!edit} />
       <div className="flex flex-wrap items-center gap-2 text-xs text-muted-foreground">
         当前版本使用 {options.filterWords.length} 个过滤词。
         <Button variant="outline" size="xs" disabled={saving || processing} onClick={useLibraryFilterWords}>
@@ -133,8 +134,8 @@ export function ReprocessPage() {
         </Button>
       </div>
 
-      {processing && <p className="text-sm text-muted-foreground">整理中…</p>}
-      {saveStep && <p className="text-sm text-muted-foreground">{saveStep}</p>}
+      {/* 固定一行高度：整理开始和结束时下面的预览不上下跳。 */}
+      <p className="min-h-5 text-sm text-muted-foreground">{saveStep ?? (processing ? "整理中…" : "")}</p>
       {error && <p className="whitespace-pre-wrap text-sm text-destructive">{error}</p>}
 
       {version && (
