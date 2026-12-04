@@ -1171,10 +1171,10 @@ test("a long press on a chapter row opens its menu on a phone", async ({ browser
   };
   const touch = (type: "touchStart" | "touchMove" | "touchEnd", points: { x: number; y: number }[]) =>
     cdp.send("Input.dispatchTouchEvent", { type, touchPoints: points });
-  // 手指移动即取消。
+  // 手指移动即取消。横向移动：纵向拖动会让页面惯性滚动，下一次按下只会停住滚动、不算长按。
   const point = await rowPoint();
   await touch("touchStart", [point]);
-  await touch("touchMove", [{ x: point.x, y: point.y + 30 }]);
+  await touch("touchMove", [{ x: point.x + 30, y: point.y }]);
   await page.waitForTimeout(700);
   await touch("touchEnd", []);
   await expect(page.getByRole("menu")).toHaveCount(0);
