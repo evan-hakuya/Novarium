@@ -1300,6 +1300,11 @@ test("a long press on a chapter row opens its menu on a phone", async ({ browser
   await expect(undoOnPhone).toBeInViewport();
   await undoOnPhone.tap();
   await expect(page.locator("ol").getByRole("button", { name: /^往前走/, includeHidden: true })).toHaveCount(0, { timeout: 30_000 });
+  // 触屏上对话框的关闭按钮不小于 44px（#250）。
+  await page.getByRole("button", { name: /修改记录/ }).tap();
+  const close = page.getByRole("dialog", { name: "修改记录" }).getByRole("button", { name: "关闭" });
+  expect((await close.boundingBox())!.height).toBeGreaterThanOrEqual(44);
+  await close.tap();
   // 触屏上点「取消」时输入框可能先失焦；失焦不能被当成保存（#241）。
   await article.getByRole("button", { name: /他们沿着河岸往前走。/ }).tap();
   const input = article.getByRole("textbox", { name: "修改这一段" });
@@ -1401,6 +1406,9 @@ test("undo/redo manual edits, and the edit history drawer lists, jumps, restores
   const redoButton = page.getByRole("button", { name: "重做上一步" });
   const status = page.getByRole("status", { name: "编辑状态" }).filter({ visible: true });
   await expect(undoButton).toBeDisabled();
+  // 撤销、重做与编辑开关同高（#250）。
+  const height = async (l: import("@playwright/test").Locator) => (await l.boundingBox())!.height;
+  expect(await height(undoButton)).toBe(await height(page.getByRole("button", { name: "编辑", exact: true })));
 
   // 选中一行的一部分设为章节：拆行与设为章节是一步。
   await list.getByRole("button", { name: /^第二章 继续/ }).click();

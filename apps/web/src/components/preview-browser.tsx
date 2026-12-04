@@ -231,18 +231,22 @@ export function PreviewBrowser({
     </span>
   );
   // 手机上撤销、重做放在吸顶小栏，宽屏放在编辑工具栏里；同一时间只显示一组。
-  const undoRedo = (size: "sm" | "icon") => (
-    <>
-      <Button variant="outline" size={size} className="pointer-coarse:size-11" aria-label="撤销上一步" title="撤销（Ctrl+Z）" disabled={!canUndo} onClick={undo}>
-        <Undo2Icon aria-hidden />
-        {size === "sm" && "撤销"}
-      </Button>
-      <Button variant="outline" size={size} className="pointer-coarse:size-11" aria-label="重做上一步" title="重做（Ctrl+Shift+Z）" disabled={!canRedo} onClick={redo}>
-        <Redo2Icon aria-hidden />
-        {size === "sm" && "重做"}
-      </Button>
-    </>
-  );
+  // 宽屏带文字、与工具栏其他按钮同高；触屏放大到 44px（#250）。
+  const undoRedo = (size: "default" | "icon") => {
+    const touch = size === "icon" ? "pointer-coarse:size-11" : "pointer-coarse:h-11";
+    return (
+      <>
+        <Button variant="outline" size={size} className={touch} aria-label="撤销上一步" title="撤销（Ctrl+Z）" disabled={!canUndo} onClick={undo}>
+          <Undo2Icon aria-hidden />
+          {size === "default" && "撤销"}
+        </Button>
+        <Button variant="outline" size={size} className={touch} aria-label="重做上一步" title="重做（Ctrl+Shift+Z）" disabled={!canRedo} onClick={redo}>
+          <Redo2Icon aria-hidden />
+          {size === "default" && "重做"}
+        </Button>
+      </>
+    );
+  };
 
   return (
     <div className="flex flex-col gap-4">
@@ -308,6 +312,7 @@ export function PreviewBrowser({
         {editable && (
           <Button
             variant={editing ? "default" : "outline"}
+            className="pointer-coarse:h-11"
             aria-pressed={editing}
             // 读屏名字固定为「编辑」，按下状态由 aria-pressed 表达；「编辑中」只是看得见的文字。
             aria-label="编辑"
@@ -321,7 +326,7 @@ export function PreviewBrowser({
           </Button>
         )}
         {editable && (editing || entries.length > 0) && (
-          <Button variant="outline" onClick={() => setHistoryOpen(true)}>
+          <Button variant="outline" className="pointer-coarse:h-11" onClick={() => setHistoryOpen(true)}>
             <HistoryIcon aria-hidden />
             修改记录 ({entries.length})
           </Button>
@@ -359,7 +364,7 @@ export function PreviewBrowser({
         </div>
         {editing && (
           <div className="flex items-center gap-2 max-md:hidden">
-            {undoRedo("sm")}
+            {undoRedo("default")}
             {statusText}
             {saveAction}
           </div>
@@ -527,10 +532,10 @@ export function PreviewBrowser({
                 onChange={(e) => setRenaming({ ...renaming, name: e.target.value })}
               />
               <div className="flex justify-end gap-2">
-                <Button type="button" variant="outline" onClick={() => setRenaming(null)}>
+                <Button type="button" variant="outline" className="pointer-coarse:h-11" onClick={() => setRenaming(null)}>
                   取消
                 </Button>
-                <Button type="submit" disabled={!renaming.name.trim() || renaming.name.trim() === renaming.at.line || disabled}>
+                <Button type="submit" className="pointer-coarse:h-11" disabled={!renaming.name.trim() || renaming.name.trim() === renaming.at.line || disabled}>
                   重命名
                 </Button>
               </div>
