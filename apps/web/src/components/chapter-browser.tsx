@@ -508,7 +508,7 @@ function EditableText({
   }, [recorded]);
   // 只在这一段确实是刚存的文字时显示：整理失败、删除或拆段后行号对不上时不显示。
   const isRecorded = (i: number) =>
-    !!recorded && recorded.index === i && recorded.pageStart === pageStart && lines[i]!.trim() === recorded.draft.split("\n")[0]!.trim();
+    !!recorded && recorded.index === i && recorded.pageStart === pageStart && lines[i]!.trim() === recorded.draft.trim().split("\n")[0]!.trim();
   // 保存或取消后输入框卸载时还可能触发 blur；用 ref 保证一次编辑只处理一次。
   const open = useRef<number | null>(null);
   // 保存或取消后把焦点还给这一段，键盘与读屏用户不用从页面开头重新找起。

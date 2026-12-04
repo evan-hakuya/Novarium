@@ -364,8 +364,8 @@ export function PreviewBrowser({
         <div className="flex items-center gap-1 text-xs text-muted-foreground">
           <p>
             {touch
-              ? "点一段修改；选中文字可设为章节或分卷；长按章节列表中的章节或卷名打开菜单。"
-              : "点一段修改；选中文字可设为章节或分卷；章节列表中右键或点「⋯」重命名、取消分章。"}
+              ? "点一段修改；选中文字可设为章节、分卷或作者公告；长按章节列表中的章节或卷名打开菜单。"
+              : "点一段修改；选中文字可设为章节、分卷或作者公告；章节列表中右键或点「⋯」重命名、取消分章。"}
           </p>
           <Popover.Root>
             <Popover.Trigger asChild>
@@ -385,7 +385,7 @@ export function PreviewBrowser({
                   撤销、重做最多 {MAX_UNDO} 步，刷新页面后清空{touch ? "" : "（Ctrl+Z、Ctrl+Shift+Z）"}。已有的修改在异常面板的「手动修改」中逐条查看和撤销。
                 </p>
                 <p>
-                  「替换」只改选中的一处。「全部替换」记成一条替换规则：每次整理时在手动修改之前执行，改不到手动修改写出的文字，可在整理选项中删除。
+                  「替换」只改选中的一处，替换后整段为空时会删除这一段。「全部替换」记成一条替换规则：每次整理时在手动修改之前执行，改不到手动修改写出的文字，可在整理选项中删除。
                 </p>
               </Popover.Content>
             </Popover.Portal>

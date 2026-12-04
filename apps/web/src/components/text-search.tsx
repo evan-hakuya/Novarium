@@ -89,12 +89,14 @@ export function TextSearch({
         const hit = active === undefined ? undefined : result?.hits[active];
         const blocked = !!hit && !replace.canReplace(hit, submitted, replacement);
         const duplicate = !!submitted && replace.hasRule(submitted, replacement);
+        const tooLong = submitted.length > MAX_REPLACE_RULE_LENGTH;
+        const hint = blocked || duplicate || tooLong;
         return (
         <div className="flex flex-col gap-1">
           <div className="flex flex-wrap gap-2">
             <Input
               aria-label="替换为"
-              aria-describedby={blocked || duplicate ? hintId : undefined}
+              aria-describedby={hint ? hintId : undefined}
               placeholder="替换为（可留空）"
               maxLength={MAX_REPLACE_RULE_LENGTH}
               value={replacement}
@@ -114,17 +116,17 @@ export function TextSearch({
             <Button
               variant="outline"
               title="记成一条替换规则，每次整理时执行"
-              disabled={replace.disabled || submitted.length > MAX_REPLACE_RULE_LENGTH || replacement === submitted || duplicate}
+              disabled={replace.disabled || tooLong || replacement === submitted || duplicate}
               onClick={() => replace.onReplaceAll(submitted, replacement)}
             >
               全部替换
             </Button>
           </div>
-          {(blocked || duplicate || submitted.length > MAX_REPLACE_RULE_LENGTH) && (
+          {hint && (
             <p id={hintId} className="text-xs text-muted-foreground">
               {blocked && "选中的这一处是没有标题行的章节（如前言），或替换后标题为空，不能替换。"}
               {duplicate && "已有这条替换规则。"}
-              {submitted.length > MAX_REPLACE_RULE_LENGTH && `查找词超过 ${MAX_REPLACE_RULE_LENGTH} 字，不能全部替换。`}
+              {tooLong && `查找词超过 ${MAX_REPLACE_RULE_LENGTH} 字，不能全部替换。`}
             </p>
           )}
         </div>
