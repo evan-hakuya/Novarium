@@ -1,7 +1,7 @@
 import { useEffect, useRef, useState } from "react";
 import type { ProcessOptions } from "@novarium/core";
 import { MAX_UPLOAD_BYTES } from "@/api/books";
-import { createProcessWorker, WORKER_STALE, type ProcessedVersion } from "@/lib/process";
+import { createProcessWorker, SUPERSEDED, WORKER_STALE, type ProcessedVersion } from "@/lib/process";
 
 /** 一次整理的结果，连同生成它的整理选项。保存时版本记录这份选项。 */
 export interface Preview {
@@ -21,15 +21,19 @@ export function useProcessPreview() {
   const runId = useRef(0);
   // 每个页面一个常驻 Worker：手动修改后再整理时不用重新发送和清洗原稿（#235）。
   const worker = useRef<ReturnType<typeof createProcessWorker> | null>(null);
-  useEffect(
-    () => () => {
+  // 卸载后迟到的整理（如异步回调里的 run）不再新建 Worker，免得原稿一直留在内存里。
+  const unmounted = useRef(false);
+  useEffect(() => {
+    unmounted.current = false;
+    return () => {
+      unmounted.current = true;
       worker.current?.terminate();
       worker.current = null;
-    },
-    [],
-  );
+    };
+  }, []);
 
   async function run(bytes: ArrayBuffer, opts: ProcessOptions) {
+    if (unmounted.current) return;
     const id = ++runId.current;
     setOptions(opts);
     setProcessing(true);
@@ -45,6 +49,7 @@ export function useProcessPreview() {
       }
       setPreview({ version, options: opts });
     } catch (e) {
+      if (e instanceof Error && e.message === SUPERSEDED) return;
       // 整理出错时的原始报错对所有者没有用，只写到控制台。
       console.error(e);
       const stale = e instanceof Error && e.message === WORKER_STALE;
