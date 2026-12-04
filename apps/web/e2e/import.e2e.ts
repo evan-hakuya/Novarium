@@ -1013,6 +1013,8 @@ test("edit mode edits, splits and deletes paragraphs, blocks on orphaned edits, 
   await field.pressSequentially("拆出的一段。");
   await field.press("Enter");
   await expect(article.getByRole("button", { name: /拆出的一段。/ })).toBeVisible({ timeout: 30_000 });
+  // 整理期间这一段先显示新文字并标「整理中…」；等整理完再做下一步。
+  await expect(article.getByText("整理中…")).toHaveCount(0, { timeout: 30_000 });
   await expect(article.getByRole("button", { name: /改过的一段。/ })).toBeVisible();
   // 保存后焦点回到这一段；整理期间按钮只是 aria-disabled，焦点不丢。
   await expect(article.getByRole("button", { name: /改过的一段。/ })).toBeFocused();
