@@ -1,6 +1,8 @@
 import { DEFAULT_PROCESS_OPTIONS, manualOverrideKey, processManuscript } from "@novarium/core";
 import { describe, expect, it } from "vitest";
-import { editParagraph, orphanEdits, renameTitle, setSelectionKind, titleLineOf } from "./manual-edits";
+import { editParagraph, orphanEdits, renameTitle, replaceHit, setSelectionKind, titleLineOf } from "./manual-edits";
+import { chapterText } from "./process";
+import { searchChapters } from "./search";
 
 const encoder = new TextEncoder();
 const raw = encoder.encode(["第一章 甲", "好。", "第二章 乙", "好。", "又一段。"].join("\n"));
@@ -11,6 +13,17 @@ async function version(options = DEFAULT_PROCESS_OPTIONS) {
 }
 
 describe("editParagraph", () => {
+  it("replaceHit 只替换那一处：第二章的第一个「好。」，以及章节标题中的结果", async () => {
+    const v = await version();
+    const hits = searchChapters(v.chapters, (o) => chapterText(v.text, v.chapters[o]!), "好").hits;
+    const second = hits.find((h) => h.order === 1 && h.kind === "body")!;
+    const next = replaceHit(DEFAULT_PROCESS_OPTIONS, v, second, "好", "很好")!;
+    expect(next.textEdits).toEqual([{ line: "好。", occurrence: 1, text: "很好。" }]);
+    const title = searchChapters(v.chapters, (o) => chapterText(v.text, v.chapters[o]!), "乙").hits[0]!;
+    const renamed = replaceHit(DEFAULT_PROCESS_OPTIONS, v, title, "乙", "丙")!;
+    expect((await version(renamed)).chapters.map((c) => c.title)).toEqual(["第一章 甲", "第二章 丙"]);
+  });
+
   it("按全书定位：第二章的第一个「好。」是全书第二次出现", async () => {
     const v = await version();
     const next = editParagraph(DEFAULT_PROCESS_OPTIONS, v, v.chapters[1]!, "好。", 0, "不好。")!;

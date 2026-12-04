@@ -1,5 +1,5 @@
 import { useState } from "react";
-import { checkChapterPattern, type ProcessOptions } from "@novarium/core";
+import { checkChapterPattern, MAX_REPLACE_RULES, type ProcessOptions } from "@novarium/core";
 import { CleaningStepsForm } from "@/components/process-options-form";
 import { Button } from "@/components/ui/button";
 import { Checkbox } from "@/components/ui/checkbox";
@@ -36,6 +36,32 @@ export function OptionsPanel({
       <div className="mt-4 flex flex-col gap-4">
         <CleaningStepsForm value={options} onChange={onChange} disabled={disabled} />
         <p className="text-xs text-muted-foreground">过滤词表（{options.filterWords.length} 个词）在「设置」中维护。</p>
+        {options.replaceRules.length > 0 && (
+          <section aria-labelledby="replace-rules" className="flex flex-col gap-2">
+            <h3 id="replace-rules" className="text-sm font-medium">
+              替换规则 {options.replaceRules.length} / {MAX_REPLACE_RULES}
+            </h3>
+            <p className="text-xs text-muted-foreground">编辑模式中「全部替换」记下的规则，每次整理时按顺序执行。</p>
+            <ul className="flex flex-col gap-1 text-sm">
+              {options.replaceRules.map((rule, i) => (
+                <li key={i} className="flex items-center justify-between gap-3">
+                  <span className="min-w-0 break-all">
+                    「{rule.find}」→ {rule.replace ? `「${rule.replace}」` : "删除"}
+                  </span>
+                  <Button
+                    size="xs"
+                    variant="outline"
+                    disabled={disabled}
+                    aria-label={`删除替换规则「${rule.find}」`}
+                    onClick={() => onChange({ ...options, replaceRules: options.replaceRules.filter((_, j) => j !== i) })}
+                  >
+                    删除
+                  </Button>
+                </li>
+              ))}
+            </ul>
+          </section>
+        )}
         <details open={regexOpen || undefined}>
           <summary className="cursor-pointer text-sm font-medium">章节正则（高级）</summary>
           <div className="mt-2 flex flex-col gap-2">

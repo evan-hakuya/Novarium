@@ -6,6 +6,8 @@ import {
   MAX_MANUAL_EDIT_BYTES,
   MAX_NUMBER_REVIEWS,
   MAX_REVIEW_KEY_LENGTH,
+  MAX_REPLACE_RULE_LENGTH,
+  MAX_REPLACE_RULES,
   MAX_TEXT_EDITS,
   type ProcessOptions,
   type ReplaceRule,
@@ -16,6 +18,18 @@ import {
 export function applyReplaceRules(text: string, rules: readonly ReplaceRule[]): string {
   for (const { find, replace } of rules) text = text.split(find).join(replace);
   return text;
+}
+
+/**
+ * 记录一条替换规则（查找替换的「全部替换」）。查找词为空、任一边超过长度上限或含换行时抛出（输入框应先挡住）；
+ * 达到上限（条数或合计字节数）时返回 null。
+ */
+export function addReplaceRule(options: ProcessOptions, rule: ReplaceRule): ProcessOptions | null {
+  const side = (s: string) => s.length <= MAX_REPLACE_RULE_LENGTH && !s.includes("\n");
+  if (!rule.find || !side(rule.find) || !side(rule.replace)) throw new Error("invalid replace rule");
+  if (options.replaceRules.length >= MAX_REPLACE_RULES) return null;
+  const next = { ...options, replaceRules: [...options.replaceRules, { find: rule.find, replace: rule.replace }] };
+  return manualEditBytes(next) > MAX_MANUAL_EDIT_BYTES ? null : next;
 }
 
 /** 第 occurrence 次出现（从 0 开始）、去掉首尾空白后为 line 的那一行；找不到时为 -1。 */

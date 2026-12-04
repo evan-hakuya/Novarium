@@ -1,4 +1,5 @@
 import { Fragment, useMemo, useState } from "react";
+import { MAX_REPLACE_RULE_LENGTH } from "@novarium/core";
 import { SearchIcon } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
@@ -8,17 +9,25 @@ import { cn } from "@/lib/utils";
 /**
  * 全文搜索章节标题与正文。按回车或「搜索」后才查找（整本书解码一次较慢，不随输入实时查找）。
  * 章节或正文变了（例如重新整理）时自动按原搜索词重新查找。
+ * 传入 replace 时（编辑模式）可以替换：「替换」只换选中的那一处，「全部替换」记成一条替换规则（ADR 0008）。
  */
 export function TextSearch({
   chapters,
   textOf,
   onJump,
+  replace,
 }: {
   chapters: readonly { order: number; title: string }[];
   /** 传入稳定的函数，否则每次渲染都会重新搜索。 */
   textOf: (order: number) => string;
   onJump: (hit: SearchHit) => void;
+  replace?: {
+    onReplace: (hit: SearchHit, query: string, replacement: string) => void;
+    onReplaceAll: (query: string, replacement: string) => void;
+    disabled?: boolean;
+  };
 }) {
+  const [replacement, setReplacement] = useState("");
   const [query, setQuery] = useState("");
   const [submitted, setSubmitted] = useState("");
   const [active, setActive] = useState<number>();
@@ -58,6 +67,42 @@ export function TextSearch({
           搜索
         </Button>
       </form>
+      {replace && (
+        <div className="flex flex-col gap-1">
+          <div className="flex flex-wrap gap-2">
+            <Input
+              aria-label="替换为"
+              aria-describedby="replace-hint"
+              placeholder="替换为（留空即删除）"
+              maxLength={MAX_REPLACE_RULE_LENGTH}
+              value={replacement}
+              onChange={(e) => setReplacement(e.target.value)}
+              className="max-w-sm"
+            />
+            <Button
+              variant="outline"
+              disabled={replace.disabled || active === undefined || !result?.hits[active] || replacement === submitted}
+              onClick={() => {
+                replace.onReplace(result!.hits[active!]!, submitted, replacement);
+                setActive(undefined);
+              }}
+            >
+              替换
+            </Button>
+            <Button
+              variant="outline"
+              disabled={replace.disabled || !result?.total || submitted.length > MAX_REPLACE_RULE_LENGTH || replacement === submitted}
+              onClick={() => replace.onReplaceAll(submitted, replacement)}
+            >
+              全部替换
+            </Button>
+          </div>
+          <p id="replace-hint" className="text-xs text-muted-foreground">
+            先搜索，「替换」只换结果中选中的一处；「全部替换」记成一条替换规则，以后每次整理都执行，可在整理选项中删除。查找词与替换词各最多{" "}
+            {MAX_REPLACE_RULE_LENGTH} 字。
+          </p>
+        </div>
+      )}
       {result && (
         <div className="rounded-xl border text-sm">
           <p aria-live="polite" className="border-b px-3 py-2 text-muted-foreground">

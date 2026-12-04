@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { addTextEdit, setLineKind } from "./edits";
+import { addReplaceRule, addTextEdit, setLineKind } from "./edits";
 import { lineOverrideKey, manualOverrideKey } from "./line-review";
 import {
   DEFAULT_PROCESS_OPTIONS,
@@ -199,5 +199,17 @@ describe("setLineKind", () => {
     const full = { ...DEFAULT_PROCESS_OPTIONS, lineOverrides: Array.from({ length: 20_000 }, (_, i) => lineOverrideKey("body", `行${i}`, 0)) };
     expect(setLineKind(full, "请假条", 0, "chapter")).toBeNull();
     expect(setLineKind(DEFAULT_PROCESS_OPTIONS, "长".repeat(300), 0, "chapter")).toBeNull();
+  });
+});
+
+describe("addReplaceRule", () => {
+  it("追加一条替换规则，之后每次整理都执行；到条数上限时返回 null，不合法的规则抛出", async () => {
+    const options = addReplaceRule(DEFAULT_PROCESS_OPTIONS, { find: "门", replace: "窗" })!;
+    expect(options.replaceRules).toEqual([{ find: "门", replace: "窗" }]);
+    expect((await process(options)).text).toContain("他推开窗。");
+    const full = { ...DEFAULT_PROCESS_OPTIONS, replaceRules: Array.from({ length: MAX_REPLACE_RULES }, (_, i) => ({ find: `词${i}`, replace: "" })) };
+    expect(addReplaceRule(full, { find: "门", replace: "窗" })).toBeNull();
+    expect(() => addReplaceRule(DEFAULT_PROCESS_OPTIONS, { find: "", replace: "x" })).toThrow();
+    expect(() => addReplaceRule(DEFAULT_PROCESS_OPTIONS, { find: "a", replace: "x".repeat(MAX_REPLACE_RULE_LENGTH + 1) })).toThrow();
   });
 });
