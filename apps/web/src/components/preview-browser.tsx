@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useMemo, useState, type ReactNode } from "react";
-import { NOTICE_WORDS, setLineKind, type ProcessOptions, type TitleKind } from "@novarium/core";
+import { addReplaceRule, NOTICE_WORDS, setLineKind, type ProcessOptions, type TitleKind } from "@novarium/core";
 import { Link } from "@tanstack/react-router";
 import { PencilIcon, TriangleAlertIcon } from "lucide-react";
 import { ChapterBrowser, ChapterText } from "@/components/chapter-browser";
@@ -10,7 +10,7 @@ import { Button } from "@/components/ui/button";
 import { Dialog, DialogContent, DialogDescription, DialogTitle } from "@/components/ui/dialog";
 import { Input } from "@/components/ui/input";
 import type { AiReviewItem } from "@/lib/ai-review";
-import { EDIT_LIMIT_TEXT, editParagraph, orphanEdits, renameTitle, setSelectionKind, titleLineOf, type LineRef } from "@/lib/manual-edits";
+import { EDIT_LIMIT_TEXT, editParagraph, canReplaceHit, orphanEdits, renameTitle, replaceHit, setSelectionKind, titleLineOf, type LineRef } from "@/lib/manual-edits";
 import { isAdvisory, pendingOrders, reviewNumbers } from "@/lib/number-review";
 import { chapterText, type ProcessedVersion } from "@/lib/process";
 
@@ -175,6 +175,20 @@ export function PreviewBrowser({
               setTarget({ order: hit.order, line: hit.kind === "body" ? { start: hit.start, end: hit.end } : undefined, open: true });
               setReveal((n) => n + 1);
             }}
+            replace={
+              editing
+                ? {
+                    disabled,
+                    canReplace: (hit, query, replacement) => canReplaceHit(version, hit, query, replacement),
+                    hasRule: (find, replacement) => options.replaceRules.some((r) => r.find === find && r.replace === replacement),
+                    onReplace: (hit, query, replacement) => {
+                      const next = replaceHit(options, version, hit, query, replacement);
+                      if (next !== undefined) apply(next);
+                    },
+                    onReplaceAll: (query, replacement) => apply(addReplaceRule(options, { find: query, replace: replacement })),
+                  }
+                : undefined
+            }
           />
         </div>
         {editable && (

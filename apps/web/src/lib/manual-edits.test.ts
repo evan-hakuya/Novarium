@@ -1,6 +1,8 @@
 import { DEFAULT_PROCESS_OPTIONS, manualOverrideKey, processManuscript } from "@novarium/core";
 import { describe, expect, it } from "vitest";
-import { editParagraph, orphanEdits, renameTitle, setSelectionKind, titleLineOf } from "./manual-edits";
+import { canReplaceHit, editParagraph, orphanEdits, renameTitle, replaceHit, setSelectionKind, titleLineOf } from "./manual-edits";
+import { chapterText } from "./process";
+import { searchChapters } from "./search";
 
 const encoder = new TextEncoder();
 const raw = encoder.encode(["第一章 甲", "好。", "第二章 乙", "好。", "又一段。"].join("\n"));
@@ -9,6 +11,38 @@ async function version(options = DEFAULT_PROCESS_OPTIONS) {
   const draft = await processManuscript(raw, options);
   return { ...draft, text: encoder.encode(draft.text) };
 }
+
+describe("replaceHit", () => {
+  it("只替换那一处：第二章的第一个「好。」，以及章节标题中的结果", async () => {
+    const v = await version();
+    const hits = searchChapters(v.chapters, (o) => chapterText(v.text, v.chapters[o]!), "好").hits;
+    const second = hits.find((h) => h.order === 1 && h.kind === "body")!;
+    const next = replaceHit(DEFAULT_PROCESS_OPTIONS, v, second, "好", "很好")!;
+    expect(next.textEdits).toEqual([{ line: "好。", occurrence: 1, text: "很好。" }]);
+    const title = searchChapters(v.chapters, (o) => chapterText(v.text, v.chapters[o]!), "乙").hits[0]!;
+    const renamed = replaceHit(DEFAULT_PROCESS_OPTIONS, v, title, "乙", "丙")!;
+    expect((await version(renamed)).chapters.map((c) => c.title)).toEqual(["第一章 甲", "第二章 丙"]);
+  });
+
+  it("前言没有标题行、替换后标题为空时不能替换；标题中的查找词全部换掉；整段替换为空时删除这一段", async () => {
+    const book = encoder.encode(["开头的话说在前面。", "第一章 乙乙", "好。", "又一段。"].join("\n"));
+    const load = async (options = DEFAULT_PROCESS_OPTIONS) => {
+      const d = await processManuscript(book, options);
+      return { ...d, text: encoder.encode(d.text) };
+    };
+    const v = await load();
+    const search = (q: string) => searchChapters(v.chapters, (o) => chapterText(v.text, v.chapters[o]!), q).hits;
+    const preface = search("前言")[0]!;
+    expect(canReplaceHit(v, preface, "前言", "序")).toBe(false);
+    expect(replaceHit(DEFAULT_PROCESS_OPTIONS, v, preface, "前言", "序")).toBeUndefined();
+    const title = search("乙")[0]!;
+    expect(canReplaceHit(v, title, "第一章 乙乙", "")).toBe(false);
+    const renamed = replaceHit(DEFAULT_PROCESS_OPTIONS, v, title, "乙", "丙")!;
+    expect((await load(renamed)).chapters.map((c) => c.title)).toEqual(["前言", "第一章 丙丙"]);
+    const deleted = replaceHit(DEFAULT_PROCESS_OPTIONS, v, search("好。")[0]!, "好。", "")!;
+    expect(deleted.textEdits).toEqual([{ line: "好。", occurrence: 0, text: "" }]);
+  });
+});
 
 describe("editParagraph", () => {
   it("按全书定位：第二章的第一个「好。」是全书第二次出现", async () => {

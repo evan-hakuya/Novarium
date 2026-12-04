@@ -1,6 +1,7 @@
 import { addTextEdit, parseLineOverrideKey, setLineKind, type ChapterDraft, type LineKind, type ProcessOptions } from "@novarium/core";
 import { LINE_KIND_TEXT } from "@/lib/ai-review";
-import type { ProcessedVersion } from "@/lib/process";
+import { chapterText, type ProcessedVersion } from "@/lib/process";
+import type { SearchHit } from "@/lib/search";
 
 // 整理预览中的手动修改（ADR 0008）：把页面上的一段对应到整理选项中的一条正文修改，列出失效的手动修改。
 
@@ -80,6 +81,45 @@ function replaceAndSet(options: ProcessOptions, text: string, at: LineRef, parts
 /** 重命名章节或卷：改标题行的文字，并记一条同类别的手动修正，新标题不符合章节规则时仍是标题。 */
 export const renameTitle = (options: ProcessOptions, version: Pick<ProcessedVersion, "text">, at: LineRef, kind: LineKind, name: string) =>
   replaceAndSet(options, decoder.decode(version.text), at, [name.trim()], 0, kind);
+
+/** 这一处能否「替换」：标题中的结果要有标题行（前言等合成标题没有），替换后标题不能为空。 */
+export function canReplaceHit(version: Pick<ProcessedVersion, "text" | "chapters">, hit: SearchHit, query: string, replacement: string): boolean {
+  const chapter = version.chapters[hit.order];
+  if (!chapter) return false;
+  if (hit.kind === "body") return true;
+  if (!chapter.title.split(query).join(replacement).trim()) return false;
+  return titleLineOf(version, chapter, chapter.title === chapter.volume ? "volume" : "chapter") !== null;
+}
+
+/**
+ * 查找替换的「替换」：把一处搜索结果中的 query 换成 replacement，记成一条正文修改（标题中的结果按重命名记录）。
+ * 达到上限时返回 null；这一处不能替换时（前言等没有标题行的章节，或替换后标题为空）返回 undefined。
+ */
+export function replaceHit(
+  options: ProcessOptions,
+  version: Pick<ProcessedVersion, "text" | "chapters">,
+  hit: SearchHit,
+  query: string,
+  replacement: string,
+): ProcessOptions | null | undefined {
+  const chapter = version.chapters[hit.order];
+  if (!chapter) return undefined;
+  if (hit.kind === "title") {
+    const volumeHead = chapter.title === chapter.volume;
+    const at = titleLineOf(version, chapter, volumeHead ? "volume" : "chapter");
+    const name = chapter.title.split(query).join(replacement).trim();
+    if (!at || !name) return undefined;
+    return renameTitle(options, version, at, volumeHead ? "volume" : chapter.notice ? "notice" : "chapter", name);
+  }
+  const text = chapterText(version.text, chapter);
+  const lineStart = text.lastIndexOf("\n", hit.start - 1) + 1;
+  const newline = text.indexOf("\n", hit.end);
+  const raw = text.slice(lineStart, newline < 0 ? text.length : newline);
+  const line = raw.trim();
+  const k = text.slice(0, lineStart).split("\n").filter((l) => l.trim() === line).length;
+  const next = raw.slice(0, hit.start - lineStart) + replacement + raw.slice(hit.end - lineStart);
+  return editParagraph(options, version, chapter, line, k, next.trim());
+}
 
 /**
  * 把正文中选中的文字设为 kind。raw 是选中文字所在的那一行（未去空白），k 是它在本章正文中第几次出现，

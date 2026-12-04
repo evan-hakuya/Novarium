@@ -12,7 +12,7 @@ export {
   type ReplaceRule,
   type TextEdit,
 } from "./options";
-export { addTextEdit, applyReplaceRules, applyTextEdits, setLineKind } from "./edits";
+export { addReplaceRule, addTextEdit, applyReplaceRules, applyTextEdits, setLineKind } from "./edits";
 export { decodeManuscript } from "./decode";
 export { manuscriptHead } from "./head";
 export * from "./line-review";

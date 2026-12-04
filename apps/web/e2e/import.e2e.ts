@@ -1201,3 +1201,47 @@ test("a long press on a chapter row opens its menu on a phone", async ({ browser
   await expect(page.locator("ol").getByRole("button", { name: /^往前走/, includeHidden: true })).toHaveCount(1, { timeout: 30_000 });
   await context.close();
 });
+
+test("find and replace: one hit becomes a text edit, replace-all becomes a removable replace rule", async ({ page }) => {
+  const text = ["第一章 开端", "　　他推开木门。", "　　门外有风。", "第二章 结尾", "　　他关上木门。"].join("\n");
+  await login(page);
+  await page.goto("/import");
+  await page.locator("#file").setInputFiles({ name: "替换测试.txt", mimeType: "text/plain", buffer: Buffer.from(text) });
+  await expect(page.getByText("2 章 · 整理后")).toBeVisible({ timeout: 60_000 });
+  // 只读时没有替换。
+  await expect(page.getByRole("textbox", { name: "替换为" })).toHaveCount(0);
+  await page.getByRole("button", { name: "编辑", exact: true }).click();
+  const article = page.locator("article[data-chapter-scroll]");
+  const settled = () => expect(article.getByText("整理中…")).toHaveCount(0, { timeout: 30_000 });
+
+  await page.getByRole("searchbox", { name: "搜索章节标题和正文" }).fill("木门");
+  await page.getByRole("button", { name: "搜索", exact: true }).click();
+  await expect(page.getByText("找到 2 处")).toBeVisible();
+  await expect(page.getByText("查找词与替换词各最多 100 字", { exact: false })).toBeVisible();
+  const replaceOne = page.getByRole("button", { name: "替换", exact: true });
+  await expect(replaceOne).toBeDisabled();
+
+  // 「替换」只换选中的一处（第二章那处）。
+  await page.getByRole("textbox", { name: "替换为" }).fill("铁门");
+  await page.getByRole("search").locator("..").getByRole("button", { name: /他关上木门/ }).click();
+  await replaceOne.click();
+  await expect(page.getByText("找到 1 处")).toBeVisible({ timeout: 30_000 });
+  await settled();
+  await expect(article.getByRole("button", { name: /他关上铁门。/ })).toBeVisible();
+
+  // 「全部替换」记成替换规则：重新整理后仍然生效，在整理选项中可以删除。
+  await page.getByRole("searchbox", { name: "搜索章节标题和正文" }).fill("门");
+  await page.getByRole("button", { name: "搜索", exact: true }).click();
+  await page.getByRole("textbox", { name: "替换为" }).fill("窗");
+  await page.getByRole("button", { name: "全部替换", exact: true }).click();
+  await expect(page.getByText("没有找到「门」")).toBeVisible({ timeout: 30_000 });
+  await page.getByText("整理选项", { exact: true }).click();
+  const rules = page.locator("section").filter({ has: page.getByRole("heading", { name: "替换规则 1 / 200" }) });
+  await expect(rules.getByText("「门」→ 「窗」")).toBeVisible();
+  // 规则在正文修改之前执行，指向「他关上木门。」的修改失效。
+  await expect(page.getByRole("heading", { name: "失效的手动修改 1 处" })).toBeVisible({ timeout: 30_000 });
+  await rules.getByRole("button", { name: "删除替换规则「门」" }).click();
+  await expect(rules).toHaveCount(0, { timeout: 30_000 });
+  await expect(page.getByRole("heading", { name: /失效的手动修改/ })).toHaveCount(0, { timeout: 30_000 });
+  await expect(page.getByText(/找到 \d+ 处/)).toBeVisible();
+});
