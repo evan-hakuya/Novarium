@@ -25,8 +25,8 @@ import {
 } from "@/lib/number-review";
 import { cn } from "@/lib/utils";
 
-/** 待处理；已处理（已修复、已忽略、无需处理）；全部；extra 是调用方加的标签页（如「手动修改」）。 */
-type Tab = "pending" | "done" | "all" | "extra";
+/** 待处理；已处理（已修复、已忽略、无需处理）；全部。 */
+type Tab = "pending" | "done" | "all";
 type KindTab = ReviewKind | "all";
 
 const TABS: { value: Tab; label: string }[] = [
@@ -35,7 +35,7 @@ const TABS: { value: Tab; label: string }[] = [
   { value: "all", label: "全部" },
 ];
 
-const inTab = (tab: Tab, item: ReviewItem) => tab !== "extra" && (tab === "all" || (tab === "pending") === (item.status === "pending"));
+const inTab = (tab: Tab, item: ReviewItem) => tab === "all" || (tab === "pending") === (item.status === "pending");
 
 const STATUS_TEXT: Record<ReviewStatus, string> = {
   pending: "待处理",
@@ -81,7 +81,6 @@ export function NumberReviewPanel({
   onPatchOptions,
   toolbar,
   note,
-  extraTab,
   disabled,
 }: {
   items: ReviewItem[];
@@ -95,19 +94,14 @@ export function NumberReviewPanel({
   toolbar?: ReactNode;
   /** 面板顶部的补充说明（如未开启 AI 时的请假条提示）。 */
   note?: ReactNode;
-  /** 排在最后的额外标签页：选中时只显示 content，不显示异常列表。 */
-  extraTab?: { label: string; count: number; content: ReactNode };
   disabled?: boolean;
 }) {
   const counts = useMemo(() => {
     const pending = items.filter((i) => i.status === "pending").length;
-    return { pending, done: items.length - pending, all: items.length, extra: extraTab?.count ?? 0 } satisfies Record<Tab, number>;
-  }, [items, extraTab?.count]);
-  const tabs = extraTab ? [...TABS, { value: "extra" as const, label: extraTab.label }] : TABS;
+    return { pending, done: items.length - pending, all: items.length } satisfies Record<Tab, number>;
+  }, [items]);
   const [tab, setTab] = useState<Tab>(counts.pending > 0 ? "pending" : "all");
   const [kind, setKind] = useState<KindTab>("all");
-  // 额外标签页被调用方去掉后（如退出编辑模式），回到全部。
-  if (tab === "extra" && !extraTab) setTab("all");
   const [checked, setChecked] = useState<Set<string>>(new Set());
   const [announcement, setAnnouncement] = useState({ text: "", seq: 0 });
   const rowId = useId();
@@ -227,21 +221,17 @@ export function NumberReviewPanel({
       </p>
       {header(items.length === 0 ? "没有发现异常" : pendingSummary(countPending(items), counts.pending))}
       {note}
-      {(items.length > 0 || extraTab) && (
+      {items.length > 0 && (
         <>
       <Tabs value={tab} onValueChange={(v) => setTab(v as Tab)} className="min-w-0">
-        <ScrollableTabsList watchKey={tabs.map((t) => `${t.value}:${counts[t.value]}`).join(",")}>
-          {tabs.map((t) => (
+        <ScrollableTabsList watchKey={TABS.map((t) => `${t.value}:${counts[t.value]}`).join(",")}>
+          {TABS.map((t) => (
             <TabsTrigger key={t.value} value={t.value} className="flex-none">
               {t.label} {counts[t.value]}
             </TabsTrigger>
           ))}
         </ScrollableTabsList>
       </Tabs>
-      {tab === "extra" ? (
-        extraTab?.content
-      ) : items.length === 0 ? null : (
-        <>
       <Tabs value={kind} onValueChange={(v) => setKind(v as KindTab)} className="min-w-0">
         <ScrollableTabsList
           variant="line"
@@ -305,7 +295,7 @@ export function NumberReviewPanel({
 
       {visible.length === 0 ? (
         <p className="text-muted-foreground">
-          没有{tab === "all" ? "" : tabs.find((t) => t.value === tab)!.label}
+          没有{tab === "all" ? "" : TABS.find((t) => t.value === tab)!.label}
           {kind === "all" ? "" : `的${ANOMALY_KINDS.find((k) => k.kind === kind)!.label}`}异常。
         </p>
       ) : (
@@ -374,8 +364,6 @@ export function NumberReviewPanel({
             <p className="py-1.5 text-muted-foreground">另有 {visible.length - MAX_RENDERED} 条未显示，全选与批量操作包含它们。</p>
           )}
         </div>
-      )}
-        </>
       )}
         </>
       )}

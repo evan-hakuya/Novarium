@@ -112,6 +112,8 @@ export function ImportPage() {
   const [scrapeFailure, setScrapeFailure] = useState<{ bookId: string; what: string; reason: string } | null>(null);
   // 手机上显示的那一步（1–4）。其他步骤只是隐藏、不卸载，换步或旋转屏幕不丢状态。
   const [phoneStep, setPhoneStep] = useState(1);
+  // 预览是否在编辑模式，编辑时收起整理选项（#243）。
+  const [editing, setEditing] = useState(false);
   // 一次选了多个文件时进入批量导入。
   const [batch, setBatch] = useState<ReturnType<typeof splitBatchFiles<File>> | null>(null);
   // 导入完成后立即置 true，让跳转书详情页不触发离开确认。
@@ -467,6 +469,8 @@ export function ImportPage() {
             options={options}
             onChange={rerun}
             disabled={uploading}
+            // 编辑时收起（#243）；平时由使用者自己展开。
+            open={editing ? false : undefined}
           />
           {version && (
             <PreviewBrowser
@@ -479,6 +483,7 @@ export function ImportPage() {
               toolbar={<AiReviewToolbar ai={review} disabled={busy} />}
               disabled={busy}
               editable
+              onEditingChange={setEditing}
             />
           )}
           {errorAt === "process" && errorLine}

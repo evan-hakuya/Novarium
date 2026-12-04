@@ -1202,7 +1202,10 @@ test("a long press on a chapter row opens its menu on a phone", async ({ browser
   await expect(bar).toContainText("2 / 4 书目信息", { timeout: 60_000 });
   await bar.getByRole("button", { name: "下一步", exact: true }).click();
   await expect(bar).toContainText("3 / 4");
+  // 先展开整理选项，进入编辑时它会收起（#243）。
+  await page.getByText("整理选项", { exact: true }).click();
   await page.getByRole("button", { name: "编辑", exact: true }).click();
+  await expect(page.getByText("整理选项", { exact: true }).locator("xpath=ancestor::details")).not.toHaveAttribute("open");
   // 触屏上的提示写长按，不写右键和快捷键（#242）。
   await expect(page.getByText("长按章节列表中的章节或卷名打开菜单", { exact: false })).toBeVisible();
   await expect(page.getByText("右键", { exact: false })).toHaveCount(0);
@@ -1246,6 +1249,8 @@ test("a long press on a chapter row opens its menu on a phone", async ({ browser
     const node = el.firstChild!;
     range.setStart(node, node.textContent!.indexOf("往前走"));
     range.setEnd(node, node.textContent!.indexOf("往前走") + 3);
+    // 先清掉点「整理选项」留下的光标，否则已有选区时 addRange 不生效。
+    document.getSelection()!.removeAllRanges();
     document.getSelection()!.addRange(range);
   });
   const setChapter = article.getByRole("toolbar", { name: "选中的文字" }).getByRole("button", { name: "设为章节" });
@@ -1296,11 +1301,23 @@ test("find and replace: one hit becomes a text edit, replace-all becomes a remov
   const replaceOne = page.getByRole("button", { name: "替换", exact: true });
   await expect(replaceOne).toBeDisabled();
 
+  // 编辑模式下点结果，正文中标出这一处；「替换并查找下一个」换完跳到下一处并标出（#243）。
+  const results = page.getByRole("search").locator("..");
+  await page.getByRole("textbox", { name: "替换为" }).fill("柴门");
+  await results.getByRole("button", { name: /他推开木门/ }).click();
+  await expect(article.locator("mark[data-highlight]")).toHaveText("木门");
+  await page.getByRole("button", { name: "替换并查找下一个" }).click();
+  await expect(page.getByText("找到 1 处")).toBeVisible({ timeout: 30_000 });
+  await settled();
+  await expect(article.getByRole("heading", { name: "第二章 结尾" })).toBeVisible();
+  await expect(article.getByRole("button", { name: /他关上木门/ }).locator("mark[data-highlight]")).toHaveText("木门");
+  await expect(results.getByRole("button", { name: /他推开柴门/ })).toHaveCount(0);
+
   // 「替换」只换选中的一处（第二章那处）。
   await page.getByRole("textbox", { name: "替换为" }).fill("铁门");
-  await page.getByRole("search").locator("..").getByRole("button", { name: /他关上木门/ }).click();
+  await results.getByRole("button", { name: /他关上木门/ }).click();
   await replaceOne.click();
-  await expect(page.getByText("找到 1 处")).toBeVisible({ timeout: 30_000 });
+  await expect(page.getByText("没有找到「木门」")).toBeVisible({ timeout: 30_000 });
   await settled();
   await expect(article.getByRole("button", { name: /他关上铁门。/ })).toBeVisible();
 
@@ -1313,20 +1330,21 @@ test("find and replace: one hit becomes a text edit, replace-all becomes a remov
   await page.getByText("整理选项", { exact: true }).click();
   const rules = page.locator("section").filter({ has: page.getByRole("heading", { name: "替换规则 1 / 200" }) });
   await expect(rules.getByText("「门」→ 「窗」")).toBeVisible();
-  // 规则在正文修改之前执行，指向「他关上木门。」的修改失效。
-  await expect(page.getByRole("heading", { name: "失效的手动修改 1 处" })).toBeVisible({ timeout: 30_000 });
+  // 规则在正文修改之前执行，指向两处「木门」的修改失效。
+  await expect(page.getByRole("heading", { name: "失效的手动修改 2 处" })).toBeVisible({ timeout: 30_000 });
   await rules.getByRole("button", { name: "删除替换规则「门」" }).click();
   await expect(rules).toHaveCount(0, { timeout: 30_000 });
   await expect(page.getByRole("heading", { name: /失效的手动修改/ })).toHaveCount(0, { timeout: 30_000 });
   await expect(page.getByText(/找到 \d+ 处/)).toBeVisible();
 });
 
-test("undo/redo manual edits, and the manual edits tab lists, jumps, undoes and shows usage", async ({ page }) => {
+test("undo/redo manual edits, and the edit history drawer lists, jumps, restores and shows usage", async ({ page }) => {
   await login(page);
   await page.goto("/import");
   await page.locator("#file").setInputFiles({ name: "撤销测试.txt", mimeType: "text/plain", buffer: Buffer.from(MENU_BOOK) });
   await expect(page.getByText("4 章 · 2 卷 · 整理后")).toBeVisible({ timeout: 60_000 });
   await page.getByRole("button", { name: "编辑", exact: true }).click();
+  await expect(page.getByText("整理选项", { exact: true }).locator("xpath=ancestor::details")).not.toHaveAttribute("open");
   const list = page.locator("ol").filter({ hasText: "第一章 开端" });
   const article = page.locator("article[data-chapter-scroll]");
   const settled = () => expect(article.getByText("整理中…")).toHaveCount(0, { timeout: 30_000 });
@@ -1381,15 +1399,37 @@ test("undo/redo manual edits, and the manual edits tab lists, jumps, undoes and 
   await expect(status).toHaveText("已重做");
   await expect(article.getByRole("button", { name: /往回走/ })).toBeVisible();
 
-  // 「手动修改」标签页：用量、列表、跳转、逐条撤销。
-  await page.getByRole("tab", { name: /手动修改/ }).click();
-  await expect(page.getByText("正文修改 2 / 5000 · 替换规则 0 / 200", { exact: false })).toBeVisible();
-  const entries = page.getByRole("list", { name: "手动修改" });
-  await expect(entries.getByRole("listitem")).toHaveCount(3);
-  const chapterEntry = entries.getByRole("listitem").filter({ hasText: "设为章节" });
-  await chapterEntry.getByRole("button", { name: "跳转" }).click();
+  // 编辑时异常面板收成一行，保存与撤销前后编辑器不移动（#243）。
+  await expect(page.getByText("章节异常：", { exact: false })).toHaveText(/退出编辑后查看和处理/);
+  await expect(page.getByRole("tab", { name: /待处理/ })).toHaveCount(0);
+  const y = async () => (await article.boundingBox())!.y;
+  const before = await y();
+  await undoButton.click();
+  await settled();
+  expect(await y()).toBe(before);
+  await redoButton.click();
+  await settled();
+  expect(await y()).toBe(before);
+
+  // 「修改记录」抽屉：每次操作一条，用量、改动处、跳转、逐条还原（#243）。
+  await page.getByRole("button", { name: "修改记录 (2)" }).click();
+  const drawer = page.getByRole("dialog", { name: "修改记录" });
+  await expect(drawer.getByText("正文修改 2 / 5000 · 替换规则 0 / 200", { exact: false })).toBeVisible();
+  const entries = drawer.getByRole("list", { name: "修改记录" });
+  // 拆行和设为章节是一次操作，一条记录。
+  await expect(entries.getByRole("listitem")).toHaveCount(2);
+  const edit = entries.getByRole("listitem").filter({ hasText: "往回走" });
+  await expect(edit.locator("del")).toHaveText("前");
+  await expect(edit.locator("ins")).toHaveText("回");
+  await entries.getByRole("listitem").filter({ hasText: "设为章节" }).getByRole("button", { name: "跳转" }).click();
+  await expect(drawer).toHaveCount(0);
   await expect(article.getByRole("heading", { name: "好的，我们走吧。" })).toBeVisible();
-  await entries.getByRole("listitem").filter({ hasText: "往回走" }).getByRole("button", { name: "撤销" }).click();
-  await expect(entries.getByRole("listitem")).toHaveCount(2, { timeout: 30_000 });
-  await expect(page.getByText("正文修改 1 / 5000", { exact: false })).toBeVisible();
+  // 关闭抽屉不把焦点还给「修改记录」按钮。
+  await expect(page.getByRole("button", { name: /修改记录/ })).not.toBeFocused();
+  await page.getByRole("button", { name: "修改记录 (2)" }).click();
+  await edit.getByRole("button", { name: "还原" }).click();
+  await expect(entries.getByRole("listitem")).toHaveCount(1, { timeout: 30_000 });
+  await expect(drawer.getByText("正文修改 1 / 5000", { exact: false })).toBeVisible();
+  await page.keyboard.press("Escape");
+  await expect(page.getByRole("button", { name: "修改记录 (1)" })).toBeVisible();
 });

@@ -8,7 +8,7 @@ import {
   NOTICE_WORDS,
   setLineKind, type ProcessOptions, type TitleKind } from "@novarium/core";
 import { Link } from "@tanstack/react-router";
-import { CircleHelpIcon, PencilIcon, Redo2Icon, TriangleAlertIcon, Undo2Icon } from "lucide-react";
+import { CircleHelpIcon, HistoryIcon, PencilIcon, Redo2Icon, TriangleAlertIcon, Undo2Icon } from "lucide-react";
 import { Popover } from "radix-ui";
 import { ChapterBrowser, ChapterText } from "@/components/chapter-browser";
 import { NumberReviewPanel } from "@/components/number-review-panel";
@@ -62,6 +62,7 @@ export function PreviewBrowser({
   disabled,
   editable = false,
   initialEditing = false,
+  onEditingChange,
 }: {
   version: ProcessedVersion;
   options: ProcessOptions;
@@ -77,10 +78,21 @@ export function PreviewBrowser({
   editable?: boolean;
   /** 打开时就进入编辑模式（书详情页的「编辑」入口）。 */
   initialEditing?: boolean;
+  /** 编辑开关变化时通知调用方，用来收起整理选项（#243）。 */
+  onEditingChange?: (editing: boolean) => void;
 }) {
   const [selected, setSelected] = useState(0);
   const [reveal, setReveal] = useState(0);
   const [editing, setEditing] = useState(editable && initialEditing);
+  useEffect(() => {
+    onEditingChange?.(editing);
+    // 预览卸载（如换了文件）时告诉调用方已经不在编辑，别让整理选项一直收着。
+    return () => onEditingChange?.(false);
+  }, [editing, onEditingChange]);
+  // 「修改记录」抽屉。
+  const [historyOpen, setHistoryOpen] = useState(false);
+  // 从抽屉跳转时，关闭抽屉不把焦点还给「修改记录」按钮，焦点留给跳到的那一段。
+  const jumpingFromHistory = useRef(false);
   // 编辑工具栏上固定位置的状态：刚做了什么、整理中、达到上限（#241）。读屏会读出变化。
   const [status, setStatus] = useState<{ text: string; error?: boolean } | null>(null);
   const toolbarRef = useRef<HTMLDivElement>(null);
@@ -91,13 +103,17 @@ export function PreviewBrowser({
   // 本页的撤销与重做（ADR 0008）：刷新或离开页面后清空。每步只记手动修改相关的几项，撤销时不动之后的异常处理与 AI 修正。
   const [history, setHistory] = useState<{ past: ManualStep[]; future: ManualStep[] }>({ past: [], future: [] });
   /** 记录一次手动修改（一步，可撤销）；达到上限时提示，不记录。 */
-  const apply = (next: ProcessOptions | null, done: string) => {
-    if (!next) return setStatus({ text: `${EDIT_LIMIT_TEXT}，这次修改没有记录。`, error: true });
+  const apply = (next: ProcessOptions | null, done: string): boolean => {
+    if (!next) {
+      setStatus({ text: `${EDIT_LIMIT_TEXT}，这次修改没有记录。`, error: true });
+      return false;
+    }
     // 没有变化（如重复的替换规则）不记成一步。
-    if (next === options) return;
+    if (next === options) return false;
     setStatus({ text: done });
     setHistory((h) => ({ past: [...h.past, manualStep(options, next)].slice(-MAX_UNDO), future: [] }));
     onChangeOptions(next);
+    return true;
   };
   const canUndo = editing && !disabled && history.past.length > 0;
   const canRedo = editing && !disabled && history.future.length > 0;
@@ -171,6 +187,7 @@ export function PreviewBrowser({
     setTarget(undefined);
   }
   const items = useMemo(() => [...reviewNumbers(version.chapters, options), ...aiItems], [version.chapters, options, aiItems]);
+  const pendingCount = items.filter((i) => i.status === "pending").length;
   // 挡住导入的异常所在章节标为警告，只供参考的标为提示。
   const flagged = useMemo(() => pendingOrders(items.filter((i) => !isAdvisory(i))), [items]);
   const noted = useMemo(() => pendingOrders(items.filter(isAdvisory)), [items]);
@@ -189,8 +206,13 @@ export function PreviewBrowser({
   }, [version.chapters.length, selected]);
 
   // 进入编辑模式（含从书详情页的「编辑」进来）时，把编辑区滚到视口顶部。
+  // 调用方在收到 onEditingChange 后才收起上方的整理选项；等它渲染完（两帧）再滚，免得滚好后上方变短、编辑区往上跳。
   useEffect(() => {
-    if (editing) toolbarRef.current?.scrollIntoView({ block: "start" });
+    if (!editing) return;
+    let frame = requestAnimationFrame(() => {
+      frame = requestAnimationFrame(() => toolbarRef.current?.scrollIntoView({ block: "start" }));
+    });
+    return () => cancelAnimationFrame(frame);
   }, [editing]);
   const statusText = (
     // 上限错误是操作失败，用 alert 读出来，不截断；其余状态用 polite 的 status。
@@ -241,6 +263,12 @@ export function PreviewBrowser({
           </ul>
         </section>
       )}
+      {/* 编辑时异常面板收成一行，编辑器上方的高度不随处理异常或修改而变（#243）。 */}
+      {editing ? (
+        <p className="flex min-h-9 items-center rounded-lg border px-3 py-1.5 text-sm text-muted-foreground">
+          章节异常：{pendingCount > 0 ? `${pendingCount} 条待处理` : "没有待处理"}。退出编辑后查看和处理。
+        </p>
+      ) : (
       <NumberReviewPanel
         items={items}
         chapterTitle={(order) => version.chapters[order]?.title ?? `#${order}`}
@@ -249,46 +277,6 @@ export function PreviewBrowser({
           setTarget({ order, line });
           setReveal((n) => n + 1);
         }}
-        extraTab={
-          editable && (editing || entries.length > 0)
-            ? {
-                label: "手动修改",
-                count: entries.length,
-                content: (
-                  <div className="flex flex-col gap-2">
-                    <p className="text-xs text-muted-foreground">
-                      正文修改 {options.textEdits.length} / {MAX_TEXT_EDITS} · 替换规则 {options.replaceRules.length} / {MAX_REPLACE_RULES} · 合计{" "}
-                      {Math.ceil(manualEditBytes(options) / 1000).toLocaleString()} / {(MAX_MANUAL_EDIT_BYTES / 1000).toLocaleString()} KB
-                    </p>
-                    {entries.length === 0 ? (
-                      <p className="text-muted-foreground">还没有手动修改。打开「编辑」后在正文或章节列表中修改。</p>
-                    ) : (
-                      <ul aria-label="手动修改" className="flex max-h-72 flex-col overflow-y-auto">
-                        {entries.map((e) => (
-                          <li key={e.key} className="flex items-center gap-3 border-b py-1.5 last:border-b-0">
-                            <span className="min-w-0 flex-1 break-all">
-                              <span className="mr-1 text-xs text-muted-foreground">{e.kind}</span>
-                              {e.text}
-                            </span>
-                            <div className="flex shrink-0 gap-1">
-                              {e.line && (
-                                <Button size="xs" variant="ghost" className="pointer-coarse:h-11" onClick={() => jumpToLine(e.line!)}>
-                                  跳转
-                                </Button>
-                              )}
-                              <Button size="xs" variant="outline" className="pointer-coarse:h-11" disabled={disabled} onClick={() => apply(e.remove(options), "已还原一条修改")}>
-                                撤销
-                              </Button>
-                            </div>
-                          </li>
-                        ))}
-                      </ul>
-                    )}
-                  </div>
-                ),
-              }
-            : undefined
-        }
         options={options}
         onChangeOptions={onChangeOptions}
         onPatchOptions={onPatchOptions}
@@ -306,6 +294,7 @@ export function PreviewBrowser({
         }
         disabled={disabled}
       />
+      )}
       {/* 编辑工具栏：编辑开关、搜索替换、撤销重做与状态。编辑时在宽屏吸顶，进入编辑时滚到这里（#241）。 */}
       <div
         ref={toolbarRef}
@@ -326,6 +315,12 @@ export function PreviewBrowser({
             {editing ? "编辑中" : "编辑"}
           </Button>
         )}
+        {editable && (editing || entries.length > 0) && (
+          <Button variant="outline" onClick={() => setHistoryOpen(true)}>
+            <HistoryIcon aria-hidden />
+            修改记录 ({entries.length})
+          </Button>
+        )}
         {/* 手机上搜索独占一行，不和编辑开关挤在一起。 */}
         <div className="min-w-0 flex-1 max-md:basis-full">
           <TextSearch
@@ -344,7 +339,7 @@ export function PreviewBrowser({
                     hasRule: (find, replacement) => options.replaceRules.some((r) => r.find === find && r.replace === replacement),
                     onReplace: (hit, query, replacement) => {
                       const next = replaceHit(options, version, hit, query, replacement);
-                      if (next !== undefined) apply(next, "已替换 1 处");
+                      return next !== undefined && apply(next, "已替换 1 处");
                     },
                     onReplaceAll: (query, replacement) => apply(addReplaceRule(options, { find: query, replace: replacement }), `已全部替换「${query}」`),
                   }
@@ -382,7 +377,7 @@ export function PreviewBrowser({
               >
                 <p>每次修改后重新整理全书。修改记在整理选项中，保存后才生效。</p>
                 <p>
-                  撤销、重做最多 {MAX_UNDO} 步，刷新页面后清空{touch ? "" : "（Ctrl+Z、Ctrl+Shift+Z）"}。已有的修改在异常面板的「手动修改」中逐条查看和撤销。
+                  撤销、重做最多 {MAX_UNDO} 步，刷新页面后清空{touch ? "" : "（Ctrl+Z、Ctrl+Shift+Z）"}。已有的修改在「修改记录」中逐条查看和还原。
                 </p>
                 <p>
                   「替换」只改选中的一处，替换后整段为空时会删除这一段。「全部替换」记成一条替换规则：每次整理时在手动修改之前执行，改不到手动修改写出的文字，可在整理选项中删除。
@@ -410,7 +405,7 @@ export function PreviewBrowser({
           <ChapterText
             key={`${c.order}:${reveal}`}
             text={textOf(c.order)}
-            highlight={target?.order === c.order && !editing ? target.line : undefined}
+            highlight={target?.order === c.order ? target.line : undefined}
             editDisabled={disabled}
             footerExtra={
               editing && (
@@ -437,6 +432,66 @@ export function PreviewBrowser({
           />
         )}
       />
+      {/* 修改记录：每次操作一条，显示改动处，可以跳转和还原（#243）。宽屏从右侧滑出，窄屏占满。 */}
+      <Dialog open={historyOpen} onOpenChange={setHistoryOpen}>
+        <DialogContent
+          onCloseAutoFocus={(e) => {
+            if (!jumpingFromHistory.current) return;
+            jumpingFromHistory.current = false;
+            e.preventDefault();
+          }}
+          className="top-0 right-0 left-auto h-dvh max-h-none w-full max-w-md translate-x-0 translate-y-0 rounded-none border-y-0 border-r-0">
+          <DialogTitle>修改记录</DialogTitle>
+          <DialogDescription>
+            正文修改 {options.textEdits.length} / {MAX_TEXT_EDITS} · 替换规则 {options.replaceRules.length} / {MAX_REPLACE_RULES} · 合计{" "}
+            {Math.ceil(manualEditBytes(options) / 1000).toLocaleString()} / {(MAX_MANUAL_EDIT_BYTES / 1000).toLocaleString()} KB
+          </DialogDescription>
+          {entries.length === 0 ? (
+            <p className="text-sm text-muted-foreground">还没有手动修改。在正文或章节列表中修改后，这里逐条列出。</p>
+          ) : (
+            <ul aria-label="修改记录" className="flex flex-col text-sm">
+              {entries.map((e) => (
+                <li key={e.key} className="flex flex-col gap-1.5 border-b py-2.5 last:border-b-0">
+                  <span className="text-xs text-muted-foreground">{e.kind}</span>
+                  {e.diff ? (
+                    // 只显示改动处和前后几个字：删去的划线，加上的高亮；读屏读完整的修改说明。
+                    <span className="break-all whitespace-pre-wrap">
+                      <span className="sr-only">{e.text}</span>
+                      <span aria-hidden>
+                        {e.diff.head}
+                        {e.diff.removed && <del className="bg-destructive/10 text-destructive decoration-destructive/60">{e.diff.removed}</del>}
+                        {e.diff.added && <ins className="bg-emerald-500/15 text-emerald-800 no-underline dark:text-emerald-300">{e.diff.added}</ins>}
+                        {e.diff.tail}
+                      </span>
+                    </span>
+                  ) : (
+                    <span className="break-all">{e.text}</span>
+                  )}
+                  <div className="flex gap-1">
+                    {e.line && (
+                      <Button
+                        size="xs"
+                        variant="ghost"
+                        className="pointer-coarse:h-11"
+                        onClick={() => {
+                          jumpingFromHistory.current = true;
+                          setHistoryOpen(false);
+                          jumpToLine(e.line!);
+                        }}
+                      >
+                        跳转
+                      </Button>
+                    )}
+                    <Button size="xs" variant="outline" className="pointer-coarse:h-11" disabled={disabled} onClick={() => apply(e.remove(options), "已还原一条修改")}>
+                      还原
+                    </Button>
+                  </div>
+                </li>
+              ))}
+            </ul>
+          )}
+        </DialogContent>
+      </Dialog>
       <Dialog open={!!renaming} onOpenChange={(open) => !open && setRenaming(null)}>
         <DialogContent className="max-w-md">
           <DialogTitle>重命名{renaming?.kind === "volume" ? "分卷" : "章节"}</DialogTitle>
