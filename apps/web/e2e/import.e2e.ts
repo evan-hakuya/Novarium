@@ -1124,6 +1124,13 @@ test("edit mode edits, splits and deletes paragraphs, blocks on orphaned edits, 
   await reprocessArticle.getByRole("textbox", { name: "修改这一段" }).fill("保存的一段。");
   await reprocessArticle.getByRole("textbox", { name: "修改这一段" }).press("Enter");
   await expect(reprocessArticle.getByRole("button", { name: /保存的一段。/ })).toBeVisible({ timeout: 30_000 });
+  // 手机：保存固定在底栏；编辑时隐藏整理选项、过滤词与没有待处理时的异常摘要，给正文腾地方（#249）。
+  await page.setViewportSize({ width: 390, height: 844 });
+  await expect(page.getByRole("button", { name: "保存为新版本", exact: true }).filter({ visible: true })).toBeInViewport();
+  await expect(page.getByText("整理选项", { exact: true })).toBeHidden();
+  await expect(page.getByText(/当前版本使用 \d+ 个过滤词/)).toBeHidden();
+  await expect(page.getByText("章节异常：没有待处理", { exact: false })).toBeHidden();
+  await page.setViewportSize({ width: 1280, height: 720 });
   // 编辑工具栏里的「保存为新版本」吸顶，改到正文深处也够得着（#249）。
   const saveInToolbar = page.getByRole("button", { name: "保存为新版本", exact: true }).last();
   await expect(saveInToolbar).toBeInViewport();

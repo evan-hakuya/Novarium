@@ -8,6 +8,8 @@ import { fetchDefaultProcessOptions, processOptionsQueryKey } from "@/api/settin
 import { AiReviewToolbar } from "@/components/ai-review-toolbar";
 import { OptionsPanel } from "@/components/options-panel";
 import { PreviewBrowser } from "@/components/preview-browser";
+import { usePhoneBarHeight } from "@/lib/phone-bar";
+import { cn } from "@/lib/utils";
 import { Button } from "@/components/ui/button";
 import { ConfirmDialog } from "@/components/ui/dialog";
 import { countPending, reviewNumbers } from "@/lib/number-review";
@@ -30,6 +32,9 @@ export function ReprocessPage() {
   const { options, preview, processing, error, setError, run, patchOptions } = useProcessPreview();
   const [saveStep, setSaveStep] = useState<string | null>(null);
   const [editing, setEditing] = useState(!!edit);
+  // 手机上摘要行和「保存为新版本」固定在屏幕底部，和导入页的步骤栏一样（#249）。
+  const barRef = useRef<HTMLDivElement>(null);
+  usePhoneBarHeight(barRef, !!preview);
   const rerun = useCallback((next: ProcessOptions) => original.data && void run(original.data, next), [original.data, run]);
   const review = useAiReview({ bytes: original.data ?? null, preview, processing, onChangeOptions: rerun });
   const pending = useMemo(
@@ -122,7 +127,7 @@ export function ReprocessPage() {
   );
 
   return (
-    <div className="flex flex-col gap-4">
+    <div className="flex flex-col gap-4 max-md:pb-[var(--phone-bar-h,0px)]">
       <Link to="/books/$bookId" params={{ bookId }} className="flex w-fit items-center gap-1 text-sm text-muted-foreground hover:underline">
         <ArrowLeftIcon aria-hidden className="size-4 shrink-0" />
         {current.book.title}
@@ -137,7 +142,7 @@ export function ReprocessPage() {
       <div className={editing ? "max-md:hidden" : undefined}>
         <OptionsPanel options={options} onChange={(next) => void run(original.data, next)} disabled={saving} open={!editing} />
       </div>
-      <div className="flex flex-wrap items-center gap-2 text-xs text-muted-foreground">
+      <div className={cn("flex flex-wrap items-center gap-2 text-xs text-muted-foreground", editing && "max-md:hidden")}>
         当前版本使用 {options.filterWords.length} 个过滤词。
         <Button variant="outline" size="xs" disabled={saving || processing} onClick={useLibraryFilterWords}>
           改用书库当前的过滤词表
@@ -150,7 +155,10 @@ export function ReprocessPage() {
 
       {version && (
         <>
-          <div className="flex items-center justify-between text-sm text-muted-foreground">
+          <div
+            ref={barRef}
+            className="flex items-center justify-between gap-3 text-sm text-muted-foreground max-md:fixed max-md:inset-x-0 max-md:bottom-0 max-md:z-10 max-md:border-t max-md:bg-background max-md:px-4 max-md:pt-3 max-md:pb-[max(0.75rem,env(safe-area-inset-bottom))]"
+          >
             <span>
               当前 {current.chapters.length} 章{volumeChange.before} → 新版本 {version.chapters.length} 章{volumeChange.after}
               {volumeChange.renamed && "（卷名有变化）"} · 整理后{" "}
@@ -172,7 +180,8 @@ export function ReprocessPage() {
             editable
             initialEditing={edit}
             onEditingChange={setEditing}
-            saveAction={saveButton}
+            // 手机上保存在底栏，编辑工具栏里只在宽屏显示。
+            saveAction={<span className="max-md:hidden">{saveButton}</span>}
           />
         </>
       )}

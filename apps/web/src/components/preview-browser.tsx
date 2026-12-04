@@ -230,7 +230,7 @@ export function PreviewBrowser({
       {disabled ? "整理中…" : status?.text}
     </span>
   );
-  // 手机上撤销、重做放进正文的吸底栏，宽屏放在编辑工具栏里；同一时间只显示一组。
+  // 手机上撤销、重做放在吸顶小栏，宽屏放在编辑工具栏里；同一时间只显示一组。
   const undoRedo = (size: "sm" | "icon") => (
     <>
       <Button variant="outline" size={size} className="pointer-coarse:size-11" aria-label="撤销上一步" title="撤销（Ctrl+Z）" disabled={!canUndo} onClick={undo}>
@@ -400,7 +400,7 @@ export function PreviewBrowser({
       )}
       {editing && (
         // 手机上状态、撤销、重做与保存放在一条吸顶小栏里：看章节列表和看正文时都在眼前（#249）。
-        <div className="sticky top-0 z-20 -mx-4 -my-2 flex min-h-12 items-center gap-1 border-b bg-background/95 px-4 py-1.5 backdrop-blur md:hidden">
+        <div className="sticky top-0 z-20 -mx-6 -my-2 flex min-h-12 items-center gap-1 border-b bg-background/95 px-6 py-1.5 backdrop-blur md:hidden">
           <div className="min-w-0 flex-1">{statusText}</div>
           {undoRedo("icon")}
           {saveAction}
