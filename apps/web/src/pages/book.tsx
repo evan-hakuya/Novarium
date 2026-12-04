@@ -120,6 +120,11 @@ function BookDetail({ bookId, data }: { bookId: string; data: BookDetailData }) 
           <>
             <DownloadMenu bookId={bookId} originalName={book.originalName} />
             <Button size="sm" variant="outline" asChild>
+              <Link to="/books/$bookId/reprocess" params={{ bookId }} search={{ edit: true }}>
+                编辑
+              </Link>
+            </Button>
+            <Button size="sm" variant="outline" asChild>
               <Link to="/books/$bookId/reprocess" params={{ bookId }}>
                 重新整理
               </Link>

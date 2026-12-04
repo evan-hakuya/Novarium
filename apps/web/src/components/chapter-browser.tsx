@@ -1,4 +1,5 @@
-import { createContext, useContext, useEffect, useMemo, useRef, useState, type ReactNode } from "react";
+import { createContext, useContext, useEffect, useMemo, useRef, useState, type KeyboardEvent, type ReactNode } from "react";
+import { MAX_TEXT_EDIT_LENGTH } from "@novarium/core";
 import { ArrowLeftIcon, ChevronRightIcon, InfoIcon, TriangleAlertIcon } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { cn } from "@/lib/utils";
@@ -305,8 +306,21 @@ export function locateLine(text: string, line: string, starts = pageStarts(text)
  * 章节正文，分页显示。传入 highlight 时，打开它所在的页并用 <mark data-highlight> 标出它：
  * 字符串表示整行文字，{ start, end } 表示正文中的位置（搜索结果）。
  * 调用方要在每次跳转时换 key 重新挂载，使初始页指向高亮行。
+ * 传入 onEditLine 时进入编辑模式（ADR 0008）：每段可以点击修改，line 是这一段去掉首尾空白后的文字，
+ * k 是它在本章正文中第几次出现（从 0 开始）。
  */
-export function ChapterText({ text, highlight }: { text: string; highlight?: string | { start: number; end: number } }) {
+export function ChapterText({
+  text,
+  highlight,
+  onEditLine,
+  editDisabled,
+}: {
+  text: string;
+  highlight?: string | { start: number; end: number };
+  onEditLine?: (line: string, k: number, next: string) => void;
+  /** 重新整理期间暂停编辑。 */
+  editDisabled?: boolean;
+}) {
   const backToList = useContext(BackToListContext);
   const starts = useMemo(() => pageStarts(text), [text]);
   const hit = useMemo(() => {
@@ -317,10 +331,11 @@ export function ChapterText({ text, highlight }: { text: string; highlight?: str
   const [page, setPage] = useState(() => hit?.page ?? 0);
   const topRef = useRef<HTMLDivElement>(null);
   // 换章时回到第一页。在渲染中重置，不在 effect 中，否则首次挂载也会把高亮行所在的页改回第一页。
+  // 编辑模式下正文变化是刚改过一段，留在这一页。
   const [shownText, setShownText] = useState(text);
   if (shownText !== text) {
     setShownText(text);
-    setPage(0);
+    if (!onEditLine) setPage(0);
   }
 
   const current = Math.min(page, starts.length - 1);
@@ -370,10 +385,19 @@ export function ChapterText({ text, highlight }: { text: string; highlight?: str
     </div>
   );
 
-  if (!text) {
+  if (!text && !onEditLine) {
     return (
       <div>
         <div className="pb-6 text-muted-foreground">（本章没有正文）</div>
+        {footer}
+      </div>
+    );
+  }
+
+  if (onEditLine) {
+    return (
+      <div ref={topRef}>
+        <EditableText text={text} pageStart={pageStart} pageEnd={pageEnd} onEditLine={onEditLine} disabled={editDisabled} />
         {footer}
       </div>
     );
@@ -395,6 +419,123 @@ export function ChapterText({ text, highlight }: { text: string; highlight?: str
         )}
       </div>
       {footer}
+    </div>
+  );
+}
+
+/**
+ * 编辑模式下的一页正文：每段是一个按钮，点击后变成输入框。
+ * Enter 或离开输入框保存，Esc 取消，Shift+Enter 换行（拆成多段），留空保存删除这一段。
+ */
+function EditableText({
+  text,
+  pageStart,
+  pageEnd,
+  onEditLine,
+  disabled,
+}: {
+  text: string;
+  pageStart: number;
+  pageEnd: number;
+  onEditLine: (line: string, k: number, next: string) => void;
+  disabled?: boolean;
+}) {
+  const lines = useMemo(() => text.slice(pageStart, pageEnd).split("\n"), [text, pageStart, pageEnd]);
+  const [editing, setEditing] = useState<{ index: number; draft: string } | null>(null);
+  // 保存或取消后输入框卸载时还可能触发 blur；用 ref 保证一次编辑只处理一次。
+  const open = useRef<number | null>(null);
+  // 保存或取消后把焦点还给这一段，键盘与读屏用户不用从页面开头重新找起。
+  const refocus = useRef<number | null>(null);
+  const box = useRef<HTMLDivElement>(null);
+  useEffect(() => {
+    if (refocus.current === null) return;
+    box.current?.querySelector<HTMLElement>(`[data-line="${refocus.current}"]`)?.focus();
+    refocus.current = null;
+  });
+  // 重新整理后各段的位置可能变了，关掉打开着的输入框，免得改到别的段。
+  const [shownText, setShownText] = useState(text);
+  if (shownText !== text) {
+    setShownText(text);
+    setEditing(null);
+  }
+
+  if (!text) return <div className="pb-6 text-muted-foreground">（本章没有正文）</div>;
+
+  // 一段超过一页时被从中间切开，这两截不能单独修改。
+  const partial = (i: number) =>
+    (i === 0 && pageStart > 0 && text[pageStart - 1] !== "\n") || (i === lines.length - 1 && pageEnd < text.length && text[pageEnd - 1] !== "\n");
+  const start = (index: number) => {
+    if (disabled) return;
+    open.current = index;
+    setEditing({ index, draft: lines[index]!.trim() });
+  };
+  const finish = (save: boolean, keepFocus = true) => {
+    if (!editing || open.current !== editing.index) return;
+    open.current = null;
+    if (keepFocus) refocus.current = editing.index;
+    setEditing(null);
+    const line = lines[editing.index]!.trim();
+    if (!save || editing.draft.trim() === line) return;
+    const before = [...text.slice(0, pageStart).split("\n"), ...lines.slice(0, editing.index)];
+    onEditLine(line, before.filter((l) => l.trim() === line).length, editing.draft);
+  };
+  // 手机软键盘没有 Shift+Enter：触屏上 Enter 换行，点别处保存。
+  const touch = matchMedia("(pointer: coarse)").matches;
+  const onKeyDown = (e: KeyboardEvent<HTMLTextAreaElement>) => {
+    if (e.key === "Escape") {
+      e.preventDefault();
+      finish(false);
+      // Safari 在输入法上屏后才触发 keydown，此时 isComposing 为 false、keyCode 为 229。
+    } else if (e.key === "Enter" && !e.shiftKey && !touch && !e.nativeEvent.isComposing && e.nativeEvent.keyCode !== 229) {
+      e.preventDefault();
+      finish(true);
+    }
+  };
+
+  return (
+    <div ref={box} data-editing className="mb-6 rounded-md px-2 py-1 leading-8 ring-2 ring-primary/30">
+      {lines.map((line, i) =>
+        !line.trim() ? (
+          <div key={i} className="h-8" aria-hidden />
+        ) : editing?.index === i ? (
+          <div key={i} className="flex flex-col gap-1 py-1">
+            <textarea
+              autoFocus
+              aria-label="修改这一段"
+              aria-describedby="edit-paragraph-hint"
+              maxLength={MAX_TEXT_EDIT_LENGTH}
+              value={editing.draft}
+              onChange={(e) => setEditing({ index: i, draft: e.target.value })}
+              onKeyDown={onKeyDown}
+              // 切到别的窗口或标签页时也会 blur，这时不保存，回来后接着改；点到页面别处才保存，焦点留在点到的地方。
+              onBlur={() => document.hasFocus() && finish(true, false)}
+              className="field-sizing-content min-h-16 w-full resize-none rounded-md border bg-background px-2 py-1 leading-8 outline-none focus-visible:ring-3 focus-visible:ring-ring/50 dark:bg-input/30"
+            />
+            <span id="edit-paragraph-hint" className="text-xs leading-5 text-muted-foreground">
+              {touch ? "换行拆成多段，点输入框以外的地方保存" : "Enter 保存，Shift+Enter 换行拆成多段，Esc 取消"}
+              ；清空后保存会删除这一段。最多 {MAX_TEXT_EDIT_LENGTH.toLocaleString()} 字（
+              {editing.draft.length.toLocaleString()}）。
+            </span>
+          </div>
+        ) : partial(i) ? (
+          <div key={i} className="whitespace-pre-wrap">
+            {line}
+          </div>
+        ) : (
+          <button
+            key={i}
+            type="button"
+            data-line={i}
+            // 重新整理期间用 aria-disabled 而不是 disabled：保住焦点，整理完可以接着按 Enter 修改。
+            aria-disabled={disabled || undefined}
+            aria-describedby="edit-mode-hint"
+            onClick={() => start(i)}
+            className="block w-full cursor-text rounded-sm text-left whitespace-pre-wrap outline-none hover:bg-muted/60 focus-visible:ring-2 focus-visible:ring-ring aria-disabled:cursor-wait"
+          >
+            {line}
+          </button>
+        ),
+      )}
     </div>
   );
 }

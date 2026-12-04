@@ -990,3 +990,76 @@ test("imports several TXT files in one batch", async ({ page }) => {
   await page.setViewportSize({ width: 390, height: 844 });
   expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(390);
 });
+
+test("edit mode edits, splits and deletes paragraphs, blocks on orphaned edits, and the book page opens it", async ({ page }) => {
+  const text = ["第一章 开端", "　　第一段。", "　　第二段。", "　　他说，", "　　好的。", "第二章 结尾", "　　完。"].join("\n");
+  await login(page);
+  await page.goto("/import");
+  await page.locator("#file").setInputFiles({ name: "编辑测试.txt", mimeType: "text/plain", buffer: Buffer.from(text) });
+  await expect(page.getByText("2 章 · 整理后")).toBeVisible({ timeout: 60_000 });
+
+  const article = page.locator("article[data-chapter-scroll]");
+  const toggle = page.getByRole("button", { name: "编辑", exact: true });
+  await toggle.click();
+  await expect(toggle).toHaveAttribute("aria-pressed", "true");
+  await expect(toggle).toHaveText("编辑中");
+  const field = article.getByRole("textbox", { name: "修改这一段" });
+
+  // 改一段并拆成两段（Shift+Enter 在输入框中换行），Enter 保存。
+  await article.getByRole("button", { name: /第一段。/ }).click();
+  await expect(article.getByText("最多 10,000 字", { exact: false })).toBeVisible();
+  await field.fill("改过的一段。");
+  await field.press("Shift+Enter");
+  await field.pressSequentially("拆出的一段。");
+  await field.press("Enter");
+  await expect(article.getByRole("button", { name: /拆出的一段。/ })).toBeVisible({ timeout: 30_000 });
+  await expect(article.getByRole("button", { name: /改过的一段。/ })).toBeVisible();
+  // 保存后焦点回到这一段；整理期间按钮只是 aria-disabled，焦点不丢。
+  await expect(article.getByRole("button", { name: /改过的一段。/ })).toBeFocused();
+
+  // 清空后保存删除这一段；Esc 取消不改。
+  await article.getByRole("button", { name: /第二段。/ }).click();
+  await field.fill("");
+  await field.press("Enter");
+  await expect(article.getByRole("button", { name: /第二段。/ })).toHaveCount(0, { timeout: 30_000 });
+  await article.getByRole("button", { name: /他说，好的。/ }).click();
+  await field.fill("不算数");
+  await field.press("Escape");
+  await expect(article.getByRole("button", { name: /他说，好的。/ })).toBeVisible();
+  await expect(article.getByRole("button", { name: /他说，好的。/ })).toBeFocused();
+
+  // 切到别的窗口时输入框失焦，不保存，回来后还在编辑。
+  await article.getByRole("button", { name: /他说，好的。/ }).click();
+  await field.fill("改到一半");
+  await page.evaluate(() => {
+    Object.defineProperty(document, "hasFocus", { value: () => false, configurable: true });
+    (document.activeElement as HTMLElement).blur();
+  });
+  await expect(field).toHaveValue("改到一半");
+  await page.evaluate(() => Reflect.deleteProperty(document, "hasFocus"));
+  await field.press("Escape");
+
+  // 关掉智能分段后「他说，好的。」不再是一段，指向它的修改失效，挡住导入，删除后恢复。
+  await article.getByRole("button", { name: /他说，好的。/ }).click();
+  await field.fill("他答应了。");
+  await field.press("Enter");
+  await expect(article.getByRole("button", { name: /他答应了。/ })).toBeVisible({ timeout: 30_000 });
+  await page.getByText("整理选项", { exact: true }).click();
+  await page.getByRole("checkbox", { name: "智能分段" }).click();
+  const orphans = page.locator("section").filter({ hasText: "失效的手动修改" });
+  await expect(orphans.getByRole("heading", { name: "失效的手动修改 1 处" })).toBeVisible({ timeout: 30_000 });
+  await expect(orphans.getByText("把 「他说，好的。」 改为 「他答应了。」")).toBeVisible();
+  const importButton = page.getByRole("button", { name: "导入这本书", exact: true });
+  await expect(importButton).toBeDisabled();
+  await orphans.getByRole("button", { name: "删除", exact: true }).click();
+  await expect(orphans).toHaveCount(0, { timeout: 30_000 });
+  await expect(importButton).toBeEnabled();
+
+  // 保存后，书详情页的「编辑」打开重新整理页并直接进入编辑模式，修改仍在。
+  await importButton.click();
+  await expect(page).toHaveURL(/\/books\/[^/]+$/, { timeout: 60_000 });
+  await page.getByRole("link", { name: "编辑", exact: true }).click();
+  await expect(page).toHaveURL(/\/reprocess\?edit=true$/);
+  await expect(page.getByRole("button", { name: "编辑", exact: true })).toHaveAttribute("aria-pressed", "true", { timeout: 60_000 });
+  await expect(page.locator("article[data-chapter-scroll]").getByRole("button", { name: /拆出的一段。/ })).toBeVisible();
+});
