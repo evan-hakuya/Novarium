@@ -370,11 +370,28 @@ test("searches titles and text and jumps to the highlighted match", async ({ pag
   await expect(article.locator("mark[data-highlight]")).toHaveText("灯塔");
   await expect(article.locator("mark[data-highlight]")).toBeInViewport();
   await expect(article.getByText(/第 2 \/ \d+ 页/)).toBeVisible();
+  // 跳过去后列表收起，不盖住标出的那一处；只留一行「第几处」与上一处、下一处（#248）。
+  await expect(page.getByText("第 2 / 2 处")).toBeVisible();
+  await expect(results.getByRole("button", { name: /远处有一座旧灯塔/ })).toHaveCount(0);
 
-  await results.getByRole("button", { name: /章节标题/ }).click();
+  // 下一处到头后回到第一处（章节标题）。
+  await page.getByRole("button", { name: "下一处" }).click();
+  await expect(page.getByText("第 1 / 2 处")).toBeVisible();
   await expect(article.locator("h2")).toHaveText("第1章 灯塔");
   await expect(article.locator("mark[data-highlight]")).toHaveCount(0);
+  await page.getByRole("button", { name: "结果列表" }).click();
   await expect(results.getByRole("button", { name: /章节标题/ }).locator("mark")).toHaveText("灯塔");
+
+  // 窄屏同样收起列表，标出的那一处在视口内、不被盖住（#248）。
+  // 窄屏的导入页一步一屏，回到第 3 步再搜一次。
+  await page.setViewportSize({ width: 390, height: 844 });
+  await page.getByRole("navigation", { name: "导入步骤" }).getByRole("button", { name: "下一步", exact: true }).click();
+  await page.getByRole("searchbox", { name: "搜索章节标题和正文" }).fill("灯塔");
+  await page.getByRole("button", { name: "搜索", exact: true }).click();
+  await results.getByRole("button", { name: /远处有一座旧灯塔/ }).click();
+  await expect(page.getByText("第 2 / 2 处")).toBeVisible();
+  await expect(article.locator("mark[data-highlight]")).toBeInViewport();
+  await expect(results.getByRole("listitem")).toHaveCount(0);
 });
 
 test("a chapter number typo is fixed by rewriting the title number", async ({ page }) => {
@@ -1307,15 +1324,25 @@ test("find and replace: one hit becomes a text edit, replace-all becomes a remov
   await results.getByRole("button", { name: /他推开木门/ }).click();
   await expect(article.locator("mark[data-highlight]")).toHaveText("木门");
   await page.getByRole("button", { name: "替换并查找下一个" }).click();
-  await expect(page.getByText("找到 1 处")).toBeVisible({ timeout: 30_000 });
+  await expect(page.getByText("第 1 / 1 处")).toBeVisible({ timeout: 30_000 });
   await settled();
   await expect(article.getByRole("heading", { name: "第二章 结尾" })).toBeVisible();
   await expect(article.getByRole("button", { name: /他关上木门/ }).locator("mark[data-highlight]")).toHaveText("木门");
   await expect(results.getByRole("button", { name: /他推开柴门/ })).toHaveCount(0);
 
   // 「替换」只换选中的一处（第二章那处）。
+  // 宽屏跳到这一处只滚正文栏，窗口不动（#248）。
+  // 先把窗口滚到正文栏露出一半的位置，原来的 scrollIntoView 会把窗口滚到高亮处居中。
+  await article.evaluate((el) => window.scrollTo({ top: window.scrollY + el.getBoundingClientRect().top - innerHeight / 3 }));
+  const windowY = await page.evaluate(() => window.scrollY);
+  expect(windowY).toBeGreaterThan(0);
+  const prev = page.getByRole("button", { name: "上一处" });
+  await prev.click();
+  await expect(article.locator("mark[data-highlight]")).toBeInViewport();
+  expect(await page.evaluate(() => window.scrollY)).toBe(windowY);
+  // 焦点留在按钮上，可以接着按（#248）。
+  await expect(prev).toBeFocused();
   await page.getByRole("textbox", { name: "替换为" }).fill("铁门");
-  await results.getByRole("button", { name: /他关上木门/ }).click();
   await replaceOne.click();
   await expect(page.getByText("没有找到「木门」")).toBeVisible({ timeout: 30_000 });
   await settled();
@@ -1325,8 +1352,10 @@ test("find and replace: one hit becomes a text edit, replace-all becomes a remov
   await page.getByRole("searchbox", { name: "搜索章节标题和正文" }).fill("门");
   await page.getByRole("button", { name: "搜索", exact: true }).click();
   await page.getByRole("textbox", { name: "替换为" }).fill("窗");
-  await page.getByRole("button", { name: "全部替换", exact: true }).click();
-  await expect(page.getByText("没有找到「门」")).toBeVisible({ timeout: 30_000 });
+  // 「全部替换」写明处数，换完说已替换，不说「没有找到」（#248）。
+  await page.getByRole("button", { name: "全部替换（3 处）" }).click();
+  await expect(page.getByText("已全部替换 3 处「门」")).toBeVisible({ timeout: 30_000 });
+  await expect(page.getByRole("status", { name: "编辑状态" }).filter({ visible: true })).toHaveText("已全部替换「门」为「窗」");
   await page.getByText("整理选项", { exact: true }).click();
   const rules = page.locator("section").filter({ has: page.getByRole("heading", { name: "替换规则 1 / 200" }) });
   await expect(rules.getByText("「门」→ 「窗」")).toBeVisible();
