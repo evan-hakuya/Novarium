@@ -195,6 +195,8 @@ export const manualStep = (before: ProcessOptions, after: ProcessOptions): Manua
 /**
  * 把一步手动修改从 from 改回 to，套在当前的整理选项上：只去掉这一步加的、补回这一步删的，
  * 之后的其他改动（异常处理、AI 修正、别的手动修改）保留。撤销是 (after → before)，重做是 (before → after)。
+ * 正文修改与替换规则按顺序套用，补回的条目插回它在目标中的位置，不追加到末尾。
+ * shortcut: 这一步之后加的 AI 修正与忽略记录按改后的文字记录，撤销后可能指向别的行或失效；需要时再按行标识改写。
  */
 function shift(options: ProcessOptions, step: ManualStep, dir: "before" | "after"): ProcessOptions {
   const from = dir === "before" ? "after" : "before";
@@ -202,9 +204,22 @@ function shift(options: ProcessOptions, step: ManualStep, dir: "before" | "after
   for (const k of STEP_KEYS) {
     const a: readonly unknown[] = step[k][from];
     const b: readonly unknown[] = step[k][dir];
+    const current = options[k] as readonly unknown[];
+    // 之后没有别的改动（正常的后进先出撤销与重做）：直接还原。
+    if (current === a) {
+      (next as Record<StepKey, readonly unknown[]>)[k] = b;
+      continue;
+    }
     const removed = new Set(a.filter((x) => !b.includes(x)));
-    const kept = (options[k] as unknown[]).filter((x) => !removed.has(x));
-    (next as Record<StepKey, unknown[]>)[k] = [...kept, ...b.filter((x) => !a.includes(x) && !kept.includes(x))];
+    const out = current.filter((x) => !removed.has(x));
+    b.forEach((x, i) => {
+      if (out.includes(x)) return;
+      // 插在目标中它前面最近的、仍在结果里的那一条之后。
+      let j = i - 1;
+      while (j >= 0 && !out.includes(b[j])) j--;
+      out.splice(j < 0 ? 0 : out.indexOf(b[j]) + 1, 0, x);
+    });
+    (next as Record<StepKey, unknown[]>)[k] = out;
   }
   return next;
 }
@@ -217,7 +232,8 @@ export interface ManualEntry {
   key: string;
   kind: "结构修改" | "正文修改" | "替换规则";
   text: string;
-  line: string | null;
+  /** 要跳到的行与它是全书第几次出现；没有时不能跳转。 */
+  line: { text: string; occurrence: number } | null;
   remove: (options: ProcessOptions) => ProcessOptions;
 }
 
@@ -230,19 +246,29 @@ export function manualEntries(options: ProcessOptions): ManualEntry[] {
         key: `line:${key}`,
         kind: "结构修改",
         text: `把 ${quote(p.text)} 设为${LINE_KIND_TEXT[p.kind]}`,
-        line: p.text,
+        line: { text: p.text, occurrence: p.occurrence },
         remove: (o) => ({ ...o, lineOverrides: o.lineOverrides.filter((k) => k !== key) }),
       },
     ];
   });
   const edits = options.textEdits.map((edit, i): ManualEntry => {
-    const first = edit.text.split("\n").map((p) => p.trim()).find(Boolean);
+    const parts = new Set(edit.text.split("\n").map((p) => p.trim()).filter(Boolean));
+    const first = [...parts][0];
     return {
       key: `text:${i}`,
       kind: "正文修改",
       text: first ? `把 ${quote(edit.line)} 改为 ${quote(edit.text.trim())}` : `删除 ${quote(edit.line)}`,
-      line: first ?? null,
-      remove: (o) => ({ ...o, textEdits: o.textEdits.filter((e) => e !== edit) }),
+      // shortcut: 不知道改后的文字是第几次出现，跳到全书第一处；同文字的行多时可能跳错，需要时在修改里记下次序。
+      line: first ? { text: first, occurrence: 0 } : null,
+      // 指向改后文字的手动结构修改（拆行后设为章节、重命名）一起撤销，否则它们找不到那一行而失效（ADR 0008）。
+      remove: (o) => ({
+        ...o,
+        textEdits: o.textEdits.filter((e) => e !== edit),
+        lineOverrides: o.lineOverrides.filter((key) => {
+          const p = parseLineOverrideKey(key);
+          return !(p?.manual && parts.has(p.text));
+        }),
+      }),
     };
   });
   const rules = options.replaceRules.map((rule, i): ManualEntry => ({
@@ -255,13 +281,14 @@ export function manualEntries(options: ProcessOptions): ManualEntry[] {
   return [...structure, ...edits, ...rules];
 }
 
-/** 整理后正文中第一个去掉首尾空白后等于 line 的行所在的章节（标题行算它开始的那一章）；找不到时为 null。 */
-export function chapterOfLine(version: Pick<ProcessedVersion, "text" | "chapters">, line: string): number | null {
+/** 整理后正文中第 occurrence 个去掉首尾空白后等于 line 的行所在的章节（标题行算它开始的那一章）；找不到时为 null。 */
+export function chapterOfLine(version: Pick<ProcessedVersion, "text" | "chapters">, line: string, occurrence = 0): number | null {
   const text = decoder.decode(version.text);
+  let seen = 0;
   for (let at = text.indexOf(line); at >= 0; at = text.indexOf(line, at + 1)) {
     const start = text.lastIndexOf("\n", at) + 1;
     const newline = text.indexOf("\n", at);
-    if (text.slice(start, newline < 0 ? text.length : newline).trim() !== line) continue;
+    if (text.slice(start, newline < 0 ? text.length : newline).trim() !== line || seen++ < occurrence) continue;
     const pos = new TextEncoder().encode(text.slice(0, start)).length;
     const c = version.chapters.find((ch) => ch.byteOffset + ch.byteLength >= pos) ?? version.chapters.at(-1);
     return c ? c.order : null;

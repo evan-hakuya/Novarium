@@ -96,7 +96,8 @@ export function PreviewBrowser({
   /** 记录一次手动修改（一步，可撤销）；达到上限时提示，不记录。 */
   const apply = (next: ProcessOptions | null) => {
     setLimitHit(!next);
-    if (!next) return;
+    // 没有变化（如重复的替换规则）不记成一步。
+    if (!next || next === options) return;
     setHistory((h) => ({ past: [...h.past, manualStep(options, next)].slice(-MAX_UNDO), future: [] }));
     onChangeOptions(next);
   };
@@ -112,6 +113,7 @@ export function PreviewBrowser({
   const redo = () => {
     const step = history.future.at(-1);
     if (!step || !canRedo) return;
+    setLimitHit(false);
     setHistory((h) => ({ past: [...h.past, step], future: h.future.slice(0, -1) }));
     onChangeOptions(redoStep(options, step));
   };
@@ -133,11 +135,11 @@ export function PreviewBrowser({
     return () => document.removeEventListener("keydown", onKey);
   }, [editing]);
   const entries = useMemo(() => manualEntries(options), [options]);
-  const jumpToLine = (line: string) => {
-    const order = chapterOfLine(version, line);
+  const jumpToLine = (line: { text: string; occurrence: number }) => {
+    const order = chapterOfLine(version, line.text, line.occurrence);
     if (order === null) return;
     setSelected(order);
-    setTarget({ order, line });
+    setTarget({ order, line: line.text });
     setReveal((n) => n + 1);
   };
   const rowActions = ({ kind, index }: { kind: "chapter" | "volume"; index: number }): MenuAction[] => {

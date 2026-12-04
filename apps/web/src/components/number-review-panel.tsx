@@ -35,7 +35,7 @@ const TABS: { value: Tab; label: string }[] = [
   { value: "all", label: "全部" },
 ];
 
-const inTab = (tab: Tab, item: ReviewItem) => tab === "all" || (tab === "pending") === (item.status === "pending");
+const inTab = (tab: Tab, item: ReviewItem) => tab !== "extra" && (tab === "all" || (tab === "pending") === (item.status === "pending"));
 
 const STATUS_TEXT: Record<ReviewStatus, string> = {
   pending: "待处理",
@@ -240,7 +240,7 @@ export function NumberReviewPanel({
       </Tabs>
       {tab === "extra" ? (
         extraTab?.content
-      ) : (
+      ) : items.length === 0 ? null : (
         <>
       <Tabs value={kind} onValueChange={(v) => setKind(v as KindTab)} className="min-w-0">
         <ScrollableTabsList
