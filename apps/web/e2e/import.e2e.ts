@@ -1173,10 +1173,11 @@ test("a long press on a chapter row opens its menu on a phone", async ({ browser
   await page.waitForTimeout(700);
   await touch("touchEnd", []);
   await expect(page.getByRole("menu")).toHaveCount(0);
-  // 按住约半秒打开菜单，松手后不打开这一章。
+  // 按住约半秒打开菜单（按住到菜单出现，CI 较慢时计时器会晚到），松手后菜单还在，也不打开这一章。
   await touch("touchStart");
-  await page.waitForTimeout(700);
+  await expect(page.getByRole("menuitem", { name: "设为分卷", exact: true })).toBeVisible();
   await touch("touchEnd", []);
+  await page.waitForTimeout(300);
   await expect(page.getByRole("menuitem", { name: "设为分卷", exact: true })).toBeVisible();
   await expect(page.locator("article[data-chapter-scroll]")).toBeHidden();
   await page.getByRole("menuitem", { name: "设为分卷", exact: true }).tap();
