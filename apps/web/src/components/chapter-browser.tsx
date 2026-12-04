@@ -633,7 +633,7 @@ function EditableText({
         !line.trim() ? (
           <div key={i} className="h-8" aria-hidden />
         ) : editing?.index === i ? (
-          <div key={i} data-edit-line={i} className="-mx-2 my-1 flex scroll-mt-16 scroll-mb-40 flex-col gap-1 rounded-md border-l-4 border-primary bg-primary/5 px-2 py-1.5">
+          <div key={i} data-edit-line={i} className="-mx-2 my-1 flex scroll-mt-16 scroll-mb-40 flex-col gap-1 rounded-md border border-primary/40 bg-primary/5 px-2 py-1.5">
             <textarea
               autoFocus
               aria-label="修改这一段"
