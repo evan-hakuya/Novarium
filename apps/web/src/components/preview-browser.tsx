@@ -150,8 +150,8 @@ export function PreviewBrowser({
     const chapter = version.chapters[index]!;
     const at = titleLineOf(version, chapter, kind);
     const off = !at || !!disabled;
-    const done = { body: kind === "volume" ? "已取消分卷" : "已取消分章", chapter: "已设为章节", volume: "已设为分卷", notice: "已设为作者公告" };
-    const set = (to: TitleKind | "body") => apply(setLineKind(options, at!.line, at!.occurrence, to), done[to]);
+    const done = (to: TitleKind | "body") => (to === "body" ? (kind === "volume" ? "已取消分卷" : "已取消分章") : `已设为${LINE_KIND_TEXT[to]}`);
+    const set = (to: TitleKind | "body") => apply(setLineKind(options, at!.line, at!.occurrence, to), done(to));
     const rename = (titleKind: TitleKind) => setRenaming({ at: at!, kind: titleKind, name: at!.line });
     if (kind === "volume") {
       return [
@@ -199,11 +199,13 @@ export function PreviewBrowser({
     if (editing) toolbarRef.current?.scrollIntoView({ block: "start" });
   }, [editing]);
   const statusText = (
+    // 上限错误是操作失败，用 alert 读出来，不截断；其余状态用 polite 的 status。
     <span
-      role="status"
+      role={status?.error ? "alert" : "status"}
       aria-label="编辑状态"
-      aria-live="polite"
-      className={cn("min-w-0 truncate text-xs text-muted-foreground md:w-44", status?.error && "text-destructive")}
+      aria-live={status?.error ? undefined : "polite"}
+      title={status?.text}
+      className={cn("min-w-0 text-xs text-muted-foreground", status?.error ? "text-destructive" : "truncate md:w-44")}
     >
       {disabled ? "整理中…" : status?.text}
     </span>
@@ -403,7 +405,8 @@ export function PreviewBrowser({
             onEditLine={
               editing
                 ? (line, k, next) => {
-                    apply(editParagraph(options, version, version.chapters[c.order]!, line, k, next), next.trim() ? "已修改一段" : "已删除一段");
+                    const title = version.chapters[c.order]!.title;
+                    apply(editParagraph(options, version, version.chapters[c.order]!, line, k, next), `${next.trim() ? "已修改" : "已删除"}「${title}」中的一段`);
                   }
                 : undefined
             }

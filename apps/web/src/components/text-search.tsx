@@ -51,7 +51,8 @@ export function TextSearch({
     <div
       className="relative flex flex-col gap-2"
       onKeyDown={(e) => {
-        if (e.key === "Escape" && open) {
+        // 只在结果浮层开着时拦下 Esc，不吞掉外层（如对话框）的 Esc。
+        if (e.key === "Escape" && result && open) {
           e.stopPropagation();
           setOpen(false);
         }

@@ -1256,6 +1256,17 @@ test("a long press on a chapter row opens its menu on a phone", async ({ browser
   await expect(undoOnPhone).toBeInViewport();
   await undoOnPhone.tap();
   await expect(page.locator("ol").getByRole("button", { name: /^往前走/, includeHidden: true })).toHaveCount(0, { timeout: 30_000 });
+  // 触屏上点「取消」时输入框可能先失焦；失焦不能被当成保存（#241）。
+  await article.getByRole("button", { name: /他们沿着河岸往前走。/ }).tap();
+  const input = article.getByRole("textbox", { name: "修改这一段" });
+  await input.fill("不算数。");
+  const cancel = article.getByRole("button", { name: "取消", exact: true });
+  // 在 window 的冒泡阶段失焦：晚于 React 的处理，和浏览器在 pointerdown 之后才挪走焦点的顺序一致。
+  await page.evaluate(() => window.addEventListener("pointerdown", () => (document.activeElement as HTMLElement | null)?.blur(), { once: true }));
+  await cancel.tap();
+  await expect(input).toHaveCount(0);
+  await expect(article.getByRole("button", { name: /他们沿着河岸往前走。/ })).toBeVisible();
+  await expect(article.getByRole("button", { name: /不算数/ })).toHaveCount(0);
   await context.close();
 });
 
@@ -1349,7 +1360,7 @@ test("undo/redo manual edits, and the manual edits tab lists, jumps, undoes and 
   await article.getByRole("textbox", { name: "修改这一段" }).fill("他们沿着河岸往回走。");
   await article.getByRole("button", { name: "保存", exact: true }).click();
   await settled();
-  await expect(status).toHaveText("已修改一段");
+  await expect(status).toHaveText("已修改「第三章 渡河」中的一段");
   await expect(article.getByRole("button", { name: /往回走/ })).toBeVisible();
   await undoButton.click();
   await settled();
