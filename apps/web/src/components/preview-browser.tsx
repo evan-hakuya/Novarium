@@ -10,7 +10,7 @@ import { Button } from "@/components/ui/button";
 import { Dialog, DialogContent, DialogDescription, DialogTitle } from "@/components/ui/dialog";
 import { Input } from "@/components/ui/input";
 import type { AiReviewItem } from "@/lib/ai-review";
-import { EDIT_LIMIT_TEXT, editParagraph, orphanEdits, renameTitle, replaceHit, setSelectionKind, titleLineOf, type LineRef } from "@/lib/manual-edits";
+import { EDIT_LIMIT_TEXT, editParagraph, canReplaceHit, orphanEdits, renameTitle, replaceHit, setSelectionKind, titleLineOf, type LineRef } from "@/lib/manual-edits";
 import { isAdvisory, pendingOrders, reviewNumbers } from "@/lib/number-review";
 import { chapterText, type ProcessedVersion } from "@/lib/process";
 
@@ -179,6 +179,8 @@ export function PreviewBrowser({
               editing
                 ? {
                     disabled,
+                    canReplace: (hit, query, replacement) => canReplaceHit(version, hit, query, replacement),
+                    hasRule: (find, replacement) => options.replaceRules.some((r) => r.find === find && r.replace === replacement),
                     onReplace: (hit, query, replacement) => {
                       const next = replaceHit(options, version, hit, query, replacement);
                       if (next !== undefined) apply(next);

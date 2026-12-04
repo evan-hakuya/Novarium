@@ -1,4 +1,4 @@
-import { Fragment, useMemo, useState } from "react";
+import { Fragment, useId, useMemo, useState } from "react";
 import { MAX_REPLACE_RULE_LENGTH } from "@novarium/core";
 import { SearchIcon } from "lucide-react";
 import { Button } from "@/components/ui/button";
@@ -24,10 +24,15 @@ export function TextSearch({
   replace?: {
     onReplace: (hit: SearchHit, query: string, replacement: string) => void;
     onReplaceAll: (query: string, replacement: string) => void;
+    /** 这一处能否替换（前言等合成标题不能）。 */
+    canReplace: (hit: SearchHit, query: string, replacement: string) => boolean;
+    /** 已有完全相同的替换规则。 */
+    hasRule: (query: string, replacement: string) => boolean;
     disabled?: boolean;
   };
 }) {
   const [replacement, setReplacement] = useState("");
+  const hintId = useId();
   const [query, setQuery] = useState("");
   const [submitted, setSubmitted] = useState("");
   const [active, setActive] = useState<number>();
@@ -67,13 +72,17 @@ export function TextSearch({
           搜索
         </Button>
       </form>
-      {replace && (
+      {replace && (() => {
+        const hit = active === undefined ? undefined : result?.hits[active];
+        const blocked = !!hit && !replace.canReplace(hit, submitted, replacement);
+        const duplicate = !!submitted && replace.hasRule(submitted, replacement);
+        return (
         <div className="flex flex-col gap-1">
           <div className="flex flex-wrap gap-2">
             <Input
               aria-label="替换为"
-              aria-describedby="replace-hint"
-              placeholder="替换为（留空即删除）"
+              aria-describedby={hintId}
+              placeholder="替换为（可留空）"
               maxLength={MAX_REPLACE_RULE_LENGTH}
               value={replacement}
               onChange={(e) => setReplacement(e.target.value)}
@@ -81,9 +90,9 @@ export function TextSearch({
             />
             <Button
               variant="outline"
-              disabled={replace.disabled || active === undefined || !result?.hits[active] || replacement === submitted}
+              disabled={replace.disabled || !hit || blocked || replacement === submitted}
               onClick={() => {
-                replace.onReplace(result!.hits[active!]!, submitted, replacement);
+                replace.onReplace(hit!, submitted, replacement);
                 setActive(undefined);
               }}
             >
@@ -91,18 +100,21 @@ export function TextSearch({
             </Button>
             <Button
               variant="outline"
-              disabled={replace.disabled || !result?.total || submitted.length > MAX_REPLACE_RULE_LENGTH || replacement === submitted}
+              disabled={replace.disabled || !result?.total || submitted.length > MAX_REPLACE_RULE_LENGTH || replacement === submitted || duplicate}
               onClick={() => replace.onReplaceAll(submitted, replacement)}
             >
               全部替换
             </Button>
           </div>
-          <p id="replace-hint" className="text-xs text-muted-foreground">
-            先搜索，「替换」只换结果中选中的一处；「全部替换」记成一条替换规则，以后每次整理都执行，可在整理选项中删除。查找词与替换词各最多{" "}
-            {MAX_REPLACE_RULE_LENGTH} 字。
+          <p id={hintId} className="text-xs text-muted-foreground">
+            先搜索，「替换」只换结果中选中的一处（换完整段为空时删除这一段）；「全部替换」记成一条替换规则，以后每次整理都在手动修改之前执行，
+            改不到手动修改写出的文字，可在整理选项中删除。查找词与替换词各最多 {MAX_REPLACE_RULE_LENGTH} 字。
+            {blocked && <span className="text-foreground"> 选中的这一处是没有标题行的章节（如前言），或替换后标题为空，不能替换。</span>}
+            {duplicate && <span className="text-foreground"> 已有这条替换规则。</span>}
           </p>
         </div>
-      )}
+        );
+      })()}
       {result && (
         <div className="rounded-xl border text-sm">
           <p aria-live="polite" className="border-b px-3 py-2 text-muted-foreground">

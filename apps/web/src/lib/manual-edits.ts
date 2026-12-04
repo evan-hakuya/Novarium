@@ -82,6 +82,15 @@ function replaceAndSet(options: ProcessOptions, text: string, at: LineRef, parts
 export const renameTitle = (options: ProcessOptions, version: Pick<ProcessedVersion, "text">, at: LineRef, kind: LineKind, name: string) =>
   replaceAndSet(options, decoder.decode(version.text), at, [name.trim()], 0, kind);
 
+/** 这一处能否「替换」：标题中的结果要有标题行（前言等合成标题没有），替换后标题不能为空。 */
+export function canReplaceHit(version: Pick<ProcessedVersion, "text" | "chapters">, hit: SearchHit, query: string, replacement: string): boolean {
+  const chapter = version.chapters[hit.order];
+  if (!chapter) return false;
+  if (hit.kind === "body") return true;
+  if (!chapter.title.split(query).join(replacement).trim()) return false;
+  return titleLineOf(version, chapter, chapter.title === chapter.volume ? "volume" : "chapter") !== null;
+}
+
 /**
  * 查找替换的「替换」：把一处搜索结果中的 query 换成 replacement，记成一条正文修改（标题中的结果按重命名记录）。
  * 达到上限时返回 null；这一处不能替换时（前言等没有标题行的章节，或替换后标题为空）返回 undefined。
@@ -98,7 +107,7 @@ export function replaceHit(
   if (hit.kind === "title") {
     const volumeHead = chapter.title === chapter.volume;
     const at = titleLineOf(version, chapter, volumeHead ? "volume" : "chapter");
-    const name = chapter.title.replace(query, () => replacement).trim();
+    const name = chapter.title.split(query).join(replacement).trim();
     if (!at || !name) return undefined;
     return renameTitle(options, version, at, volumeHead ? "volume" : chapter.notice ? "notice" : "chapter", name);
   }

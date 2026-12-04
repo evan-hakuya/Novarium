@@ -1,4 +1,4 @@
-import { useState } from "react";
+import { useId, useState } from "react";
 import { checkChapterPattern, MAX_REPLACE_RULES, type ProcessOptions } from "@novarium/core";
 import { CleaningStepsForm } from "@/components/process-options-form";
 import { Button } from "@/components/ui/button";
@@ -20,6 +20,7 @@ export function OptionsPanel({
 }) {
   const [patternDraft, setPatternDraft] = useState(options.chapterPattern ?? "");
   const [patternError, setPatternError] = useState<string | null>(null);
+  const rulesId = useId();
   // 只按打开面板时是否已有本书正则决定是否展开，清空正则后不自动收起。
   const [regexOpen] = useState(() => !!options.chapterPattern);
 
@@ -37,8 +38,8 @@ export function OptionsPanel({
         <CleaningStepsForm value={options} onChange={onChange} disabled={disabled} />
         <p className="text-xs text-muted-foreground">过滤词表（{options.filterWords.length} 个词）在「设置」中维护。</p>
         {options.replaceRules.length > 0 && (
-          <section aria-labelledby="replace-rules" className="flex flex-col gap-2">
-            <h3 id="replace-rules" className="text-sm font-medium">
+          <section aria-labelledby={rulesId} className="flex flex-col gap-2">
+            <h3 id={rulesId} className="text-sm font-medium">
               替换规则 {options.replaceRules.length} / {MAX_REPLACE_RULES}
             </h3>
             <p className="text-xs text-muted-foreground">编辑模式中「全部替换」记下的规则，每次整理时按顺序执行。</p>

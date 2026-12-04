@@ -27,6 +27,8 @@ export function applyReplaceRules(text: string, rules: readonly ReplaceRule[]): 
 export function addReplaceRule(options: ProcessOptions, rule: ReplaceRule): ProcessOptions | null {
   const side = (s: string) => s.length <= MAX_REPLACE_RULE_LENGTH && !s.includes("\n");
   if (!rule.find || !side(rule.find) || !side(rule.replace)) throw new Error("invalid replace rule");
+  // 完全相同的规则再记一条没有作用，只占上限。
+  if (options.replaceRules.some((r) => r.find === rule.find && r.replace === rule.replace)) return options;
   if (options.replaceRules.length >= MAX_REPLACE_RULES) return null;
   const next = { ...options, replaceRules: [...options.replaceRules, { find: rule.find, replace: rule.replace }] };
   return manualEditBytes(next) > MAX_MANUAL_EDIT_BYTES ? null : next;

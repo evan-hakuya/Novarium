@@ -206,6 +206,7 @@ describe("addReplaceRule", () => {
   it("追加一条替换规则，之后每次整理都执行；到条数上限时返回 null，不合法的规则抛出", async () => {
     const options = addReplaceRule(DEFAULT_PROCESS_OPTIONS, { find: "门", replace: "窗" })!;
     expect(options.replaceRules).toEqual([{ find: "门", replace: "窗" }]);
+    expect(addReplaceRule(options, { find: "门", replace: "窗" })).toBe(options);
     expect((await process(options)).text).toContain("他推开窗。");
     const full = { ...DEFAULT_PROCESS_OPTIONS, replaceRules: Array.from({ length: MAX_REPLACE_RULES }, (_, i) => ({ find: `词${i}`, replace: "" })) };
     expect(addReplaceRule(full, { find: "门", replace: "窗" })).toBeNull();
