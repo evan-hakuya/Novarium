@@ -1068,7 +1068,11 @@ test("edit mode edits, splits and deletes paragraphs, blocks on orphaned edits, 
   const orphans = page.locator("section").filter({ hasText: "失效的手动修改" });
   await expect(orphans.getByRole("heading", { name: "失效的手动修改 1 处" })).toBeVisible({ timeout: 30_000 });
   await expect(orphans.getByText("把 「他说，好的。」 改为 「他答应了。」")).toBeVisible();
-  const importButton = page.getByRole("button", { name: "导入这本书", exact: true });
+  // 编辑时编辑工具栏里也有一个「导入这本书」（#249），两个状态一致。
+  const importButtons = page.getByRole("button", { name: "导入这本书", exact: true });
+  await expect(importButtons).toHaveCount(2);
+  const importButton = importButtons.last();
+  await expect(importButtons.first()).toBeDisabled();
   await expect(importButton).toBeDisabled();
   await orphans.getByRole("button", { name: "删除", exact: true }).click();
   await expect(orphans).toHaveCount(0, { timeout: 30_000 });
@@ -1120,7 +1124,17 @@ test("edit mode edits, splits and deletes paragraphs, blocks on orphaned edits, 
   await reprocessArticle.getByRole("textbox", { name: "修改这一段" }).fill("保存的一段。");
   await reprocessArticle.getByRole("textbox", { name: "修改这一段" }).press("Enter");
   await expect(reprocessArticle.getByRole("button", { name: /保存的一段。/ })).toBeVisible({ timeout: 30_000 });
-  await page.getByRole("button", { name: "保存为新版本", exact: true }).click();
+  // 手机：保存固定在底栏；编辑时隐藏整理选项、过滤词与没有待处理时的异常摘要，给正文腾地方（#249）。
+  await page.setViewportSize({ width: 390, height: 844 });
+  await expect(page.getByRole("button", { name: "保存为新版本", exact: true }).filter({ visible: true })).toBeInViewport();
+  await expect(page.getByText("整理选项", { exact: true })).toBeHidden();
+  await expect(page.getByText(/当前版本使用 \d+ 个过滤词/)).toBeHidden();
+  await expect(page.getByText("章节异常：没有待处理", { exact: false })).toBeHidden();
+  await page.setViewportSize({ width: 1280, height: 720 });
+  // 编辑工具栏里的「保存为新版本」吸顶，改到正文深处也够得着（#249）。
+  const saveInToolbar = page.getByRole("button", { name: "保存为新版本", exact: true }).last();
+  await expect(saveInToolbar).toBeInViewport();
+  await saveInToolbar.click();
   // 弹窗拦住时 URL 不会变；这一句只是写明保存后不弹窗。
   await expect(page).toHaveURL(/\/books\/[^/]+$/, { timeout: 60_000 });
   await expect(leave).toHaveCount(0);
@@ -1255,6 +1269,12 @@ test("a long press on a chapter row opens its menu on a phone", async ({ browser
   await expect(page.locator("article[data-chapter-scroll]")).toBeHidden();
   await page.getByRole("menuitem", { name: "设为分卷", exact: true }).tap();
   await expect(page.locator("ol").getByRole("button", { name: /^第二章 继续.*章$/ })).toBeVisible({ timeout: 30_000 });
+  // 在章节列表里操作后，不打开正文也能看到状态、点到撤销（#249）。
+  const phoneStatus = page.getByRole("status", { name: "编辑状态" }).filter({ visible: true });
+  await expect(phoneStatus).toHaveText("已设为卷名");
+  await expect(phoneStatus).toBeInViewport();
+  await expect(page.getByRole("button", { name: "撤销上一步" }).filter({ visible: true })).toBeInViewport();
+  await expect(page.locator("article[data-chapter-scroll]")).toBeHidden();
 
   // 选中文字后用手指点工具条：点下去时选区被清掉，工具条仍然响应。
   await page.locator("ol").getByRole("button", { name: /^第三章 渡河/ }).tap();
@@ -1275,8 +1295,8 @@ test("a long press on a chapter row opens its menu on a phone", async ({ browser
   await setChapter.tap();
   // 窄屏正在看正文，章节列表隐藏，只检查新的一章已经出现。
   await expect(page.locator("ol").getByRole("button", { name: /^往前走/, includeHidden: true })).toHaveCount(1, { timeout: 30_000 });
-  // 手机上撤销在正文的吸底栏里，读正文时够得着（#241）。
-  const undoOnPhone = article.getByRole("button", { name: "撤销上一步" });
+  // 读正文时撤销也够得着：在吸顶小栏里（#241、#249）。
+  const undoOnPhone = page.getByRole("button", { name: "撤销上一步" }).filter({ visible: true });
   await expect(undoOnPhone).toBeInViewport();
   await undoOnPhone.tap();
   await expect(page.locator("ol").getByRole("button", { name: /^往前走/, includeHidden: true })).toHaveCount(0, { timeout: 30_000 });

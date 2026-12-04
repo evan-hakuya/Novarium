@@ -29,6 +29,7 @@ import { SuggestionLine, useAiMetadata } from "@/components/ai-metadata";
 import { AiReviewToolbar } from "@/components/ai-review-toolbar";
 import { BatchImport } from "@/components/batch-import";
 import { OptionsPanel } from "@/components/options-panel";
+import { usePhoneBarHeight } from "@/lib/phone-bar";
 import { PreviewBrowser } from "@/components/preview-browser";
 import { ScrapeDialog, type ScrapeApply } from "@/components/scrape-dialog";
 import { Button } from "@/components/ui/button";
@@ -322,20 +323,15 @@ export function ImportPage() {
     window.scrollTo(0, 0);
     document.getElementById(`import-step-${step}`)?.focus({ preventScroll: true });
   }, [step]);
-  // 底栏的实际高度（原因文字会折行）写进 --phone-bar-h：页面底部留出同样的空白，章节翻页栏停在它上方。
   const barRef = useRef<HTMLElement>(null);
-  const hasSource = !!source;
-  useEffect(() => {
-    const bar = barRef.current;
-    if (!bar) return;
-    const root = document.documentElement.style;
-    const observer = new ResizeObserver(() => root.setProperty("--phone-bar-h", `${bar.offsetHeight}px`));
-    observer.observe(bar);
-    return () => {
-      observer.disconnect();
-      root.removeProperty("--phone-bar-h");
-    };
-  }, [hasSource]);
+  usePhoneBarHeight(barRef, !!source);
+
+  // 第 4 步和编辑工具栏共用（#249）；手机上步骤栏里另有一个。
+  const importButton = (
+    <Button className="max-md:hidden" aria-describedby="import-status" onClick={onSubmit} disabled={blockers.length > 0}>
+      导入这本书
+    </Button>
+  );
 
   if (batch) {
     return (
@@ -464,14 +460,17 @@ export function ImportPage() {
 
       {options && source && (
         <Step n={3} current={step}>
-          <OptionsPanel
-            key={source.file.name + source.file.lastModified}
-            options={options}
-            onChange={rerun}
-            disabled={uploading}
-            // 编辑时收起（#243）；平时由使用者自己展开。
-            open={editing ? false : undefined}
-          />
+          {/* 手机上编辑时整理选项整行隐藏，给正文腾地方（#249）。 */}
+          <div className={editing ? "max-md:hidden" : undefined}>
+            <OptionsPanel
+              key={source.file.name + source.file.lastModified}
+              options={options}
+              onChange={rerun}
+              disabled={uploading}
+              // 编辑时收起（#243）；平时由使用者自己展开。
+              open={editing ? false : undefined}
+            />
+          </div>
           {version && (
             <PreviewBrowser
               version={version}
@@ -484,6 +483,8 @@ export function ImportPage() {
               disabled={busy}
               editable
               onEditingChange={setEditing}
+              // 宽屏编辑时「导入这本书」也放进编辑工具栏；手机上步骤栏里已经有（#249）。
+              saveAction={importButton}
             />
           )}
           {errorAt === "process" && errorLine}
@@ -500,9 +501,7 @@ export function ImportPage() {
                 {formatBytes(version.text.byteLength)} · 原稿原样保留
                 {blockers.length > 0 && <span className="text-destructive max-md:hidden"> · {blockers.join(" · ")}</span>}
               </p>
-              <Button className="max-md:hidden" aria-describedby="import-status" onClick={onSubmit} disabled={blockers.length > 0}>
-                导入这本书
-              </Button>
+              {importButton}
             </div>
             {uploadStep && <p className="text-sm text-muted-foreground">{uploadStep}</p>}
             {errorAt === "import" && errorLine}
