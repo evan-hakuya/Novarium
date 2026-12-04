@@ -1,0 +1,109 @@
+// 手动修改（ADR 0008）：替换规则与按行定位的正文修改。只看整理后的正文，结构修改见 line-review.ts。
+
+import { lineIds, lineOverrideKey, manualOverrideKey, parseLineOverrideKey } from "./line-review";
+import { manualEditBytes, MAX_MANUAL_EDIT_BYTES, MAX_TEXT_EDITS, type ProcessOptions, type ReplaceRule, type TextEdit } from "./options";
+
+/** 按顺序执行替换规则。用 split/join：替换词中的「$&」等不会被当作替换模式。 */
+export function applyReplaceRules(text: string, rules: readonly ReplaceRule[]): string {
+  for (const { find, replace } of rules) text = text.split(find).join(replace);
+  return text;
+}
+
+/** 第 occurrence 次出现（从 0 开始）、去掉首尾空白后为 line 的那一行；找不到时为 -1。 */
+function findLine(trimmed: readonly string[], line: string, occurrence: number): number {
+  let i = -1;
+  for (let seen = 0; seen <= occurrence; seen++) {
+    i = trimmed.indexOf(line, i + 1);
+    if (i < 0) return -1;
+  }
+  return i;
+}
+
+/**
+ * 第 at 行改为 text 后替换上去的行：每行沿用原行的缩进；原文按空行分段时，拆出的行之间也隔一个空行。
+ * text 为空时删除这一行，前面已是空行（或在开头）时连同后面的空行一起删，不留下两个空行。
+ */
+function replacement(lines: readonly string[], at: number, text: string): { removed: number; added: string[] } {
+  const parts = text
+    .split("\n")
+    .map((p) => p.trim())
+    .filter(Boolean);
+  const blankAfter = at + 1 < lines.length && !lines[at + 1]!.trim();
+  if (parts.length === 0) return { removed: blankAfter && (at === 0 || !lines[at - 1]!.trim()) ? 2 : 1, added: [] };
+  const lead = /^\s*/.exec(lines[at]!)![0];
+  return { removed: 1, added: parts.flatMap((p, i) => (i > 0 && blankAfter ? ["", lead + p] : [lead + p])) };
+}
+
+/**
+ * 按顺序套用正文修改：每条按前面的修改套用后的正文定位，所以同一行可以改了再改。
+ * 返回修改后的正文与找不到那一行的修改（失效的手动修改）的下标。
+ * 已知局限：前面一条失效后，后面按「第 N 次出现」定位的修改可能落到另一处同文字的行上，不会报失效。
+ */
+export function applyTextEdits(text: string, edits: readonly TextEdit[]): { text: string; orphans: number[] } {
+  if (edits.length === 0) return { text, orphans: [] };
+  const lines = text.split("\n");
+  const trimmed = lines.map((l) => l.trim());
+  const orphans: number[] = [];
+  // shortcut: 每条修改都从头找一遍那一行；52 万行的书套用 5000 条约 3 秒、50 条约 0.1 秒。单次整理常超过 2 秒时改成按文字建索引（ADR 0008）。
+  edits.forEach((edit, i) => {
+    const at = findLine(trimmed, edit.line, edit.occurrence);
+    if (at < 0) return void orphans.push(i);
+    const { removed, added } = replacement(lines, at, edit.text);
+    lines.splice(at, removed, ...added);
+    trimmed.splice(at, removed, ...added.map((l) => l.trim()));
+  });
+  return { text: lines.join("\n"), orphans };
+}
+
+/** 结构修改与忽略记录中指向这些行的 key，改为指向新的行标识；新标识为 null（行被删除）时去掉这条。 */
+function remapKeys(keys: readonly string[], moved: ReadonlyMap<string, string | null>): string[] {
+  const out = keys.flatMap((key) => {
+    const p = parseLineOverrideKey(key);
+    if (!p || !moved.has(p.id)) return [key];
+    const to = moved.get(p.id);
+    if (!to) return [];
+    const bar = to.indexOf("|");
+    const occurrence = Number(to.slice(0, bar));
+    const text = to.slice(bar + 1);
+    return [p.manual ? manualOverrideKey(p.kind, text, occurrence) : lineOverrideKey(p.kind, text, occurrence)];
+  });
+  return [...new Set(out)];
+}
+
+/**
+ * 记录一条正文修改。text 是整理预览中显示的正文（edit 按它定位）。
+ * 修改会让一些行的出现次序变化（例如改掉两个同名行中的第一个），行级修正与忽略记录随之改用新的行标识：
+ * 先设为章节、再重命名，结构修改仍然有效。删除一行时，指向它的修正一并去掉。
+ * 达到上限（条数或总字节数）时返回 null；edit 指向的行不在 text 中时抛出。
+ */
+export function addTextEdit(options: ProcessOptions, text: string, edit: TextEdit): ProcessOptions | null {
+  if (options.textEdits.length >= MAX_TEXT_EDITS) return null;
+  const next = { ...options, textEdits: [...options.textEdits, edit] };
+  if (manualEditBytes(next) > MAX_MANUAL_EDIT_BYTES) return null;
+  const before = text.split("\n");
+  const at = findLine(
+    before.map((l) => l.trim()),
+    edit.line,
+    edit.occurrence,
+  );
+  if (at < 0) throw new Error("edited line not found");
+  const { removed, added } = replacement(before, at, edit.text);
+  const after = [...before];
+  after.splice(at, removed, ...added);
+  const idsBefore = lineIds(before);
+  const idsAfter = lineIds(after);
+  const shift = added.length - removed;
+  const moved = new Map<string, string | null>();
+  idsBefore.forEach((id, i) => {
+    if (!id) return;
+    // 被改的那一行对应新文字的第一行；被删的行（含随之删掉的空行）没有对应。
+    const j = i < at ? i : i === at ? (added.length ? at : null) : i < at + removed ? null : i + shift;
+    const to = j === null ? null : idsAfter[j]!;
+    if (to !== id) moved.set(id, to);
+  });
+  return { ...next, lineOverrides: remapKeys(options.lineOverrides, moved), lineIgnores: remapKeys(options.lineIgnores, moved) };
+}
+
+/** 正文修改产生的行（去掉首尾空白），用于把手动改过的行排除在 AI 复核之外。 */
+export const editedLineTexts = (edits: readonly TextEdit[] | undefined) =>
+  new Set((edits ?? []).flatMap((e) => e.text.split("\n").map((p) => p.trim())).filter(Boolean));

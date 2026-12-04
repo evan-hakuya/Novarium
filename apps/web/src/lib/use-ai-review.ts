@@ -3,7 +3,7 @@ import { AI_LINE_BATCH_SIZE, AI_LINE_PROMPT_VERSION, AI_LINES_PER_RUN, AI_QUOTA_
 import { describeAiFailure, reviewLines, useAiAvailable, type LineQuestion } from "@/api/ai";
 import { ApiError } from "@/api/books";
 import { cacheScope, deleteCachedResults, deleteExpiredResults, hashBytes, loadCachedResults, saveCachedResults } from "@/lib/ai-cache";
-import { autoApply, reviewAiLines, undoAllAiFixes, unjudgedCandidates, type AiResult, type ReviewScope } from "@/lib/ai-review";
+import { aiFixCount, autoApply, reviewAiLines, undoAllAiFixes, unjudgedCandidates, type AiResult, type ReviewScope } from "@/lib/ai-review";
 import type { Preview } from "@/lib/use-process-preview";
 
 const MODEL = "clef";
@@ -168,7 +168,7 @@ export function useAiReview({
     available,
     items,
     pendingCount: items.filter((i) => i.status === "pending").length,
-    fixedCount: preview?.options.lineOverrides.length ?? 0,
+    fixedCount: preview ? aiFixCount(preview.options) : 0,
     unjudgedCount: unjudged.length,
     unjudgedSuspiciousCount: unjudgedSuspicious.length,
     ready: !!hash,

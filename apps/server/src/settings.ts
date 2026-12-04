@@ -23,6 +23,8 @@ const BOOK_ONLY = {
   numberIgnores: [],
   lineOverrides: [],
   lineIgnores: [],
+  textEdits: [],
+  replaceRules: [],
 };
 
 // 书库设置。挂在 /api/admin 下，受 session 保护。

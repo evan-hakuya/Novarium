@@ -30,10 +30,27 @@ export interface ProcessOptions {
   numberFixes: string[];
   /** 所有者选择忽略的章节序号异常（异常的 key）。只按书设置。 */
   numberIgnores: string[];
-  /** AI 复核得出的行级修正（ADR 0007），见 line-review.ts 的 lineOverrideKey。只按书设置。 */
+  /** 行级修正（ADR 0007、0008）：AI 复核的修正与所有者的手动修正，见 line-review.ts 的 lineOverrideKey。只按书设置。 */
   lineOverrides: string[];
   /** 所有者忽略的 AI 复核结果，见 line-review.ts 的 lineOverrideKey。只按书设置。 */
   lineIgnores: string[];
+  /** 手动的正文修改（ADR 0008），按顺序套用，见 edits.ts。只按书设置。 */
+  textEdits: TextEdit[];
+  /** 替换规则：全部替换（ADR 0008），每次整理都执行。只按书设置。 */
+  replaceRules: ReplaceRule[];
+}
+
+/** 一条正文修改：把第 occurrence 次出现（从 0 开始）、去掉首尾空白后为 line 的那一行改为 text。text 可含换行；为空时删除这一行。 */
+export interface TextEdit {
+  line: string;
+  occurrence: number;
+  text: string;
+}
+
+/** 一条替换规则：把正文中所有 find 换成 replace。两边都不含换行。 */
+export interface ReplaceRule {
+  find: string;
+  replace: string;
 }
 
 export const DEFAULT_PROCESS_OPTIONS: Readonly<ProcessOptions> = Object.freeze({
@@ -54,6 +71,8 @@ export const DEFAULT_PROCESS_OPTIONS: Readonly<ProcessOptions> = Object.freeze({
   numberIgnores: [],
   lineOverrides: [],
   lineIgnores: [],
+  textEdits: [],
+  replaceRules: [],
 });
 
 /** 每本书最多记录的修复或忽略条数。 */
@@ -64,6 +83,23 @@ const MAX_REVIEW_KEY_LENGTH = 300;
 export const MAX_FILTER_WORDS = 1000;
 export const MAX_FILTER_WORD_LENGTH = 100;
 export const MAX_CHAPTER_PATTERN_LENGTH = 500;
+
+/** 手动修改的上限（ADR 0008），界面上写明给所有者。 */
+export const MAX_TEXT_EDITS = 5000;
+export const MAX_TEXT_EDIT_LENGTH = 10_000;
+export const MAX_REPLACE_RULES = 200;
+export const MAX_REPLACE_RULE_LENGTH = 100;
+/** 被修改那一行的长度上限：整理后的一段通常远小于此。 */
+const MAX_EDIT_ANCHOR_LENGTH = 100_000;
+/**
+ * 正文修改与替换规则合计的 UTF-8 字节上限。整理选项存在 D1 的一行中，单行上限约 2 MB；
+ * 只看条数与单条长度时，5000 条长修改会超出，保存时才失败。
+ */
+export const MAX_MANUAL_EDIT_BYTES = 1_000_000;
+
+/** 正文修改与替换规则合计占用的字节数，与 MAX_MANUAL_EDIT_BYTES 比较。 */
+export const manualEditBytes = (options: Pick<ProcessOptions, "textEdits" | "replaceRules">) =>
+  new TextEncoder().encode(JSON.stringify([options.textEdits, options.replaceRules])).length;
 
 const BOOLEAN_KEYS = [
   "smartLineBreak",
@@ -133,6 +169,46 @@ export function parseProcessOptions(
     }
     reviews[key] = [...new Set(list as string[])];
   }
+  const textEdits = v.textEdits ?? [];
+  if (
+    !Array.isArray(textEdits) ||
+    textEdits.length > MAX_TEXT_EDITS ||
+    !textEdits.every(
+      (e) =>
+        !!e &&
+        typeof e === "object" &&
+        typeof e.line === "string" &&
+        e.line.length > 0 &&
+        e.line.length <= MAX_EDIT_ANCHOR_LENGTH &&
+        e.line === e.line.trim() &&
+        !e.line.includes("\n") &&
+        Number.isSafeInteger(e.occurrence) &&
+        e.occurrence >= 0 &&
+        typeof e.text === "string" &&
+        e.text.length <= MAX_TEXT_EDIT_LENGTH,
+    )
+  ) {
+    return { ok: false, error: `textEdits must be at most ${MAX_TEXT_EDITS} edits of at most ${MAX_TEXT_EDIT_LENGTH} characters` };
+  }
+  const replaceRules = v.replaceRules ?? [];
+  const ruleSide = (s: unknown) => typeof s === "string" && s.length <= MAX_REPLACE_RULE_LENGTH && !s.includes("\n");
+  if (
+    !Array.isArray(replaceRules) ||
+    replaceRules.length > MAX_REPLACE_RULES ||
+    !replaceRules.every((r) => !!r && typeof r === "object" && ruleSide(r.find) && r.find.length > 0 && ruleSide(r.replace))
+  ) {
+    return {
+      ok: false,
+      error: `replaceRules must be at most ${MAX_REPLACE_RULES} rules of at most ${MAX_REPLACE_RULE_LENGTH} characters per side, without line breaks`,
+    };
+  }
+  const edits = {
+    textEdits: (textEdits as TextEdit[]).map(({ line, occurrence, text }) => ({ line, occurrence, text })),
+    replaceRules: (replaceRules as ReplaceRule[]).map(({ find, replace }) => ({ find, replace })),
+  };
+  if (manualEditBytes(edits) > MAX_MANUAL_EDIT_BYTES) {
+    return { ok: false, error: `textEdits and replaceRules must total at most ${MAX_MANUAL_EDIT_BYTES} bytes` };
+  }
   const options = { ...DEFAULT_PROCESS_OPTIONS } as ProcessOptions;
   for (const key of BOOLEAN_KEYS) options[key] = v[key] as boolean;
   return {
@@ -145,6 +221,7 @@ export function parseProcessOptions(
       chapterPattern: pattern,
       chapterPatternMode: mode,
       ...reviews,
+      ...edits,
     },
   };
 }
