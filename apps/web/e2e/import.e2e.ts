@@ -1065,7 +1065,14 @@ test("edit mode edits, splits and deletes paragraphs, blocks on orphaned edits, 
   await expect(page.getByRole("button", { name: "编辑", exact: true })).toHaveAttribute("aria-pressed", "true", { timeout: 60_000 });
   await expect(page.locator("article[data-chapter-scroll]").getByRole("button", { name: /拆出的一段。/ })).toBeVisible();
 
-  // 没有改动时直接离开；改过以后离开要先确认，取消留在本页（#240）。
+  // 没有改动时直接离开；改过以后离开或刷新要先确认，取消留在本页（#240）。
+  const unloadBlocked = () =>
+    page.evaluate(() => {
+      const event = new Event("beforeunload", { cancelable: true });
+      window.dispatchEvent(event);
+      return event.defaultPrevented;
+    });
+  expect(await unloadBlocked()).toBe(false);
   const back = page.getByRole("link", { name: "编辑测试" });
   await back.click();
   await expect(page).toHaveURL(/\/books\/[^/]+$/);
@@ -1075,11 +1082,14 @@ test("edit mode edits, splits and deletes paragraphs, blocks on orphaned edits, 
   await reprocessArticle.getByRole("textbox", { name: "修改这一段" }).fill("又改了一次。");
   await reprocessArticle.getByRole("textbox", { name: "修改这一段" }).press("Enter");
   await expect(reprocessArticle.getByRole("button", { name: /又改了一次。/ })).toBeVisible({ timeout: 30_000 });
+  expect(await unloadBlocked()).toBe(true);
   await back.click();
   const leave = page.getByRole("dialog", { name: "离开重新整理页？" });
   await expect(leave).toBeVisible();
   await leave.getByRole("button", { name: "取消", exact: true }).click();
+  await expect(leave).toBeHidden();
   await expect(page).toHaveURL(/\/reprocess/);
+  await expect(reprocessArticle.getByRole("button", { name: /又改了一次。/ })).toBeVisible();
   await back.click();
   await leave.getByRole("button", { name: "离开", exact: true }).click();
   await expect(page).toHaveURL(/\/books\/[^/]+$/);
@@ -1091,8 +1101,10 @@ test("edit mode edits, splits and deletes paragraphs, blocks on orphaned edits, 
   await reprocessArticle.getByRole("textbox", { name: "修改这一段" }).press("Enter");
   await expect(reprocessArticle.getByRole("button", { name: /保存的一段。/ })).toBeVisible({ timeout: 30_000 });
   await page.getByRole("button", { name: "保存为新版本", exact: true }).click();
+  // 弹窗拦住时 URL 不会变；这一句只是写明保存后不弹窗。
   await expect(page).toHaveURL(/\/books\/[^/]+$/, { timeout: 60_000 });
   await expect(leave).toHaveCount(0);
+  expect(await unloadBlocked()).toBe(false);
 });
 
 const MENU_BOOK = [

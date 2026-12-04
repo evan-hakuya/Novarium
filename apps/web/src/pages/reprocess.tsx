@@ -45,7 +45,11 @@ export function ReprocessPage() {
 
   // 整理选项（含手动修改与异常处理）与当前版本不同时，离开或刷新前先确认（#240）。保存成功后跳转不再拦截。
   const savedRef = useRef(false);
-  const unsaved = !!options && !!detail.data && JSON.stringify(options) !== JSON.stringify(detail.data.version.options);
+  // 选项里的修改记录可达上万条，只在选项或当前版本变化时比较一次。
+  const unsaved = useMemo(
+    () => !!options && !!detail.data && JSON.stringify(options) !== JSON.stringify(detail.data.version.options),
+    [options, detail.data],
+  );
   const shouldBlockLeave = useCallback(() => unsaved && !savedRef.current, [unsaved]);
   const blocker = useBlocker({ shouldBlockFn: shouldBlockLeave, enableBeforeUnload: shouldBlockLeave, disabled: !unsaved, withResolver: true });
 
