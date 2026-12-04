@@ -228,7 +228,10 @@ export const undoStep = (options: ProcessOptions, step: ManualStep) => shift(opt
 export const redoStep = (options: ProcessOptions, step: ManualStep) => shift(options, step, "after");
 
 /** 改动处与前后各 context 字：去掉两边相同的部分，只留不同的一段；前后过长时用「…」截断。 */
-export function diffSnippet(before: string, after: string, context = 12) {
+export function diffSnippet(beforeText: string, afterText: string, context = 12) {
+  // 按码点切，不把扩展区汉字或 emoji 的代理对切开。
+  const before = Array.from(beforeText);
+  const after = Array.from(afterText);
   let p = 0;
   while (p < before.length && p < after.length && before[p] === after[p]) p++;
   let s = 0;
@@ -236,17 +239,17 @@ export function diffSnippet(before: string, after: string, context = 12) {
   const head = before.slice(0, p);
   const tail = before.slice(before.length - s);
   return {
-    head: (head.length > context ? "…" : "") + head.slice(-context),
-    removed: before.slice(p, before.length - s),
-    added: after.slice(p, after.length - s),
-    tail: tail.slice(0, context) + (tail.length > context ? "…" : ""),
+    head: (head.length > context ? "…" : "") + head.slice(-context).join(""),
+    removed: before.slice(p, before.length - s).join(""),
+    added: after.slice(p, after.length - s).join(""),
+    tail: tail.slice(0, context).join("") + (tail.length > context ? "…" : ""),
   };
 }
 
 /** 「修改记录」中的一条（一次操作）：文字、改动处、要跳到的行（没有时不能跳转）与还原这一条后的整理选项。 */
 export interface ManualEntry {
   key: string;
-  kind: "结构修改" | "正文修改" | "重命名" | "替换规则";
+  kind: "结构修改" | "正文修改" | "替换规则";
   text: string;
   /** 正文修改的改动处，显示时标出删去和加上的文字。 */
   diff?: ReturnType<typeof diffSnippet>;
@@ -279,20 +282,15 @@ export function manualEntries(options: ProcessOptions): ManualEntry[] {
         return !(p?.manual && parts.has(p.text));
       }),
     });
-    if (set && parts.size === 1) {
-      return {
-        key: `text:${i}`,
-        kind: "重命名",
-        text: `${quote(edit.line)} → ${quote(set.text)}`,
-        line: { text: set.text, occurrence: set.occurrence },
-        remove,
-      };
-    }
     if (set) {
+      // 如实写出会一起还原的两项：改过的文字与设成的类别。单行时通常是重命名，也可能是先改一段、后来把它设为章节。
       return {
         key: `text:${i}`,
         kind: "结构修改",
-        text: `从 ${quote(edit.line)} 拆出 ${quote(set.text)} 设为${LINE_KIND_TEXT[set.kind]}`,
+        text:
+          parts.size === 1
+            ? `把 ${quote(edit.line)} 改为 ${quote(set.text)} 并设为${LINE_KIND_TEXT[set.kind]}`
+            : `从 ${quote(edit.line)} 拆出 ${quote(set.text)} 设为${LINE_KIND_TEXT[set.kind]}`,
         line: { text: set.text, occurrence: set.occurrence },
         remove,
       };

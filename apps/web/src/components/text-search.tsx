@@ -22,7 +22,8 @@ export function TextSearch({
   textOf: (order: number) => string;
   onJump: (hit: SearchHit) => void;
   replace?: {
-    onReplace: (hit: SearchHit, query: string, replacement: string) => void;
+    /** 返回是否已替换（达到上限等时为 false）。 */
+    onReplace: (hit: SearchHit, query: string, replacement: string) => boolean;
     onReplaceAll: (query: string, replacement: string) => void;
     /** 这一处能否替换（前言等合成标题不能）。 */
     canReplace: (hit: SearchHit, query: string, replacement: string) => boolean;
@@ -79,6 +80,7 @@ export function TextSearch({
         onSubmit={(e) => {
           e.preventDefault();
           setSubmitted(query.trim());
+          setNext(undefined);
           setOpen(true);
         }}
       >
@@ -132,7 +134,7 @@ export function TextSearch({
               variant="outline"
               disabled={replace.disabled || !hit || blocked || replacement === submitted}
               onClick={() => {
-                replace.onReplace(hit!, submitted, replacement);
+                if (!replace.onReplace(hit!, submitted, replacement)) return;
                 // 换完这一处就从结果中消失，下一处顶到同一个序号；替换词里还含查找词时，这一处仍在，往后一个。
                 setNext(active! + (replacement.includes(submitted) ? 1 : 0));
                 setActive(undefined);

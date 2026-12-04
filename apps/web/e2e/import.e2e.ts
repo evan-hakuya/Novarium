@@ -1202,7 +1202,10 @@ test("a long press on a chapter row opens its menu on a phone", async ({ browser
   await expect(bar).toContainText("2 / 4 书目信息", { timeout: 60_000 });
   await bar.getByRole("button", { name: "下一步", exact: true }).click();
   await expect(bar).toContainText("3 / 4");
+  // 先展开整理选项，进入编辑时它会收起（#243）。
+  await page.getByText("整理选项", { exact: true }).click();
   await page.getByRole("button", { name: "编辑", exact: true }).click();
+  await expect(page.getByText("整理选项", { exact: true }).locator("xpath=ancestor::details")).not.toHaveAttribute("open");
   // 触屏上的提示写长按，不写右键和快捷键（#242）。
   await expect(page.getByText("长按章节列表中的章节或卷名打开菜单", { exact: false })).toBeVisible();
   await expect(page.getByText("右键", { exact: false })).toHaveCount(0);
@@ -1246,6 +1249,8 @@ test("a long press on a chapter row opens its menu on a phone", async ({ browser
     const node = el.firstChild!;
     range.setStart(node, node.textContent!.indexOf("往前走"));
     range.setEnd(node, node.textContent!.indexOf("往前走") + 3);
+    // 先清掉点「整理选项」留下的光标，否则已有选区时 addRange 不生效。
+    document.getSelection()!.removeAllRanges();
     document.getSelection()!.addRange(range);
   });
   const setChapter = article.getByRole("toolbar", { name: "选中的文字" }).getByRole("button", { name: "设为章节" });
@@ -1339,6 +1344,7 @@ test("undo/redo manual edits, and the edit history drawer lists, jumps, restores
   await page.locator("#file").setInputFiles({ name: "撤销测试.txt", mimeType: "text/plain", buffer: Buffer.from(MENU_BOOK) });
   await expect(page.getByText("4 章 · 2 卷 · 整理后")).toBeVisible({ timeout: 60_000 });
   await page.getByRole("button", { name: "编辑", exact: true }).click();
+  await expect(page.getByText("整理选项", { exact: true }).locator("xpath=ancestor::details")).not.toHaveAttribute("open");
   const list = page.locator("ol").filter({ hasText: "第一章 开端" });
   const article = page.locator("article[data-chapter-scroll]");
   const settled = () => expect(article.getByText("整理中…")).toHaveCount(0, { timeout: 30_000 });
@@ -1418,6 +1424,8 @@ test("undo/redo manual edits, and the edit history drawer lists, jumps, restores
   await entries.getByRole("listitem").filter({ hasText: "设为章节" }).getByRole("button", { name: "跳转" }).click();
   await expect(drawer).toHaveCount(0);
   await expect(article.getByRole("heading", { name: "好的，我们走吧。" })).toBeVisible();
+  // 关闭抽屉不把焦点还给「修改记录」按钮。
+  await expect(page.getByRole("button", { name: /修改记录/ })).not.toBeFocused();
   await page.getByRole("button", { name: "修改记录 (2)" }).click();
   await edit.getByRole("button", { name: "还原" }).click();
   await expect(entries.getByRole("listitem")).toHaveCount(1, { timeout: 30_000 });

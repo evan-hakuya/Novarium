@@ -84,9 +84,15 @@ export function PreviewBrowser({
   const [selected, setSelected] = useState(0);
   const [reveal, setReveal] = useState(0);
   const [editing, setEditing] = useState(editable && initialEditing);
-  useEffect(() => onEditingChange?.(editing), [editing, onEditingChange]);
+  useEffect(() => {
+    onEditingChange?.(editing);
+    // 预览卸载（如换了文件）时告诉调用方已经不在编辑，别让整理选项一直收着。
+    return () => onEditingChange?.(false);
+  }, [editing, onEditingChange]);
   // 「修改记录」抽屉。
   const [historyOpen, setHistoryOpen] = useState(false);
+  // 从抽屉跳转时，关闭抽屉不把焦点还给「修改记录」按钮，焦点留给跳到的那一段。
+  const jumpingFromHistory = useRef(false);
   // 编辑工具栏上固定位置的状态：刚做了什么、整理中、达到上限（#241）。读屏会读出变化。
   const [status, setStatus] = useState<{ text: string; error?: boolean } | null>(null);
   const toolbarRef = useRef<HTMLDivElement>(null);
@@ -97,13 +103,17 @@ export function PreviewBrowser({
   // 本页的撤销与重做（ADR 0008）：刷新或离开页面后清空。每步只记手动修改相关的几项，撤销时不动之后的异常处理与 AI 修正。
   const [history, setHistory] = useState<{ past: ManualStep[]; future: ManualStep[] }>({ past: [], future: [] });
   /** 记录一次手动修改（一步，可撤销）；达到上限时提示，不记录。 */
-  const apply = (next: ProcessOptions | null, done: string) => {
-    if (!next) return setStatus({ text: `${EDIT_LIMIT_TEXT}，这次修改没有记录。`, error: true });
+  const apply = (next: ProcessOptions | null, done: string): boolean => {
+    if (!next) {
+      setStatus({ text: `${EDIT_LIMIT_TEXT}，这次修改没有记录。`, error: true });
+      return false;
+    }
     // 没有变化（如重复的替换规则）不记成一步。
-    if (next === options) return;
+    if (next === options) return false;
     setStatus({ text: done });
     setHistory((h) => ({ past: [...h.past, manualStep(options, next)].slice(-MAX_UNDO), future: [] }));
     onChangeOptions(next);
+    return true;
   };
   const canUndo = editing && !disabled && history.past.length > 0;
   const canRedo = editing && !disabled && history.future.length > 0;
@@ -196,8 +206,13 @@ export function PreviewBrowser({
   }, [version.chapters.length, selected]);
 
   // 进入编辑模式（含从书详情页的「编辑」进来）时，把编辑区滚到视口顶部。
+  // 调用方在收到 onEditingChange 后才收起上方的整理选项；等它渲染完（两帧）再滚，免得滚好后上方变短、编辑区往上跳。
   useEffect(() => {
-    if (editing) toolbarRef.current?.scrollIntoView({ block: "start" });
+    if (!editing) return;
+    let frame = requestAnimationFrame(() => {
+      frame = requestAnimationFrame(() => toolbarRef.current?.scrollIntoView({ block: "start" }));
+    });
+    return () => cancelAnimationFrame(frame);
   }, [editing]);
   const statusText = (
     // 上限错误是操作失败，用 alert 读出来，不截断；其余状态用 polite 的 status。
@@ -324,7 +339,7 @@ export function PreviewBrowser({
                     hasRule: (find, replacement) => options.replaceRules.some((r) => r.find === find && r.replace === replacement),
                     onReplace: (hit, query, replacement) => {
                       const next = replaceHit(options, version, hit, query, replacement);
-                      if (next !== undefined) apply(next, "已替换 1 处");
+                      return next !== undefined && apply(next, "已替换 1 处");
                     },
                     onReplaceAll: (query, replacement) => apply(addReplaceRule(options, { find: query, replace: replacement }), `已全部替换「${query}」`),
                   }
@@ -419,7 +434,13 @@ export function PreviewBrowser({
       />
       {/* 修改记录：每次操作一条，显示改动处，可以跳转和还原（#243）。宽屏从右侧滑出，窄屏占满。 */}
       <Dialog open={historyOpen} onOpenChange={setHistoryOpen}>
-        <DialogContent className="top-0 right-0 left-auto h-dvh max-h-none w-full max-w-md translate-x-0 translate-y-0 rounded-none border-y-0 border-r-0">
+        <DialogContent
+          onCloseAutoFocus={(e) => {
+            if (!jumpingFromHistory.current) return;
+            jumpingFromHistory.current = false;
+            e.preventDefault();
+          }}
+          className="top-0 right-0 left-auto h-dvh max-h-none w-full max-w-md translate-x-0 translate-y-0 rounded-none border-y-0 border-r-0">
           <DialogTitle>修改记录</DialogTitle>
           <DialogDescription>
             正文修改 {options.textEdits.length} / {MAX_TEXT_EDITS} · 替换规则 {options.replaceRules.length} / {MAX_REPLACE_RULES} · 合计{" "}
@@ -453,6 +474,7 @@ export function PreviewBrowser({
                         variant="ghost"
                         className="pointer-coarse:h-11"
                         onClick={() => {
+                          jumpingFromHistory.current = true;
                           setHistoryOpen(false);
                           jumpToLine(e.line!);
                         }}

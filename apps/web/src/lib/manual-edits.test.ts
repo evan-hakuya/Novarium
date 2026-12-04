@@ -62,7 +62,7 @@ describe("undo, redo and the manual edits tab", () => {
     const edited = editParagraph(renamed, v, v.chapters[1]!, "又一段。", 0, "又改了一段。")!;
     const entries = manualEntries(edited);
     expect(entries.map((e) => [e.kind, e.text])).toEqual([
-      ["重命名", "「第二章 乙」 → 「第二章 丙」"],
+      ["结构修改", "把 「第二章 乙」 改为 「第二章 丙」 并设为章节"],
       ["正文修改", "把 「又一段。」 改为 「又改了一段。」"],
     ]);
     expect(entries[1]!.diff).toEqual({ head: "又", removed: "", added: "改了", tail: "一段。" });
@@ -72,6 +72,8 @@ describe("undo, redo and the manual edits tab", () => {
   it("diffSnippet keeps only the changed part with short context", () => {
     expect(diffSnippet("一二三四五六七八九十", "一二三四X六七八九十", 2)).toEqual({ head: "…三四", removed: "五", added: "X", tail: "六七…" });
     expect(diffSnippet("删掉的一段", "", 2)).toEqual({ head: "", removed: "删掉的一段", added: "", tail: "" });
+    // 代理对不被切开。
+    expect(diffSnippet("𠀀𠀁甲", "𠀀𠀁乙", 1)).toEqual({ head: "…𠀁", removed: "甲", added: "乙", tail: "" });
   });
 
   it("restores a removed edit at its old position, so ordered edits still apply in order", () => {
