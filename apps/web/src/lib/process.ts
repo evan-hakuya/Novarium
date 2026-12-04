@@ -1,4 +1,4 @@
-import type { CandidateLine, ChapterDraft, ProcessOptions } from "@novarium/core";
+import type { CandidateLine, ChapterDraft, ProcessOptions, VersionDraft } from "@novarium/core";
 import type { ProcessRequest, ProcessResponse } from "@/workers/process.worker";
 
 export interface ProcessedVersion {
@@ -7,6 +7,8 @@ export interface ProcessedVersion {
   chapters: ChapterDraft[];
   /** AI 复核的候选行。 */
   candidates: CandidateLine[];
+  /** 失效的手动修改（ADR 0008）。 */
+  orphans: VersionDraft["orphans"];
 }
 
 /** Worker 脚本加载不到：多半是页面打开后部署了新版本，旧脚本已被替换。 */
@@ -18,7 +20,7 @@ export function processInWorker(bytes: ArrayBuffer, options: ProcessOptions): Pr
   return new Promise<ProcessedVersion>((resolve, reject) => {
     worker.onmessage = (event: MessageEvent<ProcessResponse>) => {
       const data = event.data;
-      if (data.ok) resolve({ text: new Uint8Array(data.text), chapters: data.chapters, candidates: data.candidates });
+      if (data.ok) resolve({ text: new Uint8Array(data.text), chapters: data.chapters, candidates: data.candidates, orphans: data.orphans });
       else reject(new Error(data.error));
     };
     // 脚本加载失败的事件没有 message；Worker 内的整理错误走 onmessage。

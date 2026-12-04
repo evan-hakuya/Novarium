@@ -10,6 +10,7 @@ import { OptionsPanel } from "@/components/options-panel";
 import { PreviewBrowser } from "@/components/preview-browser";
 import { Button } from "@/components/ui/button";
 import { countPending, reviewNumbers } from "@/lib/number-review";
+import { orphanCount } from "@/lib/manual-edits";
 import { volumeChange as describeVolumes, volumeNames } from "@/lib/process";
 import { useAiReview } from "@/lib/use-ai-review";
 import { useProcessPreview } from "@/lib/use-process-preview";
@@ -20,6 +21,7 @@ const stepText = { original: "上传原稿", text: "上传新版本正文", inde
 // 重新整理：从原稿按新的整理选项生成新版本，保存后切换为当前版本。
 export function ReprocessPage() {
   const { bookId } = route.useParams();
+  const { edit } = route.useSearch();
   const queryClient = useQueryClient();
   const navigate = useNavigate();
   const detail = useQuery({ queryKey: ["books", bookId], queryFn: () => fetchBook(bookId) });
@@ -96,6 +98,7 @@ export function ReprocessPage() {
   const saving = saveStep !== null;
   const current = detail.data;
   const version = preview?.version;
+  const orphans = orphanCount(version);
   const volumeChange = describeVolumes(volumeNames(current.chapters), version ? volumeNames(version.chapters) : []);
 
   return (
@@ -129,8 +132,9 @@ export function ReprocessPage() {
               {volumeChange.renamed && "（卷名有变化）"} · 整理后{" "}
               {formatBytes(version.text.byteLength)}
               {pending > 0 && <span className="text-destructive"> · 还有 {pending} 处章节异常待处理</span>}
+              {orphans > 0 && <span className="text-destructive"> · 还有 {orphans} 处失效的手动修改</span>}
             </span>
-            <Button onClick={onSave} disabled={processing || saving || pending > 0 || !!review.progress}>
+            <Button onClick={onSave} disabled={processing || saving || pending > 0 || orphans > 0 || !!review.progress}>
               保存为新版本
             </Button>
           </div>
@@ -143,6 +147,8 @@ export function ReprocessPage() {
             aiAvailable={review.available}
             toolbar={<AiReviewToolbar ai={review} disabled={saving || processing} />}
             disabled={saving || processing}
+            editable
+            initialEditing={edit}
           />
         </>
       )}

@@ -149,6 +149,8 @@ const reprocessRoute = createRoute({
   getParentRoute: () => ownerRoute,
   path: "/books/$bookId/reprocess",
   component: ReprocessPage,
+  // edit：从书详情页的「编辑」进入，打开时就进入编辑模式。
+  validateSearch: (search: Record<string, unknown>): { edit?: boolean } => (search.edit === true || search.edit === "1" ? { edit: true } : {}),
 });
 
 const tokensRoute = createRoute({

@@ -39,6 +39,7 @@ import { Textarea } from "@/components/ui/textarea";
 import { guessBookName } from "@/lib/book-name";
 import { splitBatchFiles } from "@/lib/batch-import";
 import { markJustImported } from "@/lib/import-notice";
+import { orphanCount } from "@/lib/manual-edits";
 import { countPending, reviewNumbers } from "@/lib/number-review";
 import { volumeNames } from "@/lib/process";
 import { useAiReview } from "@/lib/use-ai-review";
@@ -298,6 +299,7 @@ export function ImportPage() {
     uploading && "导入中",
     !title.trim() && "填写书名后才能导入",
     pending > 0 && `还有 ${pending} 处章节异常待处理`,
+    orphanCount(version) > 0 && `还有 ${orphanCount(version)} 处失效的手动修改`,
     review.progress && "AI 复核进行中",
     duplicates && "先在下方选择导入方式",
   ].filter((b): b is string => !!b);
@@ -473,6 +475,7 @@ export function ImportPage() {
               aiAvailable={review.available}
               toolbar={<AiReviewToolbar ai={review} disabled={busy} />}
               disabled={busy}
+              editable
             />
           )}
           {errorAt === "process" && errorLine}
