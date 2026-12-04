@@ -444,6 +444,14 @@ function EditableText({
   const [editing, setEditing] = useState<{ index: number; draft: string } | null>(null);
   // 保存或取消后输入框卸载时还可能触发 blur；用 ref 保证一次编辑只处理一次。
   const open = useRef<number | null>(null);
+  // 保存或取消后把焦点还给这一段，键盘与读屏用户不用从页面开头重新找起。
+  const refocus = useRef<number | null>(null);
+  const box = useRef<HTMLDivElement>(null);
+  useEffect(() => {
+    if (refocus.current === null) return;
+    box.current?.querySelector<HTMLElement>(`[data-line="${refocus.current}"]`)?.focus();
+    refocus.current = null;
+  });
   // 重新整理后各段的位置可能变了，关掉打开着的输入框，免得改到别的段。
   const [shownText, setShownText] = useState(text);
   if (shownText !== text) {
@@ -457,30 +465,35 @@ function EditableText({
   const partial = (i: number) =>
     (i === 0 && pageStart > 0 && text[pageStart - 1] !== "\n") || (i === lines.length - 1 && pageEnd < text.length && text[pageEnd - 1] !== "\n");
   const start = (index: number) => {
+    if (disabled) return;
     open.current = index;
     setEditing({ index, draft: lines[index]!.trim() });
   };
-  const finish = (save: boolean) => {
+  const finish = (save: boolean, keepFocus = true) => {
     if (!editing || open.current !== editing.index) return;
     open.current = null;
+    if (keepFocus) refocus.current = editing.index;
     setEditing(null);
     const line = lines[editing.index]!.trim();
     if (!save || editing.draft.trim() === line) return;
     const before = [...text.slice(0, pageStart).split("\n"), ...lines.slice(0, editing.index)];
     onEditLine(line, before.filter((l) => l.trim() === line).length, editing.draft);
   };
+  // 手机软键盘没有 Shift+Enter：触屏上 Enter 换行，点别处保存。
+  const touch = matchMedia("(pointer: coarse)").matches;
   const onKeyDown = (e: KeyboardEvent<HTMLTextAreaElement>) => {
     if (e.key === "Escape") {
       e.preventDefault();
       finish(false);
-    } else if (e.key === "Enter" && !e.shiftKey && !e.nativeEvent.isComposing) {
+      // Safari 在输入法上屏后才触发 keydown，此时 isComposing 为 false、keyCode 为 229。
+    } else if (e.key === "Enter" && !e.shiftKey && !touch && !e.nativeEvent.isComposing && e.nativeEvent.keyCode !== 229) {
       e.preventDefault();
       finish(true);
     }
   };
 
   return (
-    <div data-editing className="mb-6 rounded-md px-2 py-1 leading-8 ring-2 ring-primary/30">
+    <div ref={box} data-editing className="mb-6 rounded-md px-2 py-1 leading-8 ring-2 ring-primary/30">
       {lines.map((line, i) =>
         !line.trim() ? (
           <div key={i} className="h-8" aria-hidden />
@@ -494,11 +507,13 @@ function EditableText({
               value={editing.draft}
               onChange={(e) => setEditing({ index: i, draft: e.target.value })}
               onKeyDown={onKeyDown}
-              onBlur={() => finish(true)}
+              // 切到别的窗口或标签页时也会 blur，这时不保存，回来后接着改；点到页面别处才保存，焦点留在点到的地方。
+              onBlur={() => document.hasFocus() && finish(true, false)}
               className="field-sizing-content min-h-16 w-full resize-none rounded-md border bg-background px-2 py-1 leading-8 outline-none focus-visible:ring-3 focus-visible:ring-ring/50 dark:bg-input/30"
             />
             <span id="edit-paragraph-hint" className="text-xs leading-5 text-muted-foreground">
-              Enter 保存，Shift+Enter 换行拆成多段，Esc 取消；清空后保存会删除这一段。最多 {MAX_TEXT_EDIT_LENGTH.toLocaleString()} 字（
+              {touch ? "换行拆成多段，点输入框以外的地方保存" : "Enter 保存，Shift+Enter 换行拆成多段，Esc 取消"}
+              ；清空后保存会删除这一段。最多 {MAX_TEXT_EDIT_LENGTH.toLocaleString()} 字（
               {editing.draft.length.toLocaleString()}）。
             </span>
           </div>
@@ -510,9 +525,12 @@ function EditableText({
           <button
             key={i}
             type="button"
-            disabled={disabled}
+            data-line={i}
+            // 重新整理期间用 aria-disabled 而不是 disabled：保住焦点，整理完可以接着按 Enter 修改。
+            aria-disabled={disabled || undefined}
+            aria-describedby="edit-mode-hint"
             onClick={() => start(i)}
-            className="block w-full cursor-text rounded-sm text-left whitespace-pre-wrap outline-none hover:bg-muted/60 focus-visible:ring-2 focus-visible:ring-ring disabled:cursor-wait"
+            className="block w-full cursor-text rounded-sm text-left whitespace-pre-wrap outline-none hover:bg-muted/60 focus-visible:ring-2 focus-visible:ring-ring aria-disabled:cursor-wait"
           >
             {line}
           </button>

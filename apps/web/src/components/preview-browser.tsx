@@ -140,6 +140,8 @@ export function PreviewBrowser({
           <Button
             variant={editing ? "default" : "outline"}
             aria-pressed={editing}
+            // 读屏名字固定为「编辑」，按下状态由 aria-pressed 表达；「编辑中」只是看得见的文字。
+            aria-label="编辑"
             onClick={() => {
               setEditing(!editing);
               setLimitHit(false);
@@ -151,7 +153,7 @@ export function PreviewBrowser({
         )}
       </div>
       {editing && (
-        <p className="text-xs text-muted-foreground">
+        <p id="edit-mode-hint" className="text-xs text-muted-foreground">
           点击正文中的一段修改它。每次修改后重新整理全书，修改记在整理选项中，保存后才生效。
           {limitHit && (
             <span role="alert" className="text-destructive">
