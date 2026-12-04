@@ -1,7 +1,16 @@
 // 手动修改（ADR 0008）：替换规则与按行定位的正文修改。只看整理后的正文，结构修改见 line-review.ts。
 
-import { lineIds, lineOverrideKey, manualOverrideKey, parseLineOverrideKey } from "./line-review";
-import { manualEditBytes, MAX_MANUAL_EDIT_BYTES, MAX_TEXT_EDITS, type ProcessOptions, type ReplaceRule, type TextEdit } from "./options";
+import { lineId, lineIds, lineOverrideKey, manualOverrideKey, parseLineOverrideKey, type LineKind } from "./line-review";
+import {
+  manualEditBytes,
+  MAX_MANUAL_EDIT_BYTES,
+  MAX_NUMBER_REVIEWS,
+  MAX_REVIEW_KEY_LENGTH,
+  MAX_TEXT_EDITS,
+  type ProcessOptions,
+  type ReplaceRule,
+  type TextEdit,
+} from "./options";
 
 /** 按顺序执行替换规则。用 split/join：替换词中的「$&」等不会被当作替换模式。 */
 export function applyReplaceRules(text: string, rules: readonly ReplaceRule[]): string {
@@ -109,6 +118,21 @@ export function addTextEdit(options: ProcessOptions, text: string, edit: TextEdi
     if (to !== id) moved.set(id, to);
   });
   return { ...next, lineOverrides: remapKeys(options.lineOverrides, moved), lineIgnores: remapKeys(options.lineIgnores, moved) };
+}
+
+/**
+ * 结构修改（ADR 0008）：把第 occurrence 次出现的 text 这一行设为 kind，记成手动行级修正，替换这一行上已有的手动修正。
+ * 设为 body 即取消分章或取消分卷。达到上限（条数或 key 长度）时返回 null。
+ */
+export function setLineKind(options: ProcessOptions, text: string, occurrence: number, kind: LineKind): ProcessOptions | null {
+  const key = manualOverrideKey(kind, text, occurrence);
+  const id = lineId(text, occurrence);
+  const kept = options.lineOverrides.filter((k) => {
+    const p = parseLineOverrideKey(k);
+    return !(p?.manual && p.id === id);
+  });
+  if (kept.length >= MAX_NUMBER_REVIEWS || key.length > MAX_REVIEW_KEY_LENGTH) return null;
+  return { ...options, lineOverrides: [...kept, key] };
 }
 
 /** 正文修改产生的行（去掉首尾空白），用于把手动改过的行排除在 AI 复核之外。 */

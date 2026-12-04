@@ -77,7 +77,7 @@ export const DEFAULT_PROCESS_OPTIONS: Readonly<ProcessOptions> = Object.freeze({
 
 /** 每本书最多记录的修复或忽略条数。 */
 export const MAX_NUMBER_REVIEWS = 20_000;
-const MAX_REVIEW_KEY_LENGTH = 300;
+export const MAX_REVIEW_KEY_LENGTH = 300;
 
 /** 过滤词表的上限，防止异常输入。 */
 export const MAX_FILTER_WORDS = 1000;

@@ -1,7 +1,8 @@
 import { createContext, useContext, useEffect, useMemo, useRef, useState, type KeyboardEvent, type ReactNode } from "react";
-import { MAX_TEXT_EDIT_LENGTH } from "@novarium/core";
+import { MAX_TEXT_EDIT_LENGTH, type TitleKind } from "@novarium/core";
 import { ArrowLeftIcon, ChevronRightIcon, InfoIcon, TriangleAlertIcon } from "lucide-react";
 import { Button } from "@/components/ui/button";
+import { RowMenu, type MenuAction } from "@/components/row-menu";
 import { cn } from "@/lib/utils";
 
 export interface ChapterItem {
@@ -30,6 +31,7 @@ const BackToListContext = createContext<(() => void) | null>(null);
  * revealKey 每变一次（例如从异常面板跳转），就滚入视口并聚焦目标：
  * 宽屏总是滚到正文（有 [data-highlight] 时滚到高亮行，否则滚到章节标题）；
  * 窄屏按 revealTarget 决定停在章节列表（"list"）还是打开正文（"content"）。
+ * 传入 rowActions 时（编辑模式），章节行与卷名行带菜单（见 RowMenu）；index 是章节下标，卷名行为这一卷的第一章。
  */
 export function ChapterBrowser({
   chapters,
@@ -40,6 +42,7 @@ export function ChapterBrowser({
   noted,
   revealKey,
   revealTarget = "content",
+  rowActions,
 }: {
   chapters: ChapterItem[];
   renderContent: (chapter: ChapterItem) => ReactNode;
@@ -50,6 +53,7 @@ export function ChapterBrowser({
   revealKey?: number;
   /** 窄屏外部跳转时的目标："list" 停在章节列表并聚焦该章；"content" 打开正文（用于正文高亮行）。 */
   revealTarget?: "list" | "content";
+  rowActions?: (row: { kind: "chapter" | "volume"; index: number }) => MenuAction[];
 }) {
   const [own, setOwn] = useState(0);
   const selected = controlled ?? own;
@@ -154,7 +158,10 @@ export function ChapterBrowser({
           if (hidden && groups[i] !== i) return null;
           return (
           <li key={c.order}>
-            {groups[i] === i && (
+            {groups[i] === i &&
+              withMenu(
+                rowActions && c.volume!,
+                () => rowActions!({ kind: "volume", index: i }),
               <VolumeRow
                 title={c.volume!}
                 count={volumes.get(i)!.count}
@@ -162,9 +169,12 @@ export function ChapterBrowser({
                 noted={volumes.get(i)!.noted}
                 open={!collapsed.has(i)}
                 onToggle={() => toggle(i)}
-              />
-            )}
-            {!hidden && (
+              />,
+              )}
+            {!hidden &&
+              withMenu(
+                rowActions && c.title,
+                () => rowActions!({ kind: "chapter", index: i }),
               <button
                 type="button"
                 data-order={c.order}
@@ -186,8 +196,8 @@ export function ChapterBrowser({
                 </span>
                 {c.byteLength === 0 && <span className="shrink-0 text-xs text-muted-foreground">空</span>}
                 {c.notice && <span className="shrink-0 text-xs text-muted-foreground">作者公告</span>}
-              </button>
-            )}
+              </button>,
+              )}
           </li>
           );
         })}
@@ -219,6 +229,16 @@ export function ChapterBrowser({
     </div>
   );
 }
+
+/** 有菜单时（label 不为空）把一行包进 RowMenu。 */
+const withMenu = (label: string | undefined, actions: () => MenuAction[], row: ReactNode) =>
+  label ? (
+    <RowMenu label={label} actions={actions}>
+      {row}
+    </RowMenu>
+  ) : (
+    row
+  );
 
 const without = (set: ReadonlySet<number>, value: number) => new Set([...set].filter((s) => s !== value));
 
@@ -307,17 +327,19 @@ export function locateLine(text: string, line: string, starts = pageStarts(text)
  * 字符串表示整行文字，{ start, end } 表示正文中的位置（搜索结果）。
  * 调用方要在每次跳转时换 key 重新挂载，使初始页指向高亮行。
  * 传入 onEditLine 时进入编辑模式（ADR 0008）：每段可以点击修改，line 是这一段去掉首尾空白后的文字，
- * k 是它在本章正文中第几次出现（从 0 开始）。
+ * k 是它在本章正文中第几次出现（从 0 开始）。编辑模式下选中正文中的文字时显示工具条，设为章节等交给 onSetSelection。
  */
 export function ChapterText({
   text,
   highlight,
   onEditLine,
+  onSetSelection,
   editDisabled,
 }: {
   text: string;
   highlight?: string | { start: number; end: number };
   onEditLine?: (line: string, k: number, next: string) => void;
+  onSetSelection?: SetSelection;
   /** 重新整理期间暂停编辑。 */
   editDisabled?: boolean;
 }) {
@@ -397,7 +419,14 @@ export function ChapterText({
   if (onEditLine) {
     return (
       <div ref={topRef}>
-        <EditableText text={text} pageStart={pageStart} pageEnd={pageEnd} onEditLine={onEditLine} disabled={editDisabled} />
+        <EditableText
+          text={text}
+          pageStart={pageStart}
+          pageEnd={pageEnd}
+          onEditLine={onEditLine}
+          onSetSelection={onSetSelection}
+          disabled={editDisabled}
+        />
         {footer}
       </div>
     );
@@ -427,17 +456,28 @@ export function ChapterText({
  * 编辑模式下的一页正文：每段是一个按钮，点击后变成输入框。
  * Enter 或离开输入框保存，Esc 取消，Shift+Enter 换行（拆成多段），留空保存删除这一段。
  */
+/** 把选中的文字设为 kind：raw 是所在的那一行（未去空白），k 是这一行在本章正文中第几次出现，[start, end) 是选中部分在 raw 中的位置。 */
+export type SetSelection = (raw: string, k: number, start: number, end: number, kind: TitleKind) => void;
+
+const SELECTION_KINDS: [TitleKind, string][] = [
+  ["chapter", "设为章节"],
+  ["volume", "设为分卷"],
+  ["notice", "设为作者公告"],
+];
+
 function EditableText({
   text,
   pageStart,
   pageEnd,
   onEditLine,
+  onSetSelection,
   disabled,
 }: {
   text: string;
   pageStart: number;
   pageEnd: number;
   onEditLine: (line: string, k: number, next: string) => void;
+  onSetSelection?: SetSelection;
   disabled?: boolean;
 }) {
   const lines = useMemo(() => text.slice(pageStart, pageEnd).split("\n"), [text, pageStart, pageEnd]);
@@ -459,12 +499,45 @@ function EditableText({
     box.current?.querySelector<HTMLElement>(`[data-line="${refocus.current}"]`)?.focus();
     refocus.current = null;
   });
+  // 正文中选中的文字：工具条的位置（相对 box）与所在的段；跨段或选在被分页切开的段上时 target 为 null。
+  const [selection, setSelectionState] = useState<{
+    top: number;
+    left: number;
+    text: string;
+    target: { index: number; start: number; end: number } | null;
+  } | null>(null);
+  useEffect(() => {
+    const update = () => {
+      const s = document.getSelection();
+      const root = box.current;
+      // 在修改中的输入框里选文字不算。
+      if (!s || s.isCollapsed || !s.rangeCount || !root || document.activeElement instanceof HTMLTextAreaElement) return setSelectionState(null);
+      const r = s.getRangeAt(0);
+      if (!root.contains(r.commonAncestorContainer)) return setSelectionState(null);
+      const lineOf = (n: Node) => (n instanceof Element ? n : n.parentElement)?.closest<HTMLElement>("[data-line]") ?? null;
+      const el = lineOf(r.startContainer);
+      let target = null;
+      if (el && el === lineOf(r.endContainer)) {
+        const pre = document.createRange();
+        pre.selectNodeContents(el);
+        pre.setEnd(r.startContainer, r.startOffset);
+        const start = pre.toString().length;
+        target = { index: Number(el.dataset.line), start, end: start + r.toString().length };
+      }
+      const rect = r.getBoundingClientRect();
+      const base = root.getBoundingClientRect();
+      setSelectionState({ top: rect.bottom - base.top + 6, left: Math.max(0, rect.left - base.left), text: s.toString(), target });
+    };
+    document.addEventListener("selectionchange", update);
+    return () => document.removeEventListener("selectionchange", update);
+  }, []);
   // 重新整理后各段的位置可能变了，关掉打开着的输入框，免得改到别的段。
   const [shownText, setShownText] = useState(text);
   if (shownText !== text) {
     setShownText(text);
     setEditing(null);
     setSaved(null);
+    setSelectionState(null);
   }
 
   if (!text) return <div className="pb-6 text-muted-foreground">（本章没有正文）</div>;
@@ -473,7 +546,8 @@ function EditableText({
   const partial = (i: number) =>
     (i === 0 && pageStart > 0 && text[pageStart - 1] !== "\n") || (i === lines.length - 1 && pageEnd < text.length && text[pageEnd - 1] !== "\n");
   const start = (index: number) => {
-    if (disabled) return;
+    // 拖选文字后松开鼠标也会触发 click，这时是要选文字，不是修改这一段。
+    if (disabled || !document.getSelection()?.isCollapsed) return;
     open.current = index;
     setEditing({ index, draft: lines[index]!.trim() });
   };
@@ -485,8 +559,19 @@ function EditableText({
     const line = lines[editing.index]!.trim();
     if (!save || editing.draft.trim() === line) return;
     setSaved({ ...editing, pageStart });
-    const before = [...text.slice(0, pageStart).split("\n"), ...lines.slice(0, editing.index)];
-    onEditLine(line, before.filter((l) => l.trim() === line).length, editing.draft);
+    onEditLine(line, kOf(editing.index), editing.draft);
+  };
+  // 这一段在本章正文中第几次出现。
+  const kOf = (index: number) => {
+    const line = lines[index]!.trim();
+    return [...text.slice(0, pageStart).split("\n"), ...lines.slice(0, index)].filter((l) => l.trim() === line).length;
+  };
+
+  const setSelection = (kind: TitleKind) => {
+    const target = selection?.target;
+    if (!target || disabled) return;
+    document.getSelection()?.removeAllRanges();
+    onSetSelection?.(lines[target.index]!, kOf(target.index), target.start, target.end, kind);
   };
   // 手机软键盘没有 Shift+Enter：触屏上 Enter 换行，点别处保存。
   const touch = matchMedia("(pointer: coarse)").matches;
@@ -502,7 +587,7 @@ function EditableText({
   };
 
   return (
-    <div ref={box} data-editing className="mb-6 rounded-md px-2 py-1 leading-8 ring-2 ring-primary/30">
+    <div ref={box} data-editing className="relative mb-6 rounded-md px-2 py-1 leading-8 ring-2 ring-primary/30">
       {lines.map((line, i) =>
         !line.trim() ? (
           <div key={i} className="h-8" aria-hidden />
@@ -531,14 +616,20 @@ function EditableText({
             {line}
           </div>
         ) : (
-          <button
+          <div
             key={i}
-            type="button"
+            role="button"
+            tabIndex={0}
             data-line={i}
             // 重新整理期间用 aria-disabled 而不是 disabled：保住焦点，整理完可以接着按 Enter 修改。
             aria-disabled={disabled || undefined}
             aria-describedby="edit-mode-hint"
             onClick={() => start(i)}
+            onKeyDown={(e) => {
+              if (e.target !== e.currentTarget || (e.key !== "Enter" && e.key !== " ")) return;
+              e.preventDefault();
+              start(i);
+            }}
             className="block w-full cursor-text rounded-sm text-left whitespace-pre-wrap outline-none hover:bg-muted/60 focus-visible:ring-2 focus-visible:ring-ring aria-disabled:cursor-wait"
           >
             {disabled && saved?.index === i && saved.pageStart === pageStart ? (
@@ -554,8 +645,34 @@ function EditableText({
             ) : (
               line
             )}
-          </button>
+          </div>
         ),
+      )}
+      {selection && onSetSelection && (
+        // 按下工具条时不让选区消失。
+        <div
+          role="toolbar"
+          aria-label="选中的文字"
+          style={{ top: selection.top, left: selection.left }}
+          onMouseDown={(e) => e.preventDefault()}
+          className="absolute z-10 flex max-w-[calc(100%-1rem)] flex-wrap items-center gap-1 rounded-md border bg-popover p-1 text-sm leading-5 text-popover-foreground shadow-md"
+        >
+          {SELECTION_KINDS.map(([kind, label]) => (
+            <Button
+              key={kind}
+              size="xs"
+              variant="ghost"
+              disabled={!selection.target || !selection.text.trim() || disabled}
+              onClick={() => setSelection(kind)}
+            >
+              {label}
+            </Button>
+          ))}
+          <Button size="xs" variant="ghost" onClick={() => void navigator.clipboard?.writeText(selection.text)}>
+            复制
+          </Button>
+          {!selection.target && <span className="px-1 text-xs text-muted-foreground">只能选择一行中的文字</span>}
+        </div>
       )}
     </div>
   );
