@@ -88,6 +88,13 @@ export function addTextEdit(options: ProcessOptions, text: string, edit: TextEdi
   );
   if (at < 0) throw new Error("edited line not found");
   const { removed, added } = replacement(before, at, edit.text);
+  // 只有文字与被改的旧行或新行相同的行，出现次序才会变；没有记录指向这些文字时不用逐行比对（大书约 0.2 秒，#235）。
+  const affected = new Set([...before.slice(at, at + removed), ...added].map((l) => l.trim()));
+  const touches = (key: string) => {
+    const id = parseLineOverrideKey(key)?.id;
+    return id !== undefined && affected.has(id.slice(id.indexOf("|") + 1));
+  };
+  if (!options.lineOverrides.some(touches) && !options.lineIgnores.some(touches)) return next;
   const after = [...before];
   after.splice(at, removed, ...added);
   const idsBefore = lineIds(before);

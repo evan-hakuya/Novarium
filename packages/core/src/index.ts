@@ -17,7 +17,7 @@ export { decodeManuscript } from "./decode";
 export { manuscriptHead } from "./head";
 export * from "./line-review";
 export { NOTICE_WORDS } from "./notice-words";
-export { cleanText } from "./clean";
+export { cleaningKey, cleanText } from "./clean";
 export {
   checkChapterPattern,
   findCandidateLines,
@@ -27,7 +27,7 @@ export {
   type ChapterDraft,
   type SplitOptions,
 } from "./split";
-export { processManuscript, type VersionDraft } from "./process";
+export { createProcessor, processManuscript, type VersionDraft } from "./process";
 export {
   applyNumberFixes,
   findNumberAnomalies,

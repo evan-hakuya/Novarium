@@ -442,6 +442,8 @@ function EditableText({
 }) {
   const lines = useMemo(() => text.slice(pageStart, pageEnd).split("\n"), [text, pageStart, pageEnd]);
   const [editing, setEditing] = useState<{ index: number; draft: string } | null>(null);
+  // 刚保存的一段：整理期间先显示新文字（#235）。整理完成时正文更新、它随之清掉；整理失败或没有发起整理时不再显示。
+  const [saved, setSaved] = useState<{ index: number; draft: string } | null>(null);
   // 保存或取消后输入框卸载时还可能触发 blur；用 ref 保证一次编辑只处理一次。
   const open = useRef<number | null>(null);
   // 保存或取消后把焦点还给这一段，键盘与读屏用户不用从页面开头重新找起。
@@ -457,6 +459,7 @@ function EditableText({
   if (shownText !== text) {
     setShownText(text);
     setEditing(null);
+    setSaved(null);
   }
 
   if (!text) return <div className="pb-6 text-muted-foreground">（本章没有正文）</div>;
@@ -476,6 +479,7 @@ function EditableText({
     setEditing(null);
     const line = lines[editing.index]!.trim();
     if (!save || editing.draft.trim() === line) return;
+    setSaved(editing);
     const before = [...text.slice(0, pageStart).split("\n"), ...lines.slice(0, editing.index)];
     onEditLine(line, before.filter((l) => l.trim() === line).length, editing.draft);
   };
@@ -532,7 +536,14 @@ function EditableText({
             onClick={() => start(i)}
             className="block w-full cursor-text rounded-sm text-left whitespace-pre-wrap outline-none hover:bg-muted/60 focus-visible:ring-2 focus-visible:ring-ring aria-disabled:cursor-wait"
           >
-            {line}
+            {disabled && saved?.index === i ? (
+              <span className="text-muted-foreground">
+                {saved.draft.trim() || <span className="line-through">{line}</span>}
+                <span className="ml-2 text-xs">整理中…</span>
+              </span>
+            ) : (
+              line
+            )}
           </button>
         ),
       )}

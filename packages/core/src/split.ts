@@ -14,6 +14,7 @@ import {
   markSuspicious,
   parseLineOverrideKey,
   TEXT_MARKER,
+  utf8Length,
   type CandidateLine,
   type TitleKind,
 } from "./line-review";
@@ -41,7 +42,6 @@ export const PREFACE_TITLE = "前言";
 export const WHOLE_BOOK_TITLE = "正文";
 
 const encoder = new TextEncoder();
-const utf8Length = (s: string) => encoder.encode(s).length;
 
 /** 校验自定义章节正则；无效时返回错误信息，有效时返回 null。 */
 export function checkChapterPattern(pattern: string): string | null {
@@ -151,6 +151,25 @@ export const isVolumeTitleLine = volumeMatcher(null);
  */
 /** 只按规则（不含行级修正）判断的标题行：行下标 → 章节或卷。 */
 function ruleTitleLines(lines: string[], options: SplitOptions): { kinds: Map<number, TitleKind>; demoted: number[] } {
+  // 一次整理里分章与找候选行各算一次，同一份正文只算一次（#235）。返回副本：调用方会修改 kinds。
+  const hit = lastRuleTitles;
+  if (
+    !hit ||
+    hit.pattern !== options.chapterPattern ||
+    hit.mode !== options.chapterPatternMode ||
+    hit.lines.length !== lines.length ||
+    hit.lines.some((line, i) => line !== lines[i])
+  ) {
+    lastRuleTitles = { pattern: options.chapterPattern, mode: options.chapterPatternMode, lines: [...lines], ...computeRuleTitleLines(lines, options) };
+  }
+  return { kinds: new Map(lastRuleTitles!.kinds), demoted: [...lastRuleTitles!.demoted] };
+}
+
+let lastRuleTitles:
+  | { pattern: string | null; mode: ChapterPatternMode | undefined; lines: string[]; kinds: Map<number, TitleKind>; demoted: number[] }
+  | undefined;
+
+function computeRuleTitleLines(lines: string[], options: SplitOptions): { kinds: Map<number, TitleKind>; demoted: number[] } {
   const unit = detectChapterUnit(lines);
   const isTitle = titleMatcher(lines, options, unit);
   // 只用本书正则时，所有者完全接管标题识别，不再识别卷。
@@ -270,12 +289,14 @@ function markLeadVolumes(lines: string[], kinds: Map<number, TitleKind>): void {
   for (const j of opening === null ? found : [opening, ...found]) kinds.set(j, "volume");
 }
 
-/** 整理后正文中交给 AI 复核的候选行（GLOSSARY「候选行」），并标出其中可疑的行。 */
-export function findCandidateLines(text: string, options: SplitOptions): CandidateLine[] {
+/**
+ * 整理后正文中交给 AI 复核的候选行（GLOSSARY「候选行」），并标出其中可疑的行。
+ * chapters 是同一份正文与选项刚分好的章节，传入时不再重新分章（#235）。
+ */
+export function findCandidateLines(text: string, options: SplitOptions, chapters = splitChapters(text, options)): CandidateLine[] {
   const lines = text.split("\n");
   const { kinds, demoted } = ruleTitleLines(lines, options);
   const firstChapters = [...kinds].filter(([i, kind]) => kind === "chapter" && extractChapterOrder(lines[i]!.trim()) === 1).map(([i]) => i);
-  const chapters = splitChapters(text, options);
   const bytes = encoder.encode(text);
   const decoder = new TextDecoder();
   const charsOf = (c: ChapterDraft) => decoder.decode(bytes.subarray(c.byteOffset, c.byteOffset + c.byteLength)).replace(/\s/g, "").length;

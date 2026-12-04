@@ -161,6 +161,19 @@ describe("addTextEdit", () => {
     expect(options.lineOverrides).toEqual([lineOverrideKey("notice", "……", 0)]);
   });
 
+  it("改成与后面某行相同的文字时，那一行的记录改用新的出现次序；无关的记录不变", () => {
+    const text = ["第一章 开端", "甲", "乙", "……"].join("\n");
+    const options: ProcessOptions = {
+      ...DEFAULT_PROCESS_OPTIONS,
+      lineOverrides: [lineOverrideKey("notice", "……", 0), lineOverrideKey("chapter", "乙", 0)],
+    };
+    expect(addTextEdit(options, text, { line: "甲", occurrence: 0, text: "……" })!.lineOverrides).toEqual([
+      lineOverrideKey("notice", "……", 1),
+      lineOverrideKey("chapter", "乙", 0),
+    ]);
+    expect(addTextEdit(options, text, { line: "甲", occurrence: 0, text: "丙" })!.lineOverrides).toBe(options.lineOverrides);
+  });
+
   it("达到条数上限时不记录；指向不存在的行时抛出", async () => {
     const full = { ...DEFAULT_PROCESS_OPTIONS, textEdits: Array.from({ length: MAX_TEXT_EDITS }, () => ({ line: "a", occurrence: 0, text: "" })) };
     expect(addTextEdit(full, "a", { line: "a", occurrence: 0, text: "b" })).toBeNull();
