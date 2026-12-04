@@ -491,11 +491,24 @@ function EditableText({
   const [editing, setEditing] = useState<{ index: number; draft: string } | null>(null);
   // 刚保存的一段：整理期间先显示新文字（#235）。整理完成时正文更新、它随之清掉；整理失败或没有发起整理时不再显示。
   const [saved, setSaved] = useState<{ index: number; pageStart: number; draft: string } | null>(null);
+  // 整理完成后在刚改的一段旁短暂显示「已记录」（#242）。
+  const [recorded, setRecorded] = useState<{ index: number; pageStart: number; draft: string } | null>(null);
   const [wasDisabled, setWasDisabled] = useState(disabled);
   if (wasDisabled !== disabled) {
     setWasDisabled(disabled);
-    if (!disabled) setSaved(null);
+    if (!disabled) {
+      if (saved) setRecorded(saved);
+      setSaved(null);
+    }
   }
+  useEffect(() => {
+    if (!recorded) return;
+    const timer = setTimeout(() => setRecorded(null), 2000);
+    return () => clearTimeout(timer);
+  }, [recorded]);
+  // 只在这一段确实是刚存的文字时显示：整理失败、删除或拆段后行号对不上时不显示。
+  const isRecorded = (i: number) =>
+    !!recorded && recorded.index === i && recorded.pageStart === pageStart && lines[i]!.trim() === recorded.draft.trim().split("\n")[0]!.trim();
   // 保存或取消后输入框卸载时还可能触发 blur；用 ref 保证一次编辑只处理一次。
   const open = useRef<number | null>(null);
   // 保存或取消后把焦点还给这一段，键盘与读屏用户不用从页面开头重新找起。
@@ -615,12 +628,12 @@ function EditableText({
   };
 
   return (
-    <div ref={box} data-editing className="relative mb-6 rounded-md px-2 py-1 leading-8 ring-2 ring-primary/30">
+    <div ref={box} data-editing className="relative mb-6 leading-8">
       {lines.map((line, i) =>
         !line.trim() ? (
           <div key={i} className="h-8" aria-hidden />
         ) : editing?.index === i ? (
-          <div key={i} data-edit-line={i} className="flex scroll-mt-16 scroll-mb-40 flex-col gap-1 py-1">
+          <div key={i} data-edit-line={i} className="-mx-2 my-1 flex scroll-mt-16 scroll-mb-40 flex-col gap-1 rounded-md border-l-4 border-primary bg-primary/5 px-2 py-1.5">
             <textarea
               autoFocus
               aria-label="修改这一段"
@@ -663,8 +676,8 @@ function EditableText({
                 取消
               </Button>
               <span id="edit-paragraph-hint" className="min-w-0 flex-1 text-xs leading-5 text-muted-foreground">
-                {touch ? "换行拆成多段，点别处也会保存" : "Enter 保存，Shift+Enter 换行拆成多段，Esc 取消"}；清空后保存会删除这一段。最多{" "}
-                {MAX_TEXT_EDIT_LENGTH.toLocaleString()} 字（{editing.draft.length.toLocaleString()}）。
+                {touch ? "换行拆成多段，点别处也会保存" : "Enter 保存 · Shift+Enter 拆段 · Esc 取消"} · 清空即删除 · {editing.draft.length.toLocaleString()}/
+                {MAX_TEXT_EDIT_LENGTH.toLocaleString()} 字
               </span>
             </div>
           </div>
@@ -680,14 +693,13 @@ function EditableText({
             data-line={i}
             // 重新整理期间用 aria-disabled 而不是 disabled：保住焦点，整理完可以接着按 Enter 修改。
             aria-disabled={disabled || undefined}
-            aria-describedby="edit-mode-hint"
             onClick={() => start(i)}
             onKeyDown={(e) => {
               if (e.target !== e.currentTarget || (e.key !== "Enter" && e.key !== " ")) return;
               e.preventDefault();
               start(i);
             }}
-            className="block w-full cursor-text rounded-sm text-left whitespace-pre-wrap outline-none hover:bg-muted/60 focus-visible:ring-2 focus-visible:ring-ring aria-disabled:cursor-wait"
+            className="-mx-2 block cursor-text rounded-md px-2 text-left whitespace-pre-wrap outline-none hover:bg-muted/70 focus-visible:ring-2 focus-visible:ring-ring aria-disabled:cursor-wait"
           >
             {disabled && saved?.index === i && saved.pageStart === pageStart ? (
               <span className="text-muted-foreground">
@@ -700,7 +712,14 @@ function EditableText({
                 <span className="ml-2 text-xs">整理中…</span>
               </span>
             ) : (
-              line
+              <>
+                {line}
+                {isRecorded(i) && (
+                  <span aria-hidden className="ml-2 rounded-sm bg-primary/10 px-1.5 py-0.5 align-middle text-xs text-primary">
+                    已记录
+                  </span>
+                )}
+              </>
             )}
           </div>
         ),

@@ -8,7 +8,8 @@ import {
   NOTICE_WORDS,
   setLineKind, type ProcessOptions, type TitleKind } from "@novarium/core";
 import { Link } from "@tanstack/react-router";
-import { PencilIcon, Redo2Icon, TriangleAlertIcon, Undo2Icon } from "lucide-react";
+import { CircleHelpIcon, PencilIcon, Redo2Icon, TriangleAlertIcon, Undo2Icon } from "lucide-react";
+import { Popover } from "radix-ui";
 import { ChapterBrowser, ChapterText } from "@/components/chapter-browser";
 import { NumberReviewPanel } from "@/components/number-review-panel";
 import { TextSearch } from "@/components/text-search";
@@ -39,14 +40,6 @@ import { isAdvisory, pendingOrders, reviewNumbers } from "@/lib/number-review";
 import { chapterText, type ProcessedVersion } from "@/lib/process";
 
 const NO_AI_ITEMS: AiReviewItem[] = [];
-
-/** 手机上第一次进入编辑模式时提示长按，之后不再提示。 */
-const LONG_PRESS_HINT_KEY = "novarium:long-press-hint";
-function takeLongPressHint(): boolean {
-  if (!matchMedia("(pointer: coarse)").matches || localStorage.getItem(LONG_PRESS_HINT_KEY)) return false;
-  localStorage.setItem(LONG_PRESS_HINT_KEY, "1");
-  return true;
-}
 
 /** 撤销栈最多保留的步数（ADR 0008）。 */
 const MAX_UNDO = 100;
@@ -91,7 +84,8 @@ export function PreviewBrowser({
   // 编辑工具栏上固定位置的状态：刚做了什么、整理中、达到上限（#241）。读屏会读出变化。
   const [status, setStatus] = useState<{ text: string; error?: boolean } | null>(null);
   const toolbarRef = useRef<HTMLDivElement>(null);
-  const [longPressHint, setLongPressHint] = useState(() => editable && initialEditing && takeLongPressHint());
+  // 提示按指针类型写：触屏上没有右键和快捷键（#242）。
+  const touch = matchMedia("(pointer: coarse)").matches;
   // 正在重命名的章节或卷。
   const [renaming, setRenaming] = useState<{ at: LineRef; kind: TitleKind; name: string } | null>(null);
   // 本页的撤销与重做（ADR 0008）：刷新或离开页面后清空。每步只记手动修改相关的几项，撤销时不动之后的异常处理与 AI 修正。
@@ -326,7 +320,6 @@ export function PreviewBrowser({
             onClick={() => {
               setEditing(!editing);
               setStatus(null);
-              setLongPressHint(!editing && takeLongPressHint());
             }}
           >
             <PencilIcon aria-hidden />
@@ -367,12 +360,37 @@ export function PreviewBrowser({
         )}
       </div>
       {editing && (
-        <p id="edit-mode-hint" className="text-xs text-muted-foreground">
-          点击正文中的一段修改它；选中一行中的文字可以设为章节、分卷或作者公告；在章节列表中右键或点「⋯」重命名、取消分章。
-          每次修改后重新整理全书，修改记在整理选项中，保存后才生效。Ctrl+Z 撤销、Ctrl+Shift+Z 重做（最多 {MAX_UNDO} 步，刷新页面后清空）；
-          已有的修改在异常面板的「手动修改」中逐条查看和撤销。
-          {longPressHint && <span className="font-medium text-foreground"> 手机上长按章节列表中的章节或卷名打开菜单。</span>}
-        </p>
+        // 只留一行动作提示；机制说明收进「?」（#242）。
+        <div className="flex items-center gap-1 text-xs text-muted-foreground">
+          <p>
+            {touch
+              ? "点一段修改；选中文字可设为章节、分卷或作者公告；长按章节列表中的章节或卷名打开菜单。"
+              : "点一段修改；选中文字可设为章节、分卷或作者公告；章节列表中右键或点「⋯」重命名、取消分章。"}
+          </p>
+          <Popover.Root>
+            <Popover.Trigger asChild>
+              <Button variant="ghost" size="icon" className="size-7 shrink-0 pointer-coarse:size-11" aria-label="编辑说明">
+                <CircleHelpIcon aria-hidden />
+              </Button>
+            </Popover.Trigger>
+            <Popover.Portal>
+              <Popover.Content
+                align="start"
+                sideOffset={4}
+                collisionPadding={8}
+                className="z-50 flex max-w-sm flex-col gap-2 rounded-xl border bg-popover p-3 text-sm text-popover-foreground shadow-lg"
+              >
+                <p>每次修改后重新整理全书。修改记在整理选项中，保存后才生效。</p>
+                <p>
+                  撤销、重做最多 {MAX_UNDO} 步，刷新页面后清空{touch ? "" : "（Ctrl+Z、Ctrl+Shift+Z）"}。已有的修改在异常面板的「手动修改」中逐条查看和撤销。
+                </p>
+                <p>
+                  「替换」只改选中的一处，替换后整段为空时会删除这一段。「全部替换」记成一条替换规则：每次整理时在手动修改之前执行，改不到手动修改写出的文字，可在整理选项中删除。
+                </p>
+              </Popover.Content>
+            </Popover.Portal>
+          </Popover.Root>
+        </div>
       )}
       <ChapterBrowser
         chapters={version.chapters}

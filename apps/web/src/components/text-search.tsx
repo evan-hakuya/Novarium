@@ -84,16 +84,19 @@ export function TextSearch({
           搜索
         </Button>
       </form>
-      {replace && (() => {
+      {/* 替换栏只在有搜索结果时出现；机制说明在编辑提示的「?」里（#242）。 */}
+      {replace && !!result?.total && (() => {
         const hit = active === undefined ? undefined : result?.hits[active];
         const blocked = !!hit && !replace.canReplace(hit, submitted, replacement);
         const duplicate = !!submitted && replace.hasRule(submitted, replacement);
+        const tooLong = submitted.length > MAX_REPLACE_RULE_LENGTH;
+        const hint = blocked || duplicate || tooLong;
         return (
         <div className="flex flex-col gap-1">
           <div className="flex flex-wrap gap-2">
             <Input
               aria-label="替换为"
-              aria-describedby={hintId}
+              aria-describedby={hint ? hintId : undefined}
               placeholder="替换为（可留空）"
               maxLength={MAX_REPLACE_RULE_LENGTH}
               value={replacement}
@@ -112,18 +115,20 @@ export function TextSearch({
             </Button>
             <Button
               variant="outline"
-              disabled={replace.disabled || !result?.total || submitted.length > MAX_REPLACE_RULE_LENGTH || replacement === submitted || duplicate}
+              title="记成一条替换规则，每次整理时执行"
+              disabled={replace.disabled || tooLong || replacement === submitted || duplicate}
               onClick={() => replace.onReplaceAll(submitted, replacement)}
             >
               全部替换
             </Button>
           </div>
-          <p id={hintId} className="text-xs text-muted-foreground">
-            先搜索，「替换」只换结果中选中的一处（换完整段为空时删除这一段）；「全部替换」记成一条替换规则，以后每次整理都在手动修改之前执行，
-            改不到手动修改写出的文字，可在整理选项中删除。查找词与替换词各最多 {MAX_REPLACE_RULE_LENGTH} 字。
-            {blocked && <span className="text-foreground"> 选中的这一处是没有标题行的章节（如前言），或替换后标题为空，不能替换。</span>}
-            {duplicate && <span className="text-foreground"> 已有这条替换规则。</span>}
-          </p>
+          {hint && (
+            <p id={hintId} className="text-xs text-muted-foreground">
+              {blocked && "选中的这一处是没有标题行的章节（如前言），或替换后标题为空，不能替换。"}
+              {duplicate && "已有这条替换规则。"}
+              {tooLong && `查找词超过 ${MAX_REPLACE_RULE_LENGTH} 字，不能全部替换。`}
+            </p>
+          )}
         </div>
         );
       })()}

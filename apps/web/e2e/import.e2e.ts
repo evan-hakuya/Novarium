@@ -1007,7 +1007,7 @@ test("edit mode edits, splits and deletes paragraphs, blocks on orphaned edits, 
 
   // 改一段并拆成两段（Shift+Enter 在输入框中换行），Enter 保存。
   await article.getByRole("button", { name: /第一段。/ }).click();
-  await expect(article.getByText("最多 10,000 字", { exact: false })).toBeVisible();
+  await expect(article.getByText("/10,000 字", { exact: false })).toBeVisible();
   await field.fill("改过的一段。");
   await field.press("Shift+Enter");
   await field.pressSequentially("拆出的一段。");
@@ -1203,7 +1203,9 @@ test("a long press on a chapter row opens its menu on a phone", async ({ browser
   await bar.getByRole("button", { name: "下一步", exact: true }).click();
   await expect(bar).toContainText("3 / 4");
   await page.getByRole("button", { name: "编辑", exact: true }).click();
-  await expect(page.getByText("手机上长按章节列表中的章节或卷名打开菜单。")).toBeVisible();
+  // 触屏上的提示写长按，不写右键和快捷键（#242）。
+  await expect(page.getByText("长按章节列表中的章节或卷名打开菜单", { exact: false })).toBeVisible();
+  await expect(page.getByText("右键", { exact: false })).toHaveCount(0);
 
   const row = page.locator("ol").getByRole("button", { name: /^第二章 继续/ });
   const cdp = await context.newCDPSession(page);
@@ -1281,11 +1283,16 @@ test("find and replace: one hit becomes a text edit, replace-all becomes a remov
   await page.getByRole("button", { name: "编辑", exact: true }).click();
   const article = page.locator("article[data-chapter-scroll]");
   const settled = () => expect(article.getByText("整理中…")).toHaveCount(0, { timeout: 30_000 });
+  // 没有搜索结果时不显示替换栏；机制说明在「?」里（#242）。
+  await expect(page.getByRole("textbox", { name: "替换为" })).toHaveCount(0);
+  await page.getByRole("button", { name: "编辑说明" }).click();
+  await expect(page.getByRole("dialog").getByText("记成一条替换规则", { exact: false })).toBeVisible();
+  await page.keyboard.press("Escape");
+  await expect(page.getByRole("dialog")).toHaveCount(0);
 
   await page.getByRole("searchbox", { name: "搜索章节标题和正文" }).fill("木门");
   await page.getByRole("button", { name: "搜索", exact: true }).click();
   await expect(page.getByText("找到 2 处")).toBeVisible();
-  await expect(page.getByText("查找词与替换词各最多 100 字", { exact: false })).toBeVisible();
   const replaceOne = page.getByRole("button", { name: "替换", exact: true });
   await expect(replaceOne).toBeDisabled();
 
@@ -1359,6 +1366,9 @@ test("undo/redo manual edits, and the manual edits tab lists, jumps, undoes and 
   await article.getByRole("button", { name: /他们沿着河岸往前走。/ }).click();
   await article.getByRole("textbox", { name: "修改这一段" }).fill("他们沿着河岸往回走。");
   await article.getByRole("button", { name: "保存", exact: true }).click();
+  // 整理完成后，刚改的一段旁短暂显示「已记录」；段落不再关联长说明（#242）。
+  await expect(article.getByText("已记录")).toBeVisible({ timeout: 30_000 });
+  await expect(article.getByRole("button", { name: /往回走/ })).not.toHaveAttribute("aria-describedby");
   await settled();
   await expect(status).toHaveText("已修改「第三章 渡河」中的一段");
   await expect(article.getByRole("button", { name: /往回走/ })).toBeVisible();
