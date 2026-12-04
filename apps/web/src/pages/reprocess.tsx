@@ -1,7 +1,7 @@
-import { useCallback, useEffect, useMemo, useState } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { ArrowLeftIcon } from "lucide-react";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
-import { getRouteApi, Link, useNavigate } from "@tanstack/react-router";
+import { getRouteApi, Link, useBlocker, useNavigate } from "@tanstack/react-router";
 import type { ProcessOptions } from "@novarium/core";
 import { booksQueryKey, describeError, fetchBook, fetchOriginal, formatBytes, saveNewVersion } from "@/api/books";
 import { fetchDefaultProcessOptions, processOptionsQueryKey } from "@/api/settings";
@@ -9,6 +9,7 @@ import { AiReviewToolbar } from "@/components/ai-review-toolbar";
 import { OptionsPanel } from "@/components/options-panel";
 import { PreviewBrowser } from "@/components/preview-browser";
 import { Button } from "@/components/ui/button";
+import { ConfirmDialog } from "@/components/ui/dialog";
 import { countPending, reviewNumbers } from "@/lib/number-review";
 import { orphanCount } from "@/lib/manual-edits";
 import { volumeChange as describeVolumes, volumeNames } from "@/lib/process";
@@ -42,6 +43,16 @@ export function ReprocessPage() {
     }
   }, [detail.data, original.data, options, run]);
 
+  // 整理选项（含手动修改与异常处理）与当前版本不同时，离开或刷新前先确认（#240）。保存成功后跳转不再拦截。
+  const savedRef = useRef(false);
+  // 选项里的修改记录可达上万条，只在选项或当前版本变化时比较一次。
+  const unsaved = useMemo(
+    () => !!options && !!detail.data && JSON.stringify(options) !== JSON.stringify(detail.data.version.options),
+    [options, detail.data],
+  );
+  const shouldBlockLeave = useCallback(() => unsaved && !savedRef.current, [unsaved]);
+  const blocker = useBlocker({ shouldBlockFn: shouldBlockLeave, enableBeforeUnload: shouldBlockLeave, disabled: !unsaved, withResolver: true });
+
   async function useLibraryFilterWords() {
     if (!options || !original.data) return;
     const defaults = await queryClient.fetchQuery({ queryKey: processOptionsQueryKey, queryFn: fetchDefaultProcessOptions });
@@ -57,11 +68,13 @@ export function ReprocessPage() {
         { text: preview.version.text, chapters: preview.version.chapters, options: preview.options },
         (step) => setSaveStep(stepText[step]),
       );
+      savedRef.current = true;
       await review.clearCache();
       await queryClient.invalidateQueries({ queryKey: ["books", bookId] });
       await queryClient.invalidateQueries({ queryKey: booksQueryKey });
       await navigate({ to: "/books/$bookId", params: { bookId } });
     } catch (e) {
+      savedRef.current = false;
       setError(describeError(e));
     } finally {
       setSaveStep(null);
@@ -152,6 +165,15 @@ export function ReprocessPage() {
           />
         </>
       )}
+      <ConfirmDialog
+        open={blocker.status === "blocked"}
+        onOpenChange={(open) => !open && blocker.reset?.()}
+        title="离开重新整理页？"
+        description="整理选项或手动修改还没有保存为新版本，离开后会丢失。"
+        confirmLabel="离开"
+        confirmVariant="destructive"
+        onConfirm={() => blocker.proceed?.()}
+      />
     </div>
   );
 }
