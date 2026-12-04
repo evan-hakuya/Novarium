@@ -1,6 +1,6 @@
 import { Fragment, useId, useMemo, useState } from "react";
 import { MAX_REPLACE_RULE_LENGTH } from "@novarium/core";
-import { SearchIcon } from "lucide-react";
+import { SearchIcon, XIcon } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { searchChapters, type SearchHit } from "@/lib/search";
@@ -36,6 +36,7 @@ export function TextSearch({
   const [query, setQuery] = useState("");
   const [submitted, setSubmitted] = useState("");
   const [active, setActive] = useState<number>();
+  const [open, setOpen] = useState(true);
   const result = useMemo(() => (submitted ? searchChapters(chapters, textOf, submitted) : null), [chapters, textOf, submitted]);
   // 重新整理后自动重新搜索，原来选中的行号指向别的结果。
   const [shownResult, setShownResult] = useState(result);
@@ -46,13 +47,23 @@ export function TextSearch({
   const mark = (s: string) => <mark className="rounded-sm bg-amber-200 px-0.5 text-foreground dark:bg-amber-500/40">{s}</mark>;
 
   return (
-    <div className="flex flex-col gap-2">
+    // 结果浮在下方，不把正文往下推（#241）；Esc 或「×」收起，再按「搜索」重新打开。
+    <div
+      className="relative flex flex-col gap-2"
+      onKeyDown={(e) => {
+        if (e.key === "Escape" && open) {
+          e.stopPropagation();
+          setOpen(false);
+        }
+      }}
+    >
       <form
         role="search"
         className="flex gap-2"
         onSubmit={(e) => {
           e.preventDefault();
           setSubmitted(query.trim());
+          setOpen(true);
         }}
       >
         <Input
@@ -115,9 +126,17 @@ export function TextSearch({
         </div>
         );
       })()}
-      {result && (
-        <div className="rounded-xl border text-sm">
-          <p aria-live="polite" className="border-b px-3 py-2 text-muted-foreground">
+      {result && open && (
+        <div className="absolute inset-x-0 top-full z-30 mt-1 max-w-xl rounded-xl border bg-popover text-sm text-popover-foreground shadow-lg">
+          <button
+            type="button"
+            aria-label="收起搜索结果"
+            onClick={() => setOpen(false)}
+            className="absolute top-1.5 right-1.5 flex size-7 items-center justify-center rounded-sm text-muted-foreground hover:bg-muted pointer-coarse:size-11"
+          >
+            <XIcon aria-hidden className="size-4" />
+          </button>
+          <p aria-live="polite" className="border-b px-3 py-2 pr-10 text-muted-foreground">
             {result.total === 0
               ? `没有找到「${submitted}」`
               : `找到 ${result.total.toLocaleString()} 处${result.total > result.hits.length ? `，只列出前 ${result.hits.length} 处` : ""}`}
@@ -133,6 +152,8 @@ export function TextSearch({
                       onClick={() => {
                         setActive(i);
                         onJump(hit);
+                        // 窄屏浮层会盖住正文，跳过去后收起。
+                        if (matchMedia("(max-width: 47.99rem)").matches) setOpen(false);
                       }}
                       className={cn("flex w-full flex-col px-3 py-1.5 text-left hover:bg-muted pointer-coarse:py-3", active === i && "bg-muted")}
                     >

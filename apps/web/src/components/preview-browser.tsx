@@ -14,9 +14,10 @@ import { NumberReviewPanel } from "@/components/number-review-panel";
 import { TextSearch } from "@/components/text-search";
 import type { MenuAction } from "@/components/row-menu";
 import { Button } from "@/components/ui/button";
+import { cn } from "@/lib/utils";
 import { Dialog, DialogContent, DialogDescription, DialogTitle } from "@/components/ui/dialog";
 import { Input } from "@/components/ui/input";
-import type { AiReviewItem } from "@/lib/ai-review";
+import { LINE_KIND_TEXT, type AiReviewItem } from "@/lib/ai-review";
 import {
   canReplaceHit,
   chapterOfLine,
@@ -87,17 +88,20 @@ export function PreviewBrowser({
   const [selected, setSelected] = useState(0);
   const [reveal, setReveal] = useState(0);
   const [editing, setEditing] = useState(editable && initialEditing);
-  const [limitHit, setLimitHit] = useState(false);
+  // 编辑工具栏上固定位置的状态：刚做了什么、整理中、达到上限（#241）。读屏会读出变化。
+  const [status, setStatus] = useState<{ text: string; error?: boolean } | null>(null);
+  const toolbarRef = useRef<HTMLDivElement>(null);
   const [longPressHint, setLongPressHint] = useState(() => editable && initialEditing && takeLongPressHint());
   // 正在重命名的章节或卷。
   const [renaming, setRenaming] = useState<{ at: LineRef; kind: TitleKind; name: string } | null>(null);
   // 本页的撤销与重做（ADR 0008）：刷新或离开页面后清空。每步只记手动修改相关的几项，撤销时不动之后的异常处理与 AI 修正。
   const [history, setHistory] = useState<{ past: ManualStep[]; future: ManualStep[] }>({ past: [], future: [] });
   /** 记录一次手动修改（一步，可撤销）；达到上限时提示，不记录。 */
-  const apply = (next: ProcessOptions | null) => {
-    setLimitHit(!next);
+  const apply = (next: ProcessOptions | null, done: string) => {
+    if (!next) return setStatus({ text: `${EDIT_LIMIT_TEXT}，这次修改没有记录。`, error: true });
     // 没有变化（如重复的替换规则）不记成一步。
-    if (!next || next === options) return;
+    if (next === options) return;
+    setStatus({ text: done });
     setHistory((h) => ({ past: [...h.past, manualStep(options, next)].slice(-MAX_UNDO), future: [] }));
     onChangeOptions(next);
   };
@@ -106,14 +110,14 @@ export function PreviewBrowser({
   const undo = () => {
     const step = history.past.at(-1);
     if (!step || !canUndo) return;
-    setLimitHit(false);
+    setStatus({ text: "已撤销上一步" });
     setHistory((h) => ({ past: h.past.slice(0, -1), future: [...h.future, step] }));
     onChangeOptions(undoStep(options, step));
   };
   const redo = () => {
     const step = history.future.at(-1);
     if (!step || !canRedo) return;
-    setLimitHit(false);
+    setStatus({ text: "已重做" });
     setHistory((h) => ({ past: [...h.past, step], future: h.future.slice(0, -1) }));
     onChangeOptions(redoStep(options, step));
   };
@@ -146,7 +150,8 @@ export function PreviewBrowser({
     const chapter = version.chapters[index]!;
     const at = titleLineOf(version, chapter, kind);
     const off = !at || !!disabled;
-    const set = (to: TitleKind | "body") => apply(setLineKind(options, at!.line, at!.occurrence, to));
+    const done = { body: kind === "volume" ? "已取消分卷" : "已取消分章", chapter: "已设为章节", volume: "已设为分卷", notice: "已设为作者公告" };
+    const set = (to: TitleKind | "body") => apply(setLineKind(options, at!.line, at!.occurrence, to), done[to]);
     const rename = (titleKind: TitleKind) => setRenaming({ at: at!, kind: titleKind, name: at!.line });
     if (kind === "volume") {
       return [
@@ -188,6 +193,34 @@ export function PreviewBrowser({
   useEffect(() => {
     if (selected >= version.chapters.length) setSelected(0);
   }, [version.chapters.length, selected]);
+
+  // 进入编辑模式（含从书详情页的「编辑」进来）时，把编辑区滚到视口顶部。
+  useEffect(() => {
+    if (editing) toolbarRef.current?.scrollIntoView({ block: "start" });
+  }, [editing]);
+  const statusText = (
+    <span
+      role="status"
+      aria-label="编辑状态"
+      aria-live="polite"
+      className={cn("min-w-0 truncate text-xs text-muted-foreground md:w-44", status?.error && "text-destructive")}
+    >
+      {disabled ? "整理中…" : status?.text}
+    </span>
+  );
+  // 手机上撤销、重做放进正文的吸底栏，宽屏放在编辑工具栏里；同一时间只显示一组。
+  const undoRedo = (size: "sm" | "icon") => (
+    <>
+      <Button variant="outline" size={size} className="pointer-coarse:size-11" aria-label="撤销上一步" title="撤销（Ctrl+Z）" disabled={!canUndo} onClick={undo}>
+        <Undo2Icon aria-hidden />
+        {size === "sm" && "撤销"}
+      </Button>
+      <Button variant="outline" size={size} className="pointer-coarse:size-11" aria-label="重做上一步" title="重做（Ctrl+Shift+Z）" disabled={!canRedo} onClick={redo}>
+        <Redo2Icon aria-hidden />
+        {size === "sm" && "重做"}
+      </Button>
+    </>
+  );
 
   return (
     <div className="flex flex-col gap-4">
@@ -247,7 +280,7 @@ export function PreviewBrowser({
                                   跳转
                                 </Button>
                               )}
-                              <Button size="xs" variant="outline" className="pointer-coarse:h-11" disabled={disabled} onClick={() => apply(e.remove(options))}>
+                              <Button size="xs" variant="outline" className="pointer-coarse:h-11" disabled={disabled} onClick={() => apply(e.remove(options), "已还原一条修改")}>
                                 撤销
                               </Button>
                             </div>
@@ -277,8 +310,29 @@ export function PreviewBrowser({
         }
         disabled={disabled}
       />
-      <div className="flex flex-wrap items-start gap-2">
-        <div className="min-w-0 flex-1">
+      {/* 编辑工具栏：编辑开关、搜索替换、撤销重做与状态。编辑时在宽屏吸顶，进入编辑时滚到这里（#241）。 */}
+      <div
+        ref={toolbarRef}
+        className={cn("flex scroll-mt-2 flex-wrap items-start gap-2", editing && "md:sticky md:top-0 md:z-20 md:-mx-2 md:bg-background md:px-2 md:py-2")}
+      >
+        {editable && (
+          <Button
+            variant={editing ? "default" : "outline"}
+            aria-pressed={editing}
+            // 读屏名字固定为「编辑」，按下状态由 aria-pressed 表达；「编辑中」只是看得见的文字。
+            aria-label="编辑"
+            onClick={() => {
+              setEditing(!editing);
+              setStatus(null);
+              setLongPressHint(!editing && takeLongPressHint());
+            }}
+          >
+            <PencilIcon aria-hidden />
+            {editing ? "编辑中" : "编辑"}
+          </Button>
+        )}
+        {/* 手机上搜索独占一行，不和编辑开关挤在一起。 */}
+        <div className="min-w-0 flex-1 max-md:basis-full">
           <TextSearch
             chapters={version.chapters}
             textOf={textOf}
@@ -295,39 +349,19 @@ export function PreviewBrowser({
                     hasRule: (find, replacement) => options.replaceRules.some((r) => r.find === find && r.replace === replacement),
                     onReplace: (hit, query, replacement) => {
                       const next = replaceHit(options, version, hit, query, replacement);
-                      if (next !== undefined) apply(next);
+                      if (next !== undefined) apply(next, "已替换 1 处");
                     },
-                    onReplaceAll: (query, replacement) => apply(addReplaceRule(options, { find: query, replace: replacement })),
+                    onReplaceAll: (query, replacement) => apply(addReplaceRule(options, { find: query, replace: replacement }), `已全部替换「${query}」`),
                   }
                 : undefined
             }
           />
         </div>
-        {editable && (
-          <Button
-            variant={editing ? "default" : "outline"}
-            aria-pressed={editing}
-            // 读屏名字固定为「编辑」，按下状态由 aria-pressed 表达；「编辑中」只是看得见的文字。
-            aria-label="编辑"
-            onClick={() => {
-              setEditing(!editing);
-              setLimitHit(false);
-              setLongPressHint(!editing && takeLongPressHint());
-            }}
-          >
-            <PencilIcon aria-hidden />
-            {editing ? "编辑中" : "编辑"}
-          </Button>
-        )}
         {editing && (
-          <>
-            <Button variant="outline" size="icon" aria-label="撤销（Ctrl+Z）" title="撤销（Ctrl+Z）" disabled={!canUndo} onClick={undo}>
-              <Undo2Icon aria-hidden />
-            </Button>
-            <Button variant="outline" size="icon" aria-label="重做（Ctrl+Shift+Z）" title="重做（Ctrl+Shift+Z）" disabled={!canRedo} onClick={redo}>
-              <Redo2Icon aria-hidden />
-            </Button>
-          </>
+          <div className="flex items-center gap-2 max-md:hidden">
+            {undoRedo("sm")}
+            {statusText}
+          </div>
         )}
       </div>
       {editing && (
@@ -336,12 +370,6 @@ export function PreviewBrowser({
           每次修改后重新整理全书，修改记在整理选项中，保存后才生效。Ctrl+Z 撤销、Ctrl+Shift+Z 重做（最多 {MAX_UNDO} 步，刷新页面后清空）；
           已有的修改在异常面板的「手动修改」中逐条查看和撤销。
           {longPressHint && <span className="font-medium text-foreground"> 手机上长按章节列表中的章节或卷名打开菜单。</span>}
-          {limitHit && (
-            <span role="alert" className="text-destructive">
-              {" "}
-              {EDIT_LIMIT_TEXT}，这次修改没有记录。
-            </span>
-          )}
         </p>
       )}
       <ChapterBrowser
@@ -364,16 +392,25 @@ export function PreviewBrowser({
             text={textOf(c.order)}
             highlight={target?.order === c.order && !editing ? target.line : undefined}
             editDisabled={disabled}
+            footerExtra={
+              editing && (
+                <div className="flex min-w-0 items-center gap-1 md:hidden">
+                  {statusText}
+                  {undoRedo("icon")}
+                </div>
+              )
+            }
             onEditLine={
               editing
                 ? (line, k, next) => {
-                    apply(editParagraph(options, version, version.chapters[c.order]!, line, k, next));
+                    apply(editParagraph(options, version, version.chapters[c.order]!, line, k, next), next.trim() ? "已修改一段" : "已删除一段");
                   }
                 : undefined
             }
             onSetSelection={
               editing
-                ? (raw, k, start, end, kind) => apply(setSelectionKind(options, version, version.chapters[c.order]!, raw, k, start, end, kind))
+                ? (raw, k, start, end, kind) =>
+                    apply(setSelectionKind(options, version, version.chapters[c.order]!, raw, k, start, end, kind), `已设为${LINE_KIND_TEXT[kind]}`)
                 : undefined
             }
           />
@@ -391,7 +428,7 @@ export function PreviewBrowser({
                 const name = renaming.name.trim();
                 if (!name || name === renaming.at.line) return;
                 setRenaming(null);
-                apply(renameTitle(options, version, renaming.at, renaming.kind, name));
+                apply(renameTitle(options, version, renaming.at, renaming.kind, name), `已重命名为「${name}」`);
               }}
             >
               <Input
