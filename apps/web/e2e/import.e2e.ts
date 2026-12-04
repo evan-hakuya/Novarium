@@ -1162,19 +1162,24 @@ test("a long press on a chapter row opens its menu on a phone", async ({ browser
   await expect(page.getByText("手机上长按章节列表中的章节或卷名打开菜单。")).toBeVisible();
 
   const row = page.locator("ol").getByRole("button", { name: /^第二章 继续/ });
-  await row.scrollIntoViewIfNeeded();
-  const box = (await row.boundingBox())!;
-  const point = { x: box.x + 40, y: box.y + box.height / 2 };
   const cdp = await context.newCDPSession(page);
-  const touch = (type: "touchStart" | "touchMove" | "touchEnd", points = [point]) => cdp.send("Input.dispatchTouchEvent", { type, touchPoints: points });
+  // 每次按下前重新取行的位置：上一次手指移动可能让页面或列表滚动了。
+  const rowPoint = async () => {
+    await row.scrollIntoViewIfNeeded();
+    const box = (await row.boundingBox())!;
+    return { x: box.x + 40, y: box.y + box.height / 2 };
+  };
+  const touch = (type: "touchStart" | "touchMove" | "touchEnd", points: { x: number; y: number }[]) =>
+    cdp.send("Input.dispatchTouchEvent", { type, touchPoints: points });
   // 手指移动即取消。
-  await touch("touchStart");
+  const point = await rowPoint();
+  await touch("touchStart", [point]);
   await touch("touchMove", [{ x: point.x, y: point.y + 30 }]);
   await page.waitForTimeout(700);
   await touch("touchEnd", []);
   await expect(page.getByRole("menu")).toHaveCount(0);
   // 按住约半秒打开菜单（按住到菜单出现，CI 较慢时计时器会晚到），松手后菜单还在，也不打开这一章。
-  await touch("touchStart");
+  await touch("touchStart", [await rowPoint()]);
   await expect(page.getByRole("menuitem", { name: "设为分卷", exact: true })).toBeVisible();
   await touch("touchEnd", []);
   await page.waitForTimeout(300);
