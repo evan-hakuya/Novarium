@@ -181,3 +181,90 @@ export function orphanEdits(options: ProcessOptions, orphans: ProcessedVersion["
 /** 失效的手动修改条数；不为 0 时挡住保存。 */
 export const orphanCount = (version: Pick<ProcessedVersion, "orphans"> | undefined) =>
   version ? version.orphans.textEdits.length + version.orphans.lineOverrides.length : 0;
+
+/** 撤销与重做涉及的整理选项：一次手动修改只会改这几项（addTextEdit 还会改行级修正与忽略记录的行标识）。 */
+const STEP_KEYS = ["textEdits", "replaceRules", "lineOverrides", "lineIgnores"] as const;
+type StepKey = (typeof STEP_KEYS)[number];
+
+/** 一步手动修改：这几项改动前后的值。正文修改与替换规则按对象引用比较，两步之间不会复制它们。 */
+export type ManualStep = { [K in StepKey]: { before: ProcessOptions[K]; after: ProcessOptions[K] } };
+
+export const manualStep = (before: ProcessOptions, after: ProcessOptions): ManualStep =>
+  Object.fromEntries(STEP_KEYS.map((k) => [k, { before: before[k], after: after[k] }])) as ManualStep;
+
+/**
+ * 把一步手动修改从 from 改回 to，套在当前的整理选项上：只去掉这一步加的、补回这一步删的，
+ * 之后的其他改动（异常处理、AI 修正、别的手动修改）保留。撤销是 (after → before)，重做是 (before → after)。
+ */
+function shift(options: ProcessOptions, step: ManualStep, dir: "before" | "after"): ProcessOptions {
+  const from = dir === "before" ? "after" : "before";
+  const next = { ...options };
+  for (const k of STEP_KEYS) {
+    const a: readonly unknown[] = step[k][from];
+    const b: readonly unknown[] = step[k][dir];
+    const removed = new Set(a.filter((x) => !b.includes(x)));
+    const kept = (options[k] as unknown[]).filter((x) => !removed.has(x));
+    (next as Record<StepKey, unknown[]>)[k] = [...kept, ...b.filter((x) => !a.includes(x) && !kept.includes(x))];
+  }
+  return next;
+}
+
+export const undoStep = (options: ProcessOptions, step: ManualStep) => shift(options, step, "before");
+export const redoStep = (options: ProcessOptions, step: ManualStep) => shift(options, step, "after");
+
+/** 「手动修改」标签页中的一条：文字、要跳到的行（没有时不能跳转）与撤销这一条后的整理选项。 */
+export interface ManualEntry {
+  key: string;
+  kind: "结构修改" | "正文修改" | "替换规则";
+  text: string;
+  line: string | null;
+  remove: (options: ProcessOptions) => ProcessOptions;
+}
+
+export function manualEntries(options: ProcessOptions): ManualEntry[] {
+  const structure = options.lineOverrides.flatMap((key): ManualEntry[] => {
+    const p = parseLineOverrideKey(key);
+    if (!p?.manual) return [];
+    return [
+      {
+        key: `line:${key}`,
+        kind: "结构修改",
+        text: `把 ${quote(p.text)} 设为${LINE_KIND_TEXT[p.kind]}`,
+        line: p.text,
+        remove: (o) => ({ ...o, lineOverrides: o.lineOverrides.filter((k) => k !== key) }),
+      },
+    ];
+  });
+  const edits = options.textEdits.map((edit, i): ManualEntry => {
+    const first = edit.text.split("\n").map((p) => p.trim()).find(Boolean);
+    return {
+      key: `text:${i}`,
+      kind: "正文修改",
+      text: first ? `把 ${quote(edit.line)} 改为 ${quote(edit.text.trim())}` : `删除 ${quote(edit.line)}`,
+      line: first ?? null,
+      remove: (o) => ({ ...o, textEdits: o.textEdits.filter((e) => e !== edit) }),
+    };
+  });
+  const rules = options.replaceRules.map((rule, i): ManualEntry => ({
+    key: `rule:${i}`,
+    kind: "替换规则",
+    text: `全部 ${quote(rule.find)} 替换为 ${rule.replace ? quote(rule.replace) : "空（删除）"}`,
+    line: null,
+    remove: (o) => ({ ...o, replaceRules: o.replaceRules.filter((r) => r !== rule) }),
+  }));
+  return [...structure, ...edits, ...rules];
+}
+
+/** 整理后正文中第一个去掉首尾空白后等于 line 的行所在的章节（标题行算它开始的那一章）；找不到时为 null。 */
+export function chapterOfLine(version: Pick<ProcessedVersion, "text" | "chapters">, line: string): number | null {
+  const text = decoder.decode(version.text);
+  for (let at = text.indexOf(line); at >= 0; at = text.indexOf(line, at + 1)) {
+    const start = text.lastIndexOf("\n", at) + 1;
+    const newline = text.indexOf("\n", at);
+    if (text.slice(start, newline < 0 ? text.length : newline).trim() !== line) continue;
+    const pos = new TextEncoder().encode(text.slice(0, start)).length;
+    const c = version.chapters.find((ch) => ch.byteOffset + ch.byteLength >= pos) ?? version.chapters.at(-1);
+    return c ? c.order : null;
+  }
+  return null;
+}

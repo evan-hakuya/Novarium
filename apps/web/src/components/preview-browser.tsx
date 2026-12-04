@@ -1,7 +1,14 @@
-import { useCallback, useEffect, useMemo, useState, type ReactNode } from "react";
-import { addReplaceRule, NOTICE_WORDS, setLineKind, type ProcessOptions, type TitleKind } from "@novarium/core";
+import { useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from "react";
+import {
+  addReplaceRule,
+  manualEditBytes,
+  MAX_MANUAL_EDIT_BYTES,
+  MAX_REPLACE_RULES,
+  MAX_TEXT_EDITS,
+  NOTICE_WORDS,
+  setLineKind, type ProcessOptions, type TitleKind } from "@novarium/core";
 import { Link } from "@tanstack/react-router";
-import { PencilIcon, TriangleAlertIcon } from "lucide-react";
+import { PencilIcon, Redo2Icon, TriangleAlertIcon, Undo2Icon } from "lucide-react";
 import { ChapterBrowser, ChapterText } from "@/components/chapter-browser";
 import { NumberReviewPanel } from "@/components/number-review-panel";
 import { TextSearch } from "@/components/text-search";
@@ -10,7 +17,23 @@ import { Button } from "@/components/ui/button";
 import { Dialog, DialogContent, DialogDescription, DialogTitle } from "@/components/ui/dialog";
 import { Input } from "@/components/ui/input";
 import type { AiReviewItem } from "@/lib/ai-review";
-import { EDIT_LIMIT_TEXT, editParagraph, canReplaceHit, orphanEdits, renameTitle, replaceHit, setSelectionKind, titleLineOf, type LineRef } from "@/lib/manual-edits";
+import {
+  canReplaceHit,
+  chapterOfLine,
+  EDIT_LIMIT_TEXT,
+  editParagraph,
+  manualEntries,
+  manualStep,
+  orphanEdits,
+  redoStep,
+  renameTitle,
+  replaceHit,
+  setSelectionKind,
+  titleLineOf,
+  undoStep,
+  type LineRef,
+  type ManualStep,
+} from "@/lib/manual-edits";
 import { isAdvisory, pendingOrders, reviewNumbers } from "@/lib/number-review";
 import { chapterText, type ProcessedVersion } from "@/lib/process";
 
@@ -23,6 +46,9 @@ function takeLongPressHint(): boolean {
   localStorage.setItem(LONG_PRESS_HINT_KEY, "1");
   return true;
 }
+
+/** 撤销栈最多保留的步数（ADR 0008）。 */
+const MAX_UNDO = 100;
 
 /** 标题的最长字数：再长就不像标题了，也接近行级修正 key 的长度上限。 */
 const MAX_TITLE_INPUT = 100;
@@ -65,10 +91,54 @@ export function PreviewBrowser({
   const [longPressHint, setLongPressHint] = useState(() => editable && initialEditing && takeLongPressHint());
   // 正在重命名的章节或卷。
   const [renaming, setRenaming] = useState<{ at: LineRef; kind: TitleKind; name: string } | null>(null);
-  /** 记录一次结构修改；达到上限时提示，不记录。 */
+  // 本页的撤销与重做（ADR 0008）：刷新或离开页面后清空。每步只记手动修改相关的几项，撤销时不动之后的异常处理与 AI 修正。
+  const [history, setHistory] = useState<{ past: ManualStep[]; future: ManualStep[] }>({ past: [], future: [] });
+  /** 记录一次手动修改（一步，可撤销）；达到上限时提示，不记录。 */
   const apply = (next: ProcessOptions | null) => {
     setLimitHit(!next);
-    if (next) onChangeOptions(next);
+    if (!next) return;
+    setHistory((h) => ({ past: [...h.past, manualStep(options, next)].slice(-MAX_UNDO), future: [] }));
+    onChangeOptions(next);
+  };
+  const canUndo = editing && !disabled && history.past.length > 0;
+  const canRedo = editing && !disabled && history.future.length > 0;
+  const undo = () => {
+    const step = history.past.at(-1);
+    if (!step || !canUndo) return;
+    setLimitHit(false);
+    setHistory((h) => ({ past: h.past.slice(0, -1), future: [...h.future, step] }));
+    onChangeOptions(undoStep(options, step));
+  };
+  const redo = () => {
+    const step = history.future.at(-1);
+    if (!step || !canRedo) return;
+    setHistory((h) => ({ past: [...h.past, step], future: h.future.slice(0, -1) }));
+    onChangeOptions(redoStep(options, step));
+  };
+  // Ctrl/⌘+Z 撤销，Ctrl/⌘+Shift+Z 或 Ctrl+Y 重做；在输入框里时交给输入框自己的撤销。
+  const keys = useRef({ undo, redo });
+  keys.current = { undo, redo };
+  useEffect(() => {
+    if (!editing) return;
+    const onKey = (e: globalThis.KeyboardEvent) => {
+      const t = e.target as HTMLElement | null;
+      if (!(e.ctrlKey || e.metaKey) || e.altKey || t?.closest("input, textarea, [contenteditable]")) return;
+      const key = e.key.toLowerCase();
+      if (key === "z" && !e.shiftKey) keys.current.undo();
+      else if ((key === "z" && e.shiftKey) || (key === "y" && !e.metaKey)) keys.current.redo();
+      else return;
+      e.preventDefault();
+    };
+    document.addEventListener("keydown", onKey);
+    return () => document.removeEventListener("keydown", onKey);
+  }, [editing]);
+  const entries = useMemo(() => manualEntries(options), [options]);
+  const jumpToLine = (line: string) => {
+    const order = chapterOfLine(version, line);
+    if (order === null) return;
+    setSelected(order);
+    setTarget({ order, line });
+    setReveal((n) => n + 1);
   };
   const rowActions = ({ kind, index }: { kind: "chapter" | "volume"; index: number }): MenuAction[] => {
     const chapter = version.chapters[index]!;
@@ -148,6 +218,46 @@ export function PreviewBrowser({
           setTarget({ order, line });
           setReveal((n) => n + 1);
         }}
+        extraTab={
+          editable && (editing || entries.length > 0)
+            ? {
+                label: "手动修改",
+                count: entries.length,
+                content: (
+                  <div className="flex flex-col gap-2">
+                    <p className="text-xs text-muted-foreground">
+                      正文修改 {options.textEdits.length} / {MAX_TEXT_EDITS} · 替换规则 {options.replaceRules.length} / {MAX_REPLACE_RULES} · 合计{" "}
+                      {Math.ceil(manualEditBytes(options) / 1000).toLocaleString()} / {(MAX_MANUAL_EDIT_BYTES / 1000).toLocaleString()} KB
+                    </p>
+                    {entries.length === 0 ? (
+                      <p className="text-muted-foreground">还没有手动修改。打开「编辑」后在正文或章节列表中修改。</p>
+                    ) : (
+                      <ul aria-label="手动修改" className="flex max-h-72 flex-col overflow-y-auto">
+                        {entries.map((e) => (
+                          <li key={e.key} className="flex items-center gap-3 border-b py-1.5 last:border-b-0">
+                            <span className="min-w-0 flex-1 break-all">
+                              <span className="mr-1 text-xs text-muted-foreground">{e.kind}</span>
+                              {e.text}
+                            </span>
+                            <div className="flex shrink-0 gap-1">
+                              {e.line && (
+                                <Button size="xs" variant="ghost" className="pointer-coarse:h-11" onClick={() => jumpToLine(e.line!)}>
+                                  跳转
+                                </Button>
+                              )}
+                              <Button size="xs" variant="outline" className="pointer-coarse:h-11" disabled={disabled} onClick={() => apply(e.remove(options))}>
+                                撤销
+                              </Button>
+                            </div>
+                          </li>
+                        ))}
+                      </ul>
+                    )}
+                  </div>
+                ),
+              }
+            : undefined
+        }
         options={options}
         onChangeOptions={onChangeOptions}
         onPatchOptions={onPatchOptions}
@@ -207,11 +317,22 @@ export function PreviewBrowser({
             {editing ? "编辑中" : "编辑"}
           </Button>
         )}
+        {editing && (
+          <>
+            <Button variant="outline" size="icon" aria-label="撤销（Ctrl+Z）" title="撤销（Ctrl+Z）" disabled={!canUndo} onClick={undo}>
+              <Undo2Icon aria-hidden />
+            </Button>
+            <Button variant="outline" size="icon" aria-label="重做（Ctrl+Shift+Z）" title="重做（Ctrl+Shift+Z）" disabled={!canRedo} onClick={redo}>
+              <Redo2Icon aria-hidden />
+            </Button>
+          </>
+        )}
       </div>
       {editing && (
         <p id="edit-mode-hint" className="text-xs text-muted-foreground">
           点击正文中的一段修改它；选中一行中的文字可以设为章节、分卷或作者公告；在章节列表中右键或点「⋯」重命名、取消分章。
-          每次修改后重新整理全书，修改记在整理选项中，保存后才生效。
+          每次修改后重新整理全书，修改记在整理选项中，保存后才生效。Ctrl+Z 撤销、Ctrl+Shift+Z 重做（最多 {MAX_UNDO} 步，刷新页面后清空）；
+          已有的修改在异常面板的「手动修改」中逐条查看和撤销。
           {longPressHint && <span className="font-medium text-foreground"> 手机上长按章节列表中的章节或卷名打开菜单。</span>}
           {limitHit && (
             <span role="alert" className="text-destructive">
@@ -244,9 +365,7 @@ export function PreviewBrowser({
             onEditLine={
               editing
                 ? (line, k, next) => {
-                    const updated = editParagraph(options, version, version.chapters[c.order]!, line, k, next);
-                    setLimitHit(!updated);
-                    if (updated) onChangeOptions(updated);
+                    apply(editParagraph(options, version, version.chapters[c.order]!, line, k, next));
                   }
                 : undefined
             }

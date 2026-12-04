@@ -1,6 +1,19 @@
-import { DEFAULT_PROCESS_OPTIONS, manualOverrideKey, processManuscript } from "@novarium/core";
+import { DEFAULT_PROCESS_OPTIONS, lineOverrideKey, manualOverrideKey, processManuscript } from "@novarium/core";
 import { describe, expect, it } from "vitest";
-import { canReplaceHit, editParagraph, orphanEdits, renameTitle, replaceHit, setSelectionKind, titleLineOf } from "./manual-edits";
+import {
+  canReplaceHit,
+  chapterOfLine,
+  editParagraph,
+  manualEntries,
+  manualStep,
+  orphanEdits,
+  redoStep,
+  renameTitle,
+  replaceHit,
+  setSelectionKind,
+  titleLineOf,
+  undoStep,
+} from "./manual-edits";
 import { chapterText } from "./process";
 import { searchChapters } from "./search";
 
@@ -13,6 +26,31 @@ async function version(options = DEFAULT_PROCESS_OPTIONS) {
 }
 
 describe("replaceHit", () => {
+  it("undo/redo a split-and-set pair as one step, keeping a later AI fix; entries list and jump", async () => {
+    const v = await version();
+    const step1 = setSelectionKind(DEFAULT_PROCESS_OPTIONS, v, v.chapters[1]!, "又一段。", 0, 1, 4, "chapter")!;
+    expect(step1.textEdits).toHaveLength(1);
+    const step = manualStep(DEFAULT_PROCESS_OPTIONS, step1);
+    const ai = lineOverrideKey("notice", "好。", 0);
+    const later = { ...step1, lineOverrides: [...step1.lineOverrides, ai] };
+    const undone = undoStep(later, step);
+    expect([undone.textEdits, undone.lineOverrides]).toEqual([[], [ai]]);
+    const redone = redoStep(undone, step);
+    expect(redone.textEdits).toEqual(step1.textEdits);
+    expect(new Set(redone.lineOverrides)).toEqual(new Set(later.lineOverrides));
+
+    const entries = manualEntries({ ...step1, replaceRules: [{ find: "好", replace: "" }] });
+    expect(entries.map((e) => [e.kind, e.text, e.line])).toEqual([
+      ["结构修改", "把 「一段。」 设为章节", "一段。"],
+      ["正文修改", "把 「又一段。」 改为 「又\n一段。」", "又"],
+      ["替换规则", "全部 「好」 替换为 空（删除）", null],
+    ]);
+    const after = await version(step1);
+    expect(chapterOfLine(after, "一段。")).toBe(2);
+    expect(chapterOfLine(after, "又")).toBe(1);
+    expect(manualEntries(step1).reduce((o, e) => e.remove(o), step1)).toMatchObject({ textEdits: [], lineOverrides: [] });
+  });
+
   it("只替换那一处：第二章的第一个「好。」，以及章节标题中的结果", async () => {
     const v = await version();
     const hits = searchChapters(v.chapters, (o) => chapterText(v.text, v.chapters[o]!), "好").hits;
