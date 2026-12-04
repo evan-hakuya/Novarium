@@ -178,7 +178,8 @@ export function PreviewBrowser({
   };
   // 最近一次跳转要高亮的行或搜索结果；只在跳转到的那一章显示，换章后不再显示。
   // open：没有高亮时，窄屏也直接打开正文（搜索命中章节标题）。
-  const [target, setTarget] = useState<{ order: number; line?: string | { start: number; end: number }; open?: boolean }>();
+  // keepFocus：从「上一处 / 下一处」跳转，焦点留在按钮上。
+  const [target, setTarget] = useState<{ order: number; line?: string | { start: number; end: number }; open?: boolean; keepFocus?: boolean }>();
   const textOf = useCallback((order: number) => chapterText(version.text, version.chapters[order]!), [version]);
   // 重新整理后搜索结果的位置指向旧正文，不再高亮。
   const [shownVersion, setShownVersion] = useState(version);
@@ -326,9 +327,9 @@ export function PreviewBrowser({
           <TextSearch
             chapters={version.chapters}
             textOf={textOf}
-            onJump={(hit) => {
+            onJump={(hit, keepFocus) => {
               setSelected(hit.order);
-              setTarget({ order: hit.order, line: hit.kind === "body" ? { start: hit.start, end: hit.end } : undefined, open: true });
+              setTarget({ order: hit.order, line: hit.kind === "body" ? { start: hit.start, end: hit.end } : undefined, open: true, keepFocus });
               setReveal((n) => n + 1);
             }}
             replace={
@@ -341,10 +342,11 @@ export function PreviewBrowser({
                       const next = replaceHit(options, version, hit, query, replacement);
                       return next !== undefined && apply(next, "已替换 1 处");
                     },
-                    onReplaceAll: (query, replacement, count) =>
+                    // 不写处数：规则在正文修改之前执行，预览里数出的处数不一定是规则实际换掉的。
+                    onReplaceAll: (query, replacement) =>
                       apply(
                         addReplaceRule(options, { find: query, replace: replacement }),
-                        replacement ? `已把 ${count.toLocaleString()} 处「${query}」替换为「${replacement}」` : `已删除 ${count.toLocaleString()} 处「${query}」`,
+                        replacement ? `已全部替换「${query}」为「${replacement}」` : `已全部删除「${query}」`,
                       ),
                   }
                 : undefined
@@ -403,6 +405,7 @@ export function PreviewBrowser({
         noted={noted}
         revealKey={reveal}
         revealTarget={target?.line || target?.open ? "content" : "list"}
+        revealFocus={!target?.keepFocus}
         rowActions={editing ? rowActions : undefined}
         renderContent={(c) => (
           // 每次跳转换 key 重新挂载，让正文打开高亮行所在的页。

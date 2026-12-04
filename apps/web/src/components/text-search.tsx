@@ -20,12 +20,13 @@ export function TextSearch({
   chapters: readonly { order: number; title: string }[];
   /** 传入稳定的函数，否则每次渲染都会重新搜索。 */
   textOf: (order: number) => string;
-  onJump: (hit: SearchHit) => void;
+  /** keepFocus：从「上一处 / 下一处」或「替换并查找下一个」跳转，焦点留在按钮上。 */
+  onJump: (hit: SearchHit, keepFocus?: boolean) => void;
   replace?: {
     /** 返回是否已替换（达到上限等时为 false）。 */
     onReplace: (hit: SearchHit, query: string, replacement: string) => boolean;
-    /** count 是这次会替换的处数，用于状态文字。 */
-    onReplaceAll: (query: string, replacement: string, count: number) => void;
+    /** 返回是否已记下替换规则（达到上限等时为 false）。 */
+    onReplaceAll: (query: string, replacement: string) => boolean;
     /** 这一处能否替换（前言等合成标题不能）。 */
     canReplace: (hit: SearchHit, query: string, replacement: string) => boolean;
     /** 已有完全相同的替换规则。 */
@@ -60,17 +61,17 @@ export function TextSearch({
   }
   useEffect(() => {
     if (!jumpTo) return;
-    onJump(jumpTo);
+    onJump(jumpTo, true);
     setJumpTo(undefined);
   }, [jumpTo, onJump]);
   // 跳到第 i 处并收起列表；越界时绕回另一头。
-  const go = (i: number) => {
+  const go = (i: number, keepFocus = false) => {
     const hits = result?.hits;
     if (!hits?.length) return;
     const k = (i + hits.length) % hits.length;
     setActive(k);
     setOpen(false);
-    onJump(hits[k]!);
+    onJump(hits[k]!, keepFocus);
   };
   const mark = (s: string) => <mark className="rounded-sm bg-amber-200 px-0.5 text-foreground dark:bg-amber-500/40">{s}</mark>;
 
@@ -160,8 +161,7 @@ export function TextSearch({
               title="记成一条替换规则，每次整理时执行"
               disabled={replace.disabled || tooLong || replacement === submitted || duplicate}
               onClick={() => {
-                replace.onReplaceAll(submitted, replacement, result!.total);
-                setReplacedAll({ query: submitted, count: result!.total });
+                if (replace.onReplaceAll(submitted, replacement)) setReplacedAll({ query: submitted, count: result!.total });
               }}
             >
               全部替换（{result!.total.toLocaleString()} 处）
@@ -187,14 +187,15 @@ export function TextSearch({
                 : `没有找到「${submitted}」`
               : active === undefined
                 ? `找到 ${result.total.toLocaleString()} 处`
-                : `第 ${(active + 1).toLocaleString()} / ${result.total.toLocaleString()} 处`}
+                : // 超过列出的上限时只能逐处走前 hits.length 处，分母用它，另写总数。
+                  `第 ${(active + 1).toLocaleString()} / ${result.hits.length.toLocaleString()} 处${result.total > result.hits.length ? `（共 ${result.total.toLocaleString()} 处）` : ""}`}
           </p>
           {result.hits.length > 0 && (
             <>
-              <Button size="icon-sm" variant="ghost" className="pointer-coarse:size-11" aria-label="上一处" onClick={() => go((active ?? 0) - 1)}>
+              <Button size="icon-sm" variant="ghost" className="pointer-coarse:size-11" aria-label="上一处" onClick={() => go((active ?? 0) - 1, true)}>
                 <ChevronUpIcon aria-hidden />
               </Button>
-              <Button size="icon-sm" variant="ghost" className="pointer-coarse:size-11" aria-label="下一处" onClick={() => go(active === undefined ? 0 : active + 1)}>
+              <Button size="icon-sm" variant="ghost" className="pointer-coarse:size-11" aria-label="下一处" onClick={() => go(active === undefined ? 0 : active + 1, true)}>
                 <ChevronDownIcon aria-hidden />
               </Button>
               <Button size="sm" variant="ghost" className="pointer-coarse:h-11" onClick={() => setOpen(true)}>
@@ -216,9 +217,7 @@ export function TextSearch({
             <XIcon aria-hidden className="size-4" />
           </button>
           <p aria-live="polite" className="border-b px-3 py-2 pr-10 text-muted-foreground">
-            {result.total === 0
-              ? `没有找到「${submitted}」`
-              : `找到 ${result.total.toLocaleString()} 处${result.total > result.hits.length ? `，只列出前 ${result.hits.length} 处` : ""}`}
+            {`找到 ${result.total.toLocaleString()} 处${result.total > result.hits.length ? `，只列出前 ${result.hits.length} 处` : ""}`}
           </p>
           {result.hits.length > 0 && (
             <ol className="max-h-60 overflow-y-auto py-1">

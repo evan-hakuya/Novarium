@@ -42,6 +42,7 @@ export function ChapterBrowser({
   noted,
   revealKey,
   revealTarget = "content",
+  revealFocus = true,
   rowActions,
 }: {
   chapters: ChapterItem[];
@@ -53,6 +54,8 @@ export function ChapterBrowser({
   revealKey?: number;
   /** 窄屏外部跳转时的目标："list" 停在章节列表并聚焦该章；"content" 打开正文（用于正文高亮行）。 */
   revealTarget?: "list" | "content";
+  /** 跳转后是否把焦点移到正文；从「上一处 / 下一处」跳时为 false，焦点留在按钮上可以连着按（#248）。 */
+  revealFocus?: boolean;
   rowActions?: (row: { kind: "chapter" | "volume"; index: number }) => MenuAction[];
 }) {
   const [own, setOwn] = useState(0);
@@ -144,7 +147,7 @@ export function ChapterBrowser({
         if (after.top < 0 || after.bottom > innerHeight) mark.scrollIntoView({ block: "nearest" });
       } else mark.scrollIntoView({ block: "center" });
       // 编辑模式下高亮在段落按钮里，焦点给这一段，按 Enter 就能改它。
-      (mark.closest<HTMLElement>("[data-line]") ?? mark).focus({ preventScroll: true });
+      if (revealFocus) (mark.closest<HTMLElement>("[data-line]") ?? mark).focus({ preventScroll: true });
       return;
     }
     // 宽屏正文自己滚动：跳到已选中的章节时 selected 不变，要在这里把正文滚回开头。
@@ -152,8 +155,8 @@ export function ChapterBrowser({
       article.scrollTo({ top: 0 });
       rootRef.current?.scrollIntoView({ block: "start" });
     } else article.scrollIntoView({ block: "start" });
-    headingRef.current?.focus({ preventScroll: true });
-  }, [revealKey, reading, revealTarget, selected]);
+    if (revealFocus) headingRef.current?.focus({ preventScroll: true });
+  }, [revealKey, reading, revealTarget, revealFocus, selected]);
 
   return (
     <div
