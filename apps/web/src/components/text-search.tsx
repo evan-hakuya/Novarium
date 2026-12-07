@@ -151,7 +151,8 @@ export function TextSearch({
               // 清空输入框（含搜索框自带的清除按钮）时收起结果。
               if (!e.target.value) setSubmitted("");
             }}
-            className="max-w-sm pointer-coarse:h-11"
+            // 编辑时宽屏工具栏挤，留出能看清搜索词的宽度（#274）。
+            className="max-w-sm min-w-40 pointer-coarse:h-11"
           />
           <Button type="submit" variant="outline" className="pointer-coarse:h-11" disabled={!query.trim()}>
             <SearchIcon aria-hidden />

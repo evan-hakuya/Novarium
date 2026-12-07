@@ -779,6 +779,8 @@ function EditableText({
                 onChange={(e) => setEditing({ index: i, draft: e.target.value })}
                 onKeyDown={onKeyDown}
                 className="field-sizing-content min-h-16 w-full resize-none rounded-md border bg-background px-2 py-1 leading-8 outline-none focus-visible:ring-3 focus-visible:ring-ring/50 dark:bg-input/30"
+                // 输入框里的文字去掉了段首空白，用首行缩进补回，打开时文字不往左跳（#274）。全角空格算 1 字宽，其余算半个。
+                style={{ textIndent: `${[...(lines[i]!.match(/^\s*/)?.[0] ?? "")].reduce((w, c) => w + (c === "\u3000" ? 1 : 0.5), 0)}em` }}
               />
               <div className="flex flex-wrap items-center gap-2">
                 {/* 按下时不让输入框失焦：失焦会按「保存」处理，点「取消」就来不及了。 */}

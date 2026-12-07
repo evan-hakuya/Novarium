@@ -252,7 +252,10 @@ export function PreviewBrowser({
     return [
       { label: "重命名", disabled: off, onSelect: () => rename(chapter.notice ? "notice" : "chapter") },
       { label: "取消分章（并入上一章）", disabled: off, onSelect: () => set("body") },
-      { label: "设为作者公告", disabled: off || chapter.notice, onSelect: () => set("notice") },
+      // 作者公告章节给出反向的操作，不放一个灰掉的「设为作者公告」（#274）。
+      chapter.notice
+        ? { label: "设为章节", disabled: off, onSelect: () => set("chapter") }
+        : { label: "设为作者公告", disabled: off, onSelect: () => set("notice") },
       { label: "设为分卷", disabled: off, onSelect: () => set("volume") },
     ];
   };
@@ -333,7 +336,7 @@ export function PreviewBrowser({
       aria-live={status?.error ? undefined : "polite"}
       title={status?.text}
       // 宽屏固定宽度、最多两行（两行小字不高于按钮），长消息不再截成一行，工具栏也不随文字长短换行跳动（#260）。
-      className={cn("min-w-0 text-xs text-muted-foreground", status?.error ? "text-destructive" : "md:line-clamp-2 md:w-56")}
+      className={cn("min-w-0 text-xs text-muted-foreground", status?.error ? "text-destructive" : "md:line-clamp-2 md:w-40")}
     >
       {disabled ? "整理中…" : status?.text}
     </span>
@@ -475,7 +478,7 @@ export function PreviewBrowser({
         // 正文前面少占一行（#249、#256）。进入编辑时滚到这里。
         <div ref={phoneBarRef} className="sticky top-0 z-20 -mx-6 -my-2 flex min-h-12 items-center gap-1 border-b bg-background/95 px-6 py-1.5 backdrop-blur md:hidden">
           {editToggle()}
-          <Button variant="outline" size="icon" className="w-auto px-2 pointer-coarse:h-11" aria-label={`修改记录 (${entries.length})`} onClick={() => setHistoryOpen(true)}>
+          <Button variant="outline" size="icon" className="w-auto gap-1 px-2 pointer-coarse:h-11" aria-label={`修改记录 (${entries.length})`} onClick={() => setHistoryOpen(true)}>
             <HistoryIcon aria-hidden />
             {/* 只有图标和数字看不懂，写出「记录」（#268）。 */}
             记录 {entries.length}
@@ -523,7 +526,7 @@ export function PreviewBrowser({
           </div>
         )}
         {!editing && editable && entries.length > 0 && (
-          <p className="self-center text-xs text-muted-foreground">{entries.length} 条修改，{applyLabel}后生效</p>
+          <p className="self-center text-xs whitespace-nowrap text-muted-foreground">{entries.length} 条修改，{applyLabel}后生效</p>
         )}
         {/* 宽屏编辑时用竖线分出三组：编辑与修改记录、查找替换、撤销与保存（#270）。 */}
         {editing && <div aria-hidden className="h-6 w-px self-center bg-border max-md:hidden" />}
@@ -574,7 +577,7 @@ export function PreviewBrowser({
         <div className="flex items-center gap-1 text-xs text-muted-foreground">
           <p>
             {touch
-              ? "点一段修改 · 点章节旁的「⋯」打开菜单"
+              ? "点一段修改 · 选中文字可设为标题 · 点章节旁的「⋯」打开菜单"
               : "点一段修改；选中文字可设为章节、分卷或作者公告；章节列表中右键或点「⋯」重命名、取消分章。"}
           </p>
           <Popover.Root>

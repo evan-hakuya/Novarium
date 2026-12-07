@@ -1021,10 +1021,20 @@ test("edit mode edits, splits and deletes paragraphs, blocks on orphaned edits, 
   await expect(toggle).toHaveAttribute("aria-pressed", "true");
   // 编辑时按钮写动作「退出编辑」，读屏名字仍是「编辑」（#260、#268）。
   await expect(toggle).toHaveText("退出编辑");
+  // 宽屏编辑工具栏一行放得下，搜索框不被挤窄（#274）。
+  expect((await page.getByRole("searchbox", { name: "搜索章节标题和正文" }).boundingBox())!.width).toBeGreaterThanOrEqual(160);
+  // 进入编辑时页面在滚动：同一时刻量两个按钮的顶边。
+  const tops = await page.evaluate(() =>
+    ["[data-edit-toggle]", "button[aria-describedby='import-status']"].map((s) => [...document.querySelectorAll<HTMLElement>(s)].find((el) => el.offsetParent)!.getBoundingClientRect().top),
+  );
+  expect(Math.abs(tops[0]! - tops[1]!)).toBeLessThan(4);
   const field = article.getByRole("textbox", { name: "修改这一段" });
 
   // 改一段并拆成两段（Shift+Enter 在输入框中换行），Enter 保存。
+  // 输入框保留段首缩进（#274）。段首有没有空白取决于默认整理选项（别的测试可能改过），按这一段实际的来。
+  const lead = await article.getByRole("button", { name: /第一段。/ }).evaluate((el) => /^\s/.test(el.textContent ?? ""));
   await article.getByRole("button", { name: /第一段。/ }).click();
+  await expect(field).toHaveCSS("text-indent", lead ? /^[1-9]/ : "0px");
   // 字数离上限远时不显示（#260）。
   await expect(article.getByText("/10,000 字", { exact: false })).toHaveCount(0);
   await field.fill("改过的一段。");
@@ -1239,6 +1249,12 @@ test("edit menus rename, cancel and set kinds from the chapter list, and the sel
   await page.keyboard.press("Shift+F10");
   await menuItem("设为作者公告").click();
   await expect(list.getByRole("button", { name: /^第一章 开端.*作者公告/ })).toBeVisible({ timeout: 30_000 });
+  // 作者公告章节的菜单给出「设为章节」，不放灰掉的「设为作者公告」（#274）。
+  await row("第一章 开端").focus();
+  await page.keyboard.press("Shift+F10");
+  await expect(menuItem("设为作者公告")).toHaveCount(0);
+  await expect(menuItem("设为章节")).toBeVisible();
+  await page.keyboard.press("Escape");
 
   // 卷名行：取消分卷后，这一卷的章节并入上一卷。
   // 卷首有了正文（原来的第三章标题行），多出一个同名的卷首章节；卷名行在前。
@@ -1289,7 +1305,7 @@ test("a long press on a chapter row opens its menu on a phone", async ({ browser
   await page.getByRole("button", { name: "编辑", exact: true }).click();
   await expect(page.getByText("整理选项", { exact: true }).locator("xpath=ancestor::details")).not.toHaveAttribute("open");
   // 触屏上的提示只写点「⋯」，不写右键和快捷键（#242、#256）。
-  await expect(page.getByText("点一段修改 · 点章节旁的「⋯」打开菜单")).toBeVisible();
+  await expect(page.getByText("点一段修改 · 选中文字可设为标题 · 点章节旁的「⋯」打开菜单")).toBeVisible();
   await expect(page.getByText("右键", { exact: false })).toHaveCount(0);
   // 编辑开关、修改记录、撤销并在一条吸顶小栏里，章节列表从屏幕上半部开始（#256）。
   // 量到吸顶小栏顶部的距离：进入编辑时页面滚到小栏，短页面滚不动时用相对距离。
@@ -1721,4 +1737,6 @@ test("undo/redo manual edits, and the edit history drawer lists, jumps, restores
   // 退出编辑后写明修改还没生效（#268）。
   await page.getByRole("button", { name: "编辑", exact: true }).click();
   await expect(page.getByText("1 条修改，导入这本书后生效")).toBeVisible();
+  // 一行写完，不折成窄列（#274）。
+  expect((await page.getByText("1 条修改，导入这本书后生效").boundingBox())!.height).toBeLessThan(24);
 });
