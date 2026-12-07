@@ -100,6 +100,7 @@ export function PreviewBrowser({
   // 编辑工具栏上固定位置的状态：刚做了什么、整理中、达到上限（#241）。读屏会读出变化。
   const [status, setStatus] = useState<{ text: string; error?: boolean } | null>(null);
   const toolbarRef = useRef<HTMLDivElement>(null);
+  const phoneBarRef = useRef<HTMLDivElement>(null);
   useBarHeight(toolbarRef, editing, "--edit-bar-h");
   // 提示按指针类型写：触屏上没有右键和快捷键（#242）。
   const touch = matchMedia("(pointer: coarse)").matches;
@@ -219,7 +220,8 @@ export function PreviewBrowser({
   useEffect(() => {
     if (!editing) return;
     let frame = requestAnimationFrame(() => {
-      frame = requestAnimationFrame(() => toolbarRef.current?.scrollIntoView({ block: "start" }));
+      // 手机上滚到吸顶小栏（它在工具栏上方），宽屏滚到工具栏；隐藏的那个没有 offsetParent。
+      frame = requestAnimationFrame(() => (phoneBarRef.current?.offsetParent ? phoneBarRef : toolbarRef).current?.scrollIntoView({ block: "start" }));
     });
     return () => cancelAnimationFrame(frame);
   }, [editing]);
@@ -269,6 +271,31 @@ export function PreviewBrowser({
       </>
     );
   };
+
+  const editToggle = (className?: string | false) => (
+    <Button
+      variant={editing ? "default" : "outline"}
+      className={cn("pointer-coarse:h-11", className)}
+      aria-pressed={editing}
+      // 读屏名字固定为「编辑」，按下状态由 aria-pressed 表达；「编辑中」只是看得见的文字。
+      aria-label="编辑"
+      data-edit-toggle
+      onClick={() => {
+        setEditing(!editing);
+        setStatus(null);
+        // 手机上开关在工具栏与吸顶小栏之间换位置：焦点跟到看得见的那个，键盘和读屏不用从头找（#256）。
+        // 只在焦点真的丢了（落在 body 或隐藏的元素上）时才移，不抢走之后已经放到别处的焦点。
+        requestAnimationFrame(() => {
+          const active = document.activeElement as HTMLElement | null;
+          if (active && active !== document.body && active.offsetParent) return;
+          [...document.querySelectorAll<HTMLElement>("[data-edit-toggle]")].find((el) => el.offsetParent)?.focus({ preventScroll: true });
+        });
+      }}
+    >
+      <PencilIcon aria-hidden />
+      {editing ? "编辑中" : "编辑"}
+    </Button>
+  );
 
   return (
     <div className="flex flex-col gap-4">
@@ -326,29 +353,29 @@ export function PreviewBrowser({
         disabled={disabled}
       />
       )}
+      {editing && (
+        // 手机上编辑开关、修改记录、状态、撤销、重做与保存并成一条吸顶小栏：看章节列表和看正文时都在眼前，
+        // 正文前面少占一行（#249、#256）。进入编辑时滚到这里。
+        <div ref={phoneBarRef} className="sticky top-0 z-20 -mx-6 -my-2 flex min-h-12 items-center gap-1 border-b bg-background/95 px-6 py-1.5 backdrop-blur md:hidden">
+          {editToggle()}
+          <Button variant="outline" size="icon" className="w-auto px-2 pointer-coarse:h-11" aria-label={`修改记录 (${entries.length})`} onClick={() => setHistoryOpen(true)}>
+            <HistoryIcon aria-hidden />
+            {entries.length}
+          </Button>
+          {/* 普通状态最多两行；错误和失效提醒不截断，「查看」按钮要够得着。 */}
+          <div className={cn("min-w-0 flex-1", !(status?.error || orphans.length) && "line-clamp-2")}>{statusText}</div>
+          {undoRedo("icon")}
+          {saveAction}
+        </div>
+      )}
       {/* 编辑工具栏：编辑开关、搜索替换、撤销重做与状态。编辑时在宽屏吸顶，进入编辑时滚到这里（#241）。 */}
       <div
         ref={toolbarRef}
         className={cn("flex scroll-mt-2 flex-wrap items-start gap-2", editing && "md:sticky md:top-0 md:z-20 md:-mx-2 md:bg-background md:px-2 md:py-2")}
       >
-        {editable && (
-          <Button
-            variant={editing ? "default" : "outline"}
-            className="pointer-coarse:h-11"
-            aria-pressed={editing}
-            // 读屏名字固定为「编辑」，按下状态由 aria-pressed 表达；「编辑中」只是看得见的文字。
-            aria-label="编辑"
-            onClick={() => {
-              setEditing(!editing);
-              setStatus(null);
-            }}
-          >
-            <PencilIcon aria-hidden />
-            {editing ? "编辑中" : "编辑"}
-          </Button>
-        )}
+        {editable && editToggle(editing && "max-md:hidden")}
         {editable && (editing || entries.length > 0) && (
-          <Button variant="outline" className="pointer-coarse:h-11" onClick={() => setHistoryOpen(true)}>
+          <Button variant="outline" className={cn("pointer-coarse:h-11", editing && "max-md:hidden")} onClick={() => setHistoryOpen(true)}>
             <HistoryIcon aria-hidden />
             修改记录 ({entries.length})
           </Button>
@@ -396,7 +423,7 @@ export function PreviewBrowser({
         <div className="flex items-center gap-1 text-xs text-muted-foreground">
           <p>
             {touch
-              ? "点一段修改；选中文字可设为章节、分卷或作者公告；长按章节列表中的章节或卷名打开菜单。"
+              ? "点一段修改 · 点章节旁的「⋯」打开菜单"
               : "点一段修改；选中文字可设为章节、分卷或作者公告；章节列表中右键或点「⋯」重命名、取消分章。"}
           </p>
           <Popover.Root>
@@ -422,14 +449,6 @@ export function PreviewBrowser({
               </Popover.Content>
             </Popover.Portal>
           </Popover.Root>
-        </div>
-      )}
-      {editing && (
-        // 手机上状态、撤销、重做与保存放在一条吸顶小栏里：看章节列表和看正文时都在眼前（#249）。
-        <div className="sticky top-0 z-20 -mx-6 -my-2 flex min-h-12 items-center gap-1 border-b bg-background/95 px-6 py-1.5 backdrop-blur md:hidden">
-          <div className="min-w-0 flex-1">{statusText}</div>
-          {undoRedo("icon")}
-          {saveAction}
         </div>
       )}
       <ChapterBrowser
