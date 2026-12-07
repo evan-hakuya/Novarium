@@ -100,13 +100,16 @@ export function TextSearch({
   const ownHit = active !== undefined && own.has(active);
   const blocked = !!replace && !!hit && !ownHit && !replace.canReplace(hit, submitted, replacement);
   // 还没选中一处时：「替换并查找下一个」先跳到第一处可替换的，「替换」写明要先选一处（#270）。
-  const pickFirst = !!replace && !hit && !!result && result.total > 0 && replaceable > 0;
-  const firstReplaceable = () => {
-    const n = result?.hits.length ?? 0;
-    let i = resume ?? 0;
-    for (let step = 0; step < n && own.has(i % n); step++) i++;
-    return n ? i % n : 0;
-  };
+  // 从接着走的位置往后找列出的结果中第一处能替换的（跳过已是替换词一部分的、前言这类不能换的）；没有时为 -1。
+  const firstReplaceable = (() => {
+    const hits = replace && !hit && result ? result.hits : [];
+    for (let step = 0; step < hits.length; step++) {
+      const i = ((resume ?? 0) + step) % hits.length;
+      if (!own.has(i) && replace!.canReplace(hits[i]!, submitted, replacement)) return i;
+    }
+    return -1;
+  })();
+  const pickFirst = !!replace && !replace.disabled && firstReplaceable >= 0;
   const mark = (s: string) => <mark className="rounded-sm bg-amber-200 px-0.5 text-foreground dark:bg-amber-500/40">{s}</mark>;
 
   return (
@@ -240,7 +243,7 @@ export function TextSearch({
                   className="pointer-coarse:h-11 max-md:flex-1"
                   disabled={replace.disabled || (pickFirst ? false : !hit || blocked || ownHit || replacement === submitted)}
                   onClick={() => {
-                    if (pickFirst) return go(firstReplaceable(), true);
+                    if (pickFirst) return go(firstReplaceable, true);
                     if (!replace.onReplace(hit!, submitted, replacement)) return;
                     // 换完这一处就从结果中消失，下一处顶到同一个序号；替换词里还含查找词时，这一处仍在但已不可替换，会被跳过。
                     setNext({ index: active!, jump: true });

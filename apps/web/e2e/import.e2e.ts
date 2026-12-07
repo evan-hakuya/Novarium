@@ -1098,6 +1098,10 @@ test("edit mode edits, splits and deletes paragraphs, blocks on orphaned edits, 
   // 手机上「替换为」独占一行，不挤在窄列里（#270）。
   await page.getByRole("searchbox", { name: "搜索章节标题和正文" }).fill("段");
   await page.getByRole("searchbox", { name: "搜索章节标题和正文" }).press("Enter");
+  // 结果浮层在替换栏下方，不盖住它（#270）。
+  const replaceBox = (await page.getByRole("button", { name: /^全部替换/ }).boundingBox())!;
+  const popover = page.getByRole("button", { name: "收起搜索结果" }).locator("..");
+  expect((await popover.boundingBox())!.y).toBeGreaterThanOrEqual(replaceBox.y + replaceBox.height);
   await page.getByRole("button", { name: "收起搜索结果" }).click();
   expect((await page.getByRole("textbox", { name: "替换为" }).boundingBox())!.width).toBeGreaterThan(300);
   await page.getByRole("searchbox", { name: "搜索章节标题和正文" }).fill("");
