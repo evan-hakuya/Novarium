@@ -114,6 +114,8 @@ export function PreviewBrowser({
   }, [editing, onEditingChange]);
   // 「修改记录」抽屉。
   const [historyOpen, setHistoryOpen] = useState(false);
+  // 从「查看用量」打开时，用量不到 80% 也写出来；关掉抽屉就不再显示（#269）。
+  const [usageAsked, setUsageAsked] = useState(false);
   // 从抽屉跳转时，关闭抽屉不把焦点还给「修改记录」按钮，焦点留给跳到的那一段。
   const jumpingFromHistory = useRef(false);
   // 编辑工具栏上固定位置的状态：刚做了什么、整理中、达到上限（#241）。读屏会读出变化。
@@ -216,8 +218,7 @@ export function PreviewBrowser({
   const usage = historyOpen
     ? Math.max(options.textEdits.length / MAX_TEXT_EDITS, options.replaceRules.length / MAX_REPLACE_RULES, manualEditBytes(options) / MAX_MANUAL_EDIT_BYTES)
     : 0;
-  // 刚因上限失败、从「查看用量」打开时也显示用量（#269）。
-  const nearLimit = usage >= 0.8 || !!status?.limit;
+  const nearLimit = usage >= 0.8 || usageAsked;
   const usageFull = usage >= 1;
   const jumpToLine = (line: { text: string; occurrence: number }) => {
     const order = chapterOfLine(version, line.text, line.occurrence);
@@ -339,7 +340,12 @@ export function PreviewBrowser({
   );
   // 上限错误给出下一步：打开修改记录看用量、还原用不着的修改（#269）。
   const statusLimit = !disabled && status?.limit ? (
-    <Button size="xs" variant="outline" className="shrink-0 pointer-coarse:h-11" onClick={() => setHistoryOpen(true)}>
+    <Button size="xs" variant="outline" className="shrink-0 pointer-coarse:h-11"
+      onClick={() => {
+        setUsageAsked(true);
+        setHistoryOpen(true);
+      }}
+    >
       查看用量
     </Button>
   ) : null;
@@ -477,7 +483,7 @@ export function PreviewBrowser({
           {/* 普通状态最多两行；错误和失效提醒不截断，「查看」按钮要够得着。 */}
           <div className={cn("min-w-0 flex-1", !(status?.error || orphans.length) && "line-clamp-2")}>{statusText}</div>
           {statusFind}
-            {statusLimit}
+          {statusLimit}
           {undoRedo("icon")}
           {saveAction}
         </div>
@@ -618,6 +624,7 @@ export function PreviewBrowser({
             editDisabled={disabled}
             edited={edited}
             onUndo={canUndo ? undo : undefined}
+            undoToken={history}
             onEditLine={
               editing
                 ? (line, k, next, auto) => {
@@ -643,7 +650,13 @@ export function PreviewBrowser({
         )}
       />
       {/* 修改记录：每次操作一条，显示改动处，可以跳转和还原（#243）。宽屏从右侧滑出，窄屏占满。 */}
-      <Dialog open={historyOpen} onOpenChange={setHistoryOpen}>
+      <Dialog
+        open={historyOpen}
+        onOpenChange={(open) => {
+          setHistoryOpen(open);
+          if (!open) setUsageAsked(false);
+        }}
+      >
         <DialogContent
           onCloseAutoFocus={(e) => {
             if (!jumpingFromHistory.current) return;

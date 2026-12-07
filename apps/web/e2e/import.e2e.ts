@@ -1557,6 +1557,14 @@ test("keyboard only: set a paragraph, or the part selected in the edit box, as a
   await note.getByRole("button", { name: "撤销" }).click();
   await expect(article.getByRole("button", { name: /^他推开门。/ })).toBeVisible({ timeout: 30_000 });
   await expect(note).toHaveCount(0);
+  // 再自动保存一次，改用工具栏撤销：这一段旁的撤销随之消失，不会再退一步（#269）。
+  await article.getByRole("button", { name: /^他推开门。/ }).click();
+  await field.fill("他推开了门。");
+  await page.getByRole("searchbox", { name: "搜索章节标题和正文" }).click();
+  await expect(note).toContainText("已自动保存这一段", { timeout: 30_000 });
+  await page.getByRole("button", { name: "撤销上一步" }).filter({ visible: true }).click();
+  await expect(article.getByRole("button", { name: /^他推开门。/ })).toBeVisible({ timeout: 30_000 });
+  await expect(note).toHaveCount(0);
 });
 
 test("the edit limit error opens the usage in the history drawer (#269)", async ({ page }) => {
