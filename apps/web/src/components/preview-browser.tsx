@@ -118,7 +118,7 @@ export function PreviewBrowser({
   const jumpingFromHistory = useRef(false);
   // 编辑工具栏上固定位置的状态：刚做了什么、整理中、达到上限（#241）。读屏会读出变化。
   // find：刚设为标题的那一行，状态旁给「查看」跳过去（#263）。
-  const [status, setStatus] = useState<{ text: string; error?: boolean; find?: string } | null>(null);
+  const [status, setStatus] = useState<{ text: string; error?: boolean; find?: string; limit?: boolean } | null>(null);
   const toolbarRef = useRef<HTMLDivElement>(null);
   const phoneBarRef = useRef<HTMLDivElement>(null);
   useBarHeight(toolbarRef, editing, "--edit-bar-h");
@@ -132,7 +132,7 @@ export function PreviewBrowser({
   /** 记录一次手动修改（一步，可撤销）；达到上限时提示，不记录。 */
   const apply = (next: ProcessOptions | null, done: string, find?: string): boolean => {
     if (!next) {
-      setStatus({ text: `${EDIT_LIMIT_TEXT}，这次修改没有记录。`, error: true });
+      setStatus({ text: `${EDIT_LIMIT_TEXT}，这次修改没有记录。`, error: true, limit: true });
       return false;
     }
     // 没有变化（如全部替换一处也换不了）不记成一步。
@@ -216,7 +216,8 @@ export function PreviewBrowser({
   const usage = historyOpen
     ? Math.max(options.textEdits.length / MAX_TEXT_EDITS, options.replaceRules.length / MAX_REPLACE_RULES, manualEditBytes(options) / MAX_MANUAL_EDIT_BYTES)
     : 0;
-  const nearLimit = usage >= 0.8;
+  // 刚因上限失败、从「查看用量」打开时也显示用量（#269）。
+  const nearLimit = usage >= 0.8 || !!status?.limit;
   const usageFull = usage >= 1;
   const jumpToLine = (line: { text: string; occurrence: number }) => {
     const order = chapterOfLine(version, line.text, line.occurrence);
@@ -336,6 +337,12 @@ export function PreviewBrowser({
       {disabled ? "整理中…" : status?.text}
     </span>
   );
+  // 上限错误给出下一步：打开修改记录看用量、还原用不着的修改（#269）。
+  const statusLimit = !disabled && status?.limit ? (
+    <Button size="xs" variant="outline" className="shrink-0 pointer-coarse:h-11" onClick={() => setHistoryOpen(true)}>
+      查看用量
+    </Button>
+  ) : null;
   const statusFind = !disabled && status?.find && !orphans.length ? (
     // shortcut: 跳到这段文字第一次出现的位置，同一行出现多次时可能不是刚设的那一处；真遇到再带上 occurrence。
     <Button size="xs" variant="outline" className="pointer-coarse:h-11" onClick={() => jumpToLine({ text: status.find!, occurrence: 0 })}>
@@ -470,6 +477,7 @@ export function PreviewBrowser({
           {/* 普通状态最多两行；错误和失效提醒不截断，「查看」按钮要够得着。 */}
           <div className={cn("min-w-0 flex-1", !(status?.error || orphans.length) && "line-clamp-2")}>{statusText}</div>
           {statusFind}
+            {statusLimit}
           {undoRedo("icon")}
           {saveAction}
         </div>
@@ -547,6 +555,7 @@ export function PreviewBrowser({
             {undoRedo("default")}
             {statusText}
             {statusFind}
+            {statusLimit}
             {saveAction}
           </div>
         )}
@@ -608,6 +617,7 @@ export function PreviewBrowser({
             highlight={target?.order === c.order ? target.line : undefined}
             editDisabled={disabled}
             edited={edited}
+            onUndo={canUndo ? undo : undefined}
             onEditLine={
               editing
                 ? (line, k, next, auto) => {
@@ -647,7 +657,7 @@ export function PreviewBrowser({
             {/* 用量平时不显示，接近上限（80%）时才写出来（#260）。 */}
             {nearLimit && (
               <span className="block text-amber-700 dark:text-amber-400">
-                {usageFull ? "已达上限" : "接近上限"}：正文修改 {options.textEdits.length.toLocaleString()} / {MAX_TEXT_EDITS.toLocaleString()} · 替换规则{" "}
+                {usageFull ? "已达上限" : usage < 0.8 ? "这次修改会超出上限" : "接近上限"}：正文修改 {options.textEdits.length.toLocaleString()} / {MAX_TEXT_EDITS.toLocaleString()} · 替换规则{" "}
                 {options.replaceRules.length.toLocaleString()} / {MAX_REPLACE_RULES.toLocaleString()} · 合计{" "}
                 {Math.ceil(manualEditBytes(options) / 1000).toLocaleString()} / {(MAX_MANUAL_EDIT_BYTES / 1000).toLocaleString()} KB
               </span>

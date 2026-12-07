@@ -1551,6 +1551,31 @@ test("keyboard only: set a paragraph, or the part selected in the edit box, as a
   await field.fill("他推开了门。");
   await page.getByRole("searchbox", { name: "搜索章节标题和正文" }).click();
   await expect(page.getByRole("status", { name: "编辑状态" }).filter({ visible: true })).toHaveText("已自动保存「第一章 开端」中的一段，可撤销");
+  // 这一段旁边也写明，并能直接撤销（#269）。
+  const note = article.locator("[data-auto-saved]");
+  await expect(note).toContainText("已自动保存这一段");
+  await note.getByRole("button", { name: "撤销" }).click();
+  await expect(article.getByRole("button", { name: /^他推开门。/ })).toBeVisible({ timeout: 30_000 });
+  await expect(note).toHaveCount(0);
+});
+
+test("the edit limit error opens the usage in the history drawer (#269)", async ({ page }) => {
+  // 全部替换要记的处数超过正文修改的上限：一处也不记，报错并给出「查看用量」。
+  const text = ["第一章 开端", ...Array.from({ length: 5001 }, (_, i) => `　　第${i}行广告。`)].join("\n");
+  await login(page);
+  await page.goto("/import");
+  await page.locator("#file").setInputFiles({ name: "上限测试.txt", mimeType: "text/plain", buffer: Buffer.from(text) });
+  await expect(page.getByText("1 章 · 整理后")).toBeVisible({ timeout: 60_000 });
+  await page.getByRole("button", { name: "编辑", exact: true }).click();
+  await page.getByRole("searchbox", { name: "搜索章节标题和正文" }).fill("广告");
+  await page.getByRole("searchbox", { name: "搜索章节标题和正文" }).press("Enter");
+  await page.getByRole("button", { name: "收起搜索结果" }).click();
+  await page.getByRole("textbox", { name: "替换为" }).fill("");
+  await page.getByRole("button", { name: /^全部替换/ }).click();
+  const error = page.getByRole("alert").filter({ hasText: "手动修改已达上限" }).filter({ visible: true });
+  await expect(error).toBeVisible({ timeout: 60_000 });
+  await page.getByRole("button", { name: "查看用量" }).filter({ visible: true }).click();
+  await expect(page.getByRole("dialog", { name: "修改记录" })).toContainText("这次修改会超出上限：正文修改 0 / 5,000");
 });
 
 test("undo/redo manual edits, and the edit history drawer lists, jumps, restores and shows usage", async ({ page }) => {
