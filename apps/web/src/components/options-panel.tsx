@@ -42,7 +42,7 @@ export function OptionsPanel({
             <h3 id={rulesId} className="text-sm font-medium">
               替换规则 {options.replaceRules.length} / {MAX_REPLACE_RULES}
             </h3>
-            <p className="text-xs text-muted-foreground">编辑模式中「全部替换」记下的规则，每次整理时按顺序执行。</p>
+            <p className="text-xs text-muted-foreground">早期编辑模式中「全部替换」记下的规则，每次整理时按顺序执行；现在的「全部替换」逐处记成正文修改。</p>
             <ul className="flex flex-col gap-1 text-sm">
               {options.replaceRules.map((rule, i) => (
                 <li key={i} className="flex items-center justify-between gap-3">

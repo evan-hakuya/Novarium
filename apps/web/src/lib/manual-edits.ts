@@ -1,4 +1,4 @@
-import { addTextEdit, parseLineOverrideKey, setLineKind, type ChapterDraft, type LineKind, type ProcessOptions } from "@novarium/core";
+import { addTextEdit, addTextEdits, parseLineOverrideKey, setLineKind, type ChapterDraft, type LineKind, type ProcessOptions } from "@novarium/core";
 import { LINE_KIND_TEXT } from "@/lib/ai-review";
 import { chapterText, type ProcessedVersion } from "@/lib/process";
 import type { SearchHit } from "@/lib/search";
@@ -119,6 +119,70 @@ export function replaceHit(
   const k = text.slice(0, lineStart).split("\n").filter((l) => l.trim() === line).length;
   const next = raw.slice(0, hit.start - lineStart) + replacement + raw.slice(hit.end - lineStart);
   return editParagraph(options, version, chapter, line, k, next.trim());
+}
+
+/**
+ * 查找替换的「全部替换」：把搜索能找到的每一行（章节正文与章节标题）各记成一条正文修改，标题按重命名记录。
+ * 一次性操作，不记替换规则，所以不会让已有的手动修改失效（#254）。没有标题行的章节（如前言）的标题不换。
+ * 从全书末尾往前记：前面的行没动过，每条按原文的「第 N 次出现」定位都准。达到上限时返回 null，一处也不记。
+ */
+export function replaceAll(
+  options: ProcessOptions,
+  version: Pick<ProcessedVersion, "text" | "chapters">,
+  query: string,
+  replacement: string,
+): ProcessOptions | null {
+  const text = decoder.decode(version.text);
+  const trimmed = text.split("\n").map((l) => l.trim());
+  const targets = new Map<number, LineKind | undefined>();
+  let newlines = 0;
+  let pos = 0;
+  for (const chapter of version.chapters) {
+    // 本章正文第一行在全书中的行号：数 byteOffset 之前的换行（UTF-8 中换行字节不会出现在多字节字符里）。
+    for (; pos < chapter.byteOffset; pos++) if (version.text[pos] === 10) newlines++;
+    chapterText(version.text, chapter)
+      .split("\n")
+      .forEach((l, j) => l.includes(query) && targets.set(newlines + j, undefined));
+    if (!chapter.title.includes(query)) continue;
+    // 标题行是正文第一行之前最后一个非空行（同 titleLineOf）；空章节在全书末尾且没有换行结尾时，就是最后一行。
+    let t = chapter.byteOffset >= version.text.length ? newlines : newlines - 1;
+    while (t >= 0 && !trimmed[t]) t--;
+    if (t < 0 || trimmed[t] !== chapter.title) continue;
+    targets.set(t, chapter.title === chapter.volume ? "volume" : chapter.notice ? "notice" : "chapter");
+  }
+  // 每行在全书中是第几次出现（原文），以及换完后的文字。
+  const seen = new Map<string, number>();
+  const occurrence = trimmed.map((l) => {
+    const n = seen.get(l) ?? 0;
+    seen.set(l, n + 1);
+    return n;
+  });
+  const changed = new Map<number, string>();
+  for (const [index, kind] of targets) {
+    const to = trimmed[index]!.split(query).join(replacement).trim();
+    // 换完没有变化的不记；标题换完为空时不换，和「替换」一致。
+    if (to !== trimmed[index] && (to || !kind)) changed.set(index, to);
+  }
+  // 一处也换不了（如只命中前言这类合成标题）时不记成一步。
+  if (changed.size === 0) return options;
+  const order = [...changed.keys()].sort((a, b) => b - a);
+  let next = addTextEdits(
+    options,
+    text,
+    order.map((i) => ({ line: trimmed[i]!, occurrence: occurrence[i]!, text: changed.get(i)! })),
+  );
+  // 标题按重命名记录：再把改后的标题行设为原来的类别，次序按换完后的全书数。
+  const counts = new Map<string, number>();
+  const titles: { to: string; occurrence: number; kind: LineKind }[] = [];
+  trimmed.forEach((l, i) => {
+    const to = changed.get(i) ?? l;
+    const n = counts.get(to) ?? 0;
+    counts.set(to, n + 1);
+    const kind = targets.get(i);
+    if (kind && changed.has(i)) titles.push({ to, occurrence: n, kind });
+  });
+  for (const t of titles) if (next) next = setLineKind(next, t.to, t.occurrence, t.kind);
+  return next;
 }
 
 /**

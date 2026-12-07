@@ -10,6 +10,7 @@ import {
   orphanEdits,
   redoStep,
   renameTitle,
+  replaceAll,
   replaceHit,
   setSelectionKind,
   titleLineOf,
@@ -27,6 +28,22 @@ async function version(options = DEFAULT_PROCESS_OPTIONS) {
 }
 
 describe("undo, redo and the manual edits tab", () => {
+  it("replaceAll records one-off edits that keep earlier manual edits valid, titles as renames (#254)", async () => {
+    const v = await version();
+    // 先手动改一段，再全部替换同一个字：手动修改不失效。
+    const manual = editParagraph(DEFAULT_PROCESS_OPTIONS, v, v.chapters[1]!, "又一段。", 0, "又一好段。")!;
+    const v1 = await version(manual);
+    const next = replaceAll(manual, v1, "好", "妙")!;
+    expect(next.replaceRules).toEqual([]);
+    const v2 = await version(next);
+    expect([v2.orphans.textEdits, new TextDecoder().decode(v2.text).includes("好")]).toEqual([[], false]);
+    const body = (c: (typeof v2.chapters)[number]) => chapterText(v2.text, c).split("\n").map((l) => l.trim()).filter(Boolean);
+    expect(v2.chapters.map(body)).toEqual([["妙。"], ["妙。", "又一妙段。"]]);
+
+    const renamed = await version(replaceAll(DEFAULT_PROCESS_OPTIONS, v, "乙", "丙")!);
+    expect(renamed.chapters.map((c) => c.title)).toEqual(["第一章 甲", "第二章 丙"]);
+  });
+
   it("undo/redo a split-and-set pair as one step, keeping a later AI fix; entries list and jump", async () => {
     const v = await version();
     const step1 = setSelectionKind(DEFAULT_PROCESS_OPTIONS, v, v.chapters[1]!, "又一段。", 0, 1, 4, "chapter")!;

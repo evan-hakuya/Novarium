@@ -1,6 +1,5 @@
 import { useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import {
-  addReplaceRule,
   manualEditBytes,
   MAX_MANUAL_EDIT_BYTES,
   MAX_REPLACE_RULES,
@@ -29,6 +28,7 @@ import {
   orphanEdits,
   redoStep,
   renameTitle,
+  replaceAll,
   replaceHit,
   setSelectionKind,
   titleLineOf,
@@ -111,7 +111,7 @@ export function PreviewBrowser({
       setStatus({ text: `${EDIT_LIMIT_TEXT}，这次修改没有记录。`, error: true });
       return false;
     }
-    // 没有变化（如重复的替换规则）不记成一步。
+    // 没有变化（如全部替换一处也换不了）不记成一步。
     if (next === options) return false;
     setStatus({ text: done });
     setHistory((h) => ({ past: [...h.past, manualStep(options, next)].slice(-MAX_UNDO), future: [] }));
@@ -196,6 +196,9 @@ export function PreviewBrowser({
   const flagged = useMemo(() => pendingOrders(items.filter((i) => !isAdvisory(i))), [items]);
   const noted = useMemo(() => pendingOrders(items.filter(isAdvisory)), [items]);
   const orphans = useMemo(() => orphanEdits(options, version.orphans), [options, version.orphans]);
+  const staleKeys = useMemo(() => new Set(orphans.map((o) => o.key)), [orphans]);
+  // 失效说明在工具栏上方，宽屏吸顶时可能已滚出视野；工具栏里的提醒点「查看」滚回去（#254）。
+  const orphansRef = useRef<HTMLHeadingElement>(null);
   const leaveNoteCount = useMemo(
     () =>
       aiAvailable
@@ -218,7 +221,24 @@ export function PreviewBrowser({
     });
     return () => cancelAnimationFrame(frame);
   }, [editing]);
-  const statusText = (
+  // 操作失败（如达到上限）优先显示，不被失效提醒盖掉。
+  const statusText = !disabled && orphans.length > 0 && !status?.error ? (
+    <span role="alert" className="flex min-w-0 items-center gap-1 text-xs text-amber-700 dark:text-amber-400">
+      <TriangleAlertIcon aria-hidden className="size-3.5 shrink-0" />
+      {orphans.length} 处手动修改失效，删除后才能保存
+      <Button
+        size="xs"
+        variant="outline"
+        className="pointer-coarse:h-11"
+        onClick={() => {
+          orphansRef.current?.scrollIntoView({ block: "start" });
+          orphansRef.current?.focus();
+        }}
+      >
+        查看
+      </Button>
+    </span>
+  ) : (
     // 上限错误是操作失败，用 alert 读出来，不截断；其余状态用 polite 的 status。
     <span
       role={status?.error ? "alert" : "status"}
@@ -252,7 +272,7 @@ export function PreviewBrowser({
     <div className="flex flex-col gap-4">
       {orphans.length > 0 && (
         <section aria-labelledby="orphan-edits" className="flex flex-col gap-2 rounded-lg border border-amber-500/50 p-3 text-sm">
-          <h3 id="orphan-edits" className="flex items-center gap-1.5 font-medium text-amber-700 dark:text-amber-400">
+          <h3 id="orphan-edits" ref={orphansRef} tabIndex={-1} className="flex scroll-mt-2 items-center gap-1.5 font-medium text-amber-700 outline-none dark:text-amber-400">
             <TriangleAlertIcon aria-hidden className="size-4" />
             失效的手动修改 {orphans.length} 处
           </h3>
@@ -346,15 +366,14 @@ export function PreviewBrowser({
                 ? {
                     disabled,
                     canReplace: (hit, query, replacement) => canReplaceHit(version, hit, query, replacement),
-                    hasRule: (find, replacement) => options.replaceRules.some((r) => r.find === find && r.replace === replacement),
                     onReplace: (hit, query, replacement) => {
                       const next = replaceHit(options, version, hit, query, replacement);
                       return next !== undefined && apply(next, "已替换 1 处");
                     },
-                    // 不写处数：规则在正文修改之前执行，预览里数出的处数不一定是规则实际换掉的。
+                    // 一次性：每处各记一条正文修改，一步撤销（#254）。
                     onReplaceAll: (query, replacement) =>
                       apply(
-                        addReplaceRule(options, { find: query, replace: replacement }),
+                        replaceAll(options, version, query, replacement),
                         replacement ? `已全部替换「${query}」为「${replacement}」` : `已全部删除「${query}」`,
                       ),
                   }
@@ -396,7 +415,7 @@ export function PreviewBrowser({
                   撤销、重做最多 {MAX_UNDO} 步，刷新页面后清空{touch ? "" : "（Ctrl+Z、Ctrl+Shift+Z）"}。已有的修改在「修改记录」中逐条查看和还原。
                 </p>
                 <p>
-                  「替换」只改选中的一处，替换后整段为空时会删除这一段。「全部替换」记成一条替换规则：每次整理时在手动修改之前执行，改不到手动修改写出的文字，可在整理选项中删除。
+                  「替换」只改选中的一处，替换后整段为空时会删除这一段。「全部替换」把现在找到的每一处都改掉，每段记成一条修改，撤销一次就全部退回。
                 </p>
               </Popover.Content>
             </Popover.Portal>
@@ -469,7 +488,10 @@ export function PreviewBrowser({
             <ul aria-label="修改记录" className="flex flex-col text-sm">
               {entries.map((e) => (
                 <li key={e.key} className="flex flex-col gap-1.5 border-b py-2.5 last:border-b-0">
-                  <span className="text-xs text-muted-foreground">{e.kind}</span>
+                  <span className="text-xs text-muted-foreground">
+                    {e.kind}
+                    {staleKeys.has(e.key) && <span className="ml-2 font-medium text-amber-700 dark:text-amber-400">失效：找不到这一行，删除后才能保存</span>}
+                  </span>
                   {e.diff ? (
                     // 只显示改动处和前后几个字：删去的划线，加上的高亮；读屏读完整的修改说明。
                     <span className="break-all whitespace-pre-wrap">
