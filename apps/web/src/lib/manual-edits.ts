@@ -163,6 +163,8 @@ export function replaceAll(
     // 换完没有变化的不记；标题换完为空时不换，和「替换」一致。
     if (to !== trimmed[index] && (to || !kind)) changed.set(index, to);
   }
+  // 一处也换不了（如只命中前言这类合成标题）时不记成一步。
+  if (changed.size === 0) return options;
   const order = [...changed.keys()].sort((a, b) => b - a);
   let next = addTextEdits(
     options,
@@ -170,13 +172,16 @@ export function replaceAll(
     order.map((i) => ({ line: trimmed[i]!, occurrence: occurrence[i]!, text: changed.get(i)! })),
   );
   // 标题按重命名记录：再把改后的标题行设为原来的类别，次序按换完后的全书数。
-  const after = trimmed.map((l, i) => changed.get(i) ?? l);
-  for (const i of order) {
+  const counts = new Map<string, number>();
+  const titles: { to: string; occurrence: number; kind: LineKind }[] = [];
+  trimmed.forEach((l, i) => {
+    const to = changed.get(i) ?? l;
+    const n = counts.get(to) ?? 0;
+    counts.set(to, n + 1);
     const kind = targets.get(i);
-    if (!next || !kind) continue;
-    const to = after[i]!;
-    next = setLineKind(next, to, after.slice(0, i).filter((l) => l === to).length, kind);
-  }
+    if (kind && changed.has(i)) titles.push({ to, occurrence: n, kind });
+  });
+  for (const t of titles) if (next) next = setLineKind(next, t.to, t.occurrence, t.kind);
   return next;
 }
 

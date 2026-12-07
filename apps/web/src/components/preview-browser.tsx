@@ -111,7 +111,7 @@ export function PreviewBrowser({
       setStatus({ text: `${EDIT_LIMIT_TEXT}，这次修改没有记录。`, error: true });
       return false;
     }
-    // 没有变化（如重复的替换规则）不记成一步。
+    // 没有变化（如全部替换一处也换不了）不记成一步。
     if (next === options) return false;
     setStatus({ text: done });
     setHistory((h) => ({ past: [...h.past, manualStep(options, next)].slice(-MAX_UNDO), future: [] }));
@@ -221,7 +221,8 @@ export function PreviewBrowser({
     });
     return () => cancelAnimationFrame(frame);
   }, [editing]);
-  const statusText = !disabled && orphans.length > 0 ? (
+  // 操作失败（如达到上限）优先显示，不被失效提醒盖掉。
+  const statusText = !disabled && orphans.length > 0 && !status?.error ? (
     <span role="alert" className="flex min-w-0 items-center gap-1 text-xs text-amber-700 dark:text-amber-400">
       <TriangleAlertIcon aria-hidden className="size-3.5 shrink-0" />
       {orphans.length} 处手动修改失效，删除后才能保存

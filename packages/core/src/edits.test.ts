@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { addReplaceRule, addTextEdit, setLineKind } from "./edits";
+import { addTextEdit, addTextEdits, setLineKind } from "./edits";
 import { lineOverrideKey, manualOverrideKey } from "./line-review";
 import {
   DEFAULT_PROCESS_OPTIONS,
@@ -202,15 +202,28 @@ describe("setLineKind", () => {
   });
 });
 
-describe("addReplaceRule", () => {
-  it("追加一条替换规则，之后每次整理都执行；到条数上限时返回 null，不合法的规则抛出", async () => {
-    const options = addReplaceRule(DEFAULT_PROCESS_OPTIONS, { find: "门", replace: "窗" })!;
-    expect(options.replaceRules).toEqual([{ find: "门", replace: "窗" }]);
-    expect(addReplaceRule(options, { find: "门", replace: "窗" })).toBe(options);
-    expect((await process(options)).text).toContain("他推开窗。");
-    const full = { ...DEFAULT_PROCESS_OPTIONS, replaceRules: Array.from({ length: MAX_REPLACE_RULES }, (_, i) => ({ find: `词${i}`, replace: "" })) };
-    expect(addReplaceRule(full, { find: "门", replace: "窗" })).toBeNull();
-    expect(() => addReplaceRule(DEFAULT_PROCESS_OPTIONS, { find: "", replace: "x" })).toThrow();
-    expect(() => addReplaceRule(DEFAULT_PROCESS_OPTIONS, { find: "a", replace: "x".repeat(MAX_REPLACE_RULE_LENGTH + 1) })).toThrow();
+describe("addTextEdits", () => {
+  it("一次记多条等同于逐条 addTextEdit：重新指向的记录、删行、改标题都一样；超上限时整批不记", async () => {
+    const options: ProcessOptions = {
+      ...DEFAULT_PROCESS_OPTIONS,
+      lineOverrides: [lineOverrideKey("notice", "……", 1), manualOverrideKey("notice", "她笑了。", 0)],
+      lineIgnores: [lineOverrideKey("chapter", "……", 1)],
+    };
+    const { text } = await processManuscript(utf8(raw), options);
+    const edits = [
+      { line: "今天停更一天。", occurrence: 0, text: "" },
+      { line: "她笑了。", occurrence: 0, text: "她哭了。" },
+      { line: "……", occurrence: 0, text: "省略" },
+      { line: "第一章 开端", occurrence: 0, text: "第一章 起点" },
+    ];
+    let one: ProcessOptions = options;
+    let current = text;
+    for (const e of edits) {
+      one = addTextEdit(one, current, e)!;
+      current = (await processManuscript(utf8(raw), one)).text;
+    }
+    expect(addTextEdits(options, text, edits)).toEqual(one);
+    const nearlyFull = { ...options, textEdits: Array.from({ length: MAX_TEXT_EDITS - 1 }, () => ({ line: "a", occurrence: 0, text: "" })) };
+    expect(addTextEdits(nearlyFull, text, edits)).toBeNull();
   });
 });
