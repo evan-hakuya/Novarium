@@ -1,4 +1,4 @@
-import { createContext, useContext, useEffect, useMemo, useRef, useState, type KeyboardEvent, type PointerEvent, type ReactNode } from "react";
+import { createContext, Fragment, useContext, useEffect, useMemo, useRef, useState, type KeyboardEvent, type PointerEvent, type ReactNode } from "react";
 import { MAX_TEXT_EDIT_LENGTH, type TitleKind } from "@novarium/core";
 import { ArrowLeftIcon, ChevronRightIcon, InfoIcon, TriangleAlertIcon } from "lucide-react";
 import { Button } from "@/components/ui/button";
@@ -351,11 +351,17 @@ export function ChapterText({
   onSetSelection,
   editDisabled,
   edited,
+  onUndo,
+  undoToken,
 }: {
   text: string;
   highlight?: string | { start: number; end: number };
   /** 编辑模式下手动改过的段（去掉首尾空白后的文字），一直标出（#268）。 */
   edited?: ReadonlySet<string>;
+  /** 自动保存后在这一段旁给出撤销（#269）。 */
+  onUndo?: () => void;
+  /** 撤销栈的当前状态：变了（又做了一步或撤销过）就不再给这一段的撤销，免得退掉别的操作。 */
+  undoToken?: unknown;
   onEditLine?: (line: string, k: number, next: string, auto?: boolean) => void;
   onSetSelection?: SetSelection;
   /** 重新整理期间暂停编辑。 */
@@ -446,6 +452,8 @@ export function ChapterText({
           onSetSelection={onSetSelection}
           disabled={editDisabled}
           edited={edited}
+          onUndo={onUndo}
+          undoToken={undoToken}
         />
         {footer}
       </div>
@@ -497,6 +505,8 @@ function EditableText({
   onSetSelection,
   disabled,
   edited,
+  onUndo,
+  undoToken,
 }: {
   text: string;
   pageStart: number;
@@ -507,6 +517,8 @@ function EditableText({
   onSetSelection?: SetSelection;
   disabled?: boolean;
   edited?: ReadonlySet<string>;
+  onUndo?: () => void;
+  undoToken?: unknown;
 }) {
   const lines = useMemo(() => text.slice(pageStart, pageEnd).split("\n"), [text, pageStart, pageEnd]);
   // 每段在 text 中的起点，用来把高亮位置换算到段内。
@@ -533,25 +545,56 @@ function EditableText({
   };
   const [editing, setEditing] = useState<{ index: number; draft: string } | null>(null);
   // 刚保存的一段：整理期间先显示新文字（#235）。整理完成时正文更新、它随之清掉；整理失败或没有发起整理时不再显示。
-  const [saved, setSaved] = useState<{ index: number; pageStart: number; draft: string } | null>(null);
+  const [saved, setSaved] = useState<{ index: number; pageStart: number; draft: string; line: string; auto: boolean; token?: unknown } | null>(null);
   // 整理完成后在刚改的一段旁短暂显示「已记录」（#242）。
-  const [recorded, setRecorded] = useState<{ index: number; pageStart: number; draft: string } | null>(null);
+  const [recorded, setRecorded] = useState<{ index: number; pageStart: number; draft: string; line: string; auto: boolean; token?: unknown } | null>(null);
   const [wasDisabled, setWasDisabled] = useState(disabled);
   if (wasDisabled !== disabled) {
     setWasDisabled(disabled);
     if (!disabled) {
-      if (saved) setRecorded(saved);
+      // 整理完成时记下撤销栈：这一步之后再有变化，就不再给这一段的撤销（#269）。
+      if (saved) setRecorded({ ...saved, token: undoToken });
       setSaved(null);
     }
   }
   useEffect(() => {
     if (!recorded) return;
-    const timer = setTimeout(() => setRecorded(null), 2000);
+    // 自动保存的提示带撤销，多留一会儿（#269）。
+    const timer = setTimeout(() => setRecorded(null), recorded.auto ? 6000 : 2000);
     return () => clearTimeout(timer);
   }, [recorded]);
   // 只在这一段确实是刚存的文字时显示：整理失败、删除或拆段后行号对不上时不显示。
   const isRecorded = (i: number) =>
-    !!recorded && recorded.index === i && recorded.pageStart === pageStart && lines[i]!.trim() === recorded.draft.trim().split("\n")[0]!.trim();
+    !!recorded && !recorded.auto && recorded.index === i && recorded.pageStart === pageStart && lines[i]!.trim() === recorded.draft.trim().split("\n")[0]!.trim();
+  // 点到别处自动保存时，在这一段旁写明并给出撤销，不用去顶栏找（#269）。删除的一段已不在，写在它原来的位置上（下一段之前）。
+  // 状态栏已经播报，这里不再用 role="status"。
+  const autoNote = (i: number, at: "before" | "after") => {
+    if (!recorded?.auto || recorded.pageStart !== pageStart || recorded.index !== i || recorded.token !== undoToken) return null;
+    const deleted = !recorded.draft.trim();
+    if (at !== (deleted ? "before" : "after")) return null;
+    // 整理失败时正文没变：改过的段文字对不上、删掉的段还在，就不显示。
+    const now = lines[i]?.trim();
+    if (deleted ? now === recorded.line : now !== recorded.draft.trim().split("\n")[0]!.trim()) return null;
+    return (
+      <p data-auto-saved className="mb-1 flex items-center gap-2 text-xs text-muted-foreground">
+        {deleted ? "已自动删除一段" : "已自动保存这一段"}
+        {onUndo && (
+          <Button
+            size="xs"
+            variant="outline"
+            className="pointer-coarse:h-11"
+            disabled={disabled}
+            onClick={() => {
+              setRecorded(null);
+              onUndo();
+            }}
+          >
+            撤销
+          </Button>
+        )}
+      </p>
+    );
+  };
   // 保存或取消后输入框卸载时还可能触发 blur；用 ref 保证一次编辑只处理一次。
   const open = useRef<number | null>(null);
   // 保存或取消后把焦点还给这一段，键盘与读屏用户不用从页面开头重新找起。
@@ -646,7 +689,7 @@ function EditableText({
     setEditing(null);
     const line = lines[editing.index]!.trim();
     if (!save || editing.draft.trim() === line) return;
-    setSaved({ ...editing, pageStart });
+    setSaved({ ...editing, pageStart, line, auto: !keepFocus });
     // keepFocus 为 false 即焦点已离开编辑框（点到别处）：告诉调用方这是自动保存（#260）。
     onEditLine(line, kOf(editing.index), editing.draft, !keepFocus);
   };
@@ -702,146 +745,150 @@ function EditableText({
 
   return (
     <div ref={box} data-editing className="relative mb-6 leading-8">
-      {lines.map((line, i) =>
-        !line.trim() ? (
-          <div key={i} className="h-8" aria-hidden />
-        ) : editing?.index === i ? (
-          <div
-            key={i}
-            data-edit-line={i}
-            // 切到别的窗口或标签页时也会失焦，这时不保存，回来后接着改；焦点离开这一块（点到页面别处）才保存，焦点留在点到的地方。
-            // 用 Tab 移到下面的按钮不算离开，键盘也能按「设为章节」等（#256）。
-            onKeyDown={(e) => {
-              // 焦点在下面的按钮上时 Esc 也取消（输入框里的 Esc 由它自己处理，这里再调一次没有作用）。
-              if (e.key !== "Escape") return;
-              e.preventDefault();
-              finish(false);
-            }}
-            onBlur={(e) => {
-              if (e.currentTarget.contains(e.relatedTarget as Node | null)) return;
-              if (!pressingButtons.current && document.hasFocus()) finish(true, false);
-            }}
-            className="-mx-2 my-1 flex scroll-mt-16 scroll-mb-40 flex-col gap-1 rounded-md border border-primary/40 bg-primary/5 px-2 py-1.5"
-          >
-            <textarea
-              ref={textarea}
-              autoFocus
-              onSelect={() => setSelectTick((n) => n + 1)}
-              aria-label="修改这一段"
-              aria-describedby="edit-paragraph-hint"
-              maxLength={MAX_TEXT_EDIT_LENGTH}
-              value={editing.draft}
-              onChange={(e) => setEditing({ index: i, draft: e.target.value })}
-              onKeyDown={onKeyDown}
-              className="field-sizing-content min-h-16 w-full resize-none rounded-md border bg-background px-2 py-1 leading-8 outline-none focus-visible:ring-3 focus-visible:ring-ring/50 dark:bg-input/30"
-            />
-            <div className="flex flex-wrap items-center gap-2">
-              {/* 按下时不让输入框失焦：失焦会按「保存」处理，点「取消」就来不及了。 */}
-              <Button
-                size="sm"
-                className="pointer-coarse:h-11"
-                onPointerDown={pressButton}
-                onPointerCancel={releaseButton}
-                onMouseDown={(e) => e.preventDefault()}
-                onClick={() => {
-                  releaseButton();
-                  finish(true);
-                }}
-              >
-                保存
-              </Button>
-              <Button
-                size="sm"
-                variant="outline"
-                className="pointer-coarse:h-11"
-                onPointerDown={pressButton}
-                onPointerCancel={releaseButton}
-                onMouseDown={(e) => e.preventDefault()}
-                onClick={() => {
-                  releaseButton();
-                  finish(false);
-                }}
-              >
-                取消
-              </Button>
-              {onSetSelection &&
-                SELECTION_KINDS.map(([kind, label]) => (
-                  <Button
-                    key={kind}
-                    size="sm"
-                    variant="ghost"
-                    className="pointer-coarse:h-11 aria-disabled:cursor-not-allowed aria-disabled:opacity-50"
-                    // 用 aria-disabled 而不是 disabled：点到它时不让输入框失焦保存，键盘也能停在它上面读到原因（#256）。
-                    aria-disabled={!editTitle || "error" in editTitle || disabled || undefined}
-                    aria-describedby="edit-paragraph-hint"
-                    title="没选文字时设整段，选了一部分时拆出这部分"
-                    onPointerDown={pressButton}
-                    onPointerCancel={releaseButton}
-                    onMouseDown={(e) => e.preventDefault()}
-                    onClick={() => {
-                      releaseButton();
-                      setEditingAs(kind);
-                    }}
-                  >
-                    {label}
-                  </Button>
-                ))}
-              <span id="edit-paragraph-hint" className="min-w-0 flex-1 text-xs leading-5 text-muted-foreground">
-                {touch ? "换行拆成多段，点别处也会保存" : "Enter 保存 · Shift+Enter 拆段 · Esc 取消"} · 清空即删除
-                {/* 字数接近上限（80%）时才显示（#260）。 */}
-                {editing.draft.length >= MAX_TEXT_EDIT_LENGTH * 0.8 &&
-                  ` · ${editing.draft.length.toLocaleString()}/${MAX_TEXT_EDIT_LENGTH.toLocaleString()} 字`}
-                {editTitle && "error" in editTitle && ` · ${editTitle.error}`}
-              </span>
+      {lines.map((line, i) => (
+        <Fragment key={i}>
+          {autoNote(i, "before")}
+          {!line.trim() ? (
+            <div className="h-8" aria-hidden />
+          ) : editing?.index === i ? (
+            <div
+              key={i}
+              data-edit-line={i}
+              // 切到别的窗口或标签页时也会失焦，这时不保存，回来后接着改；焦点离开这一块（点到页面别处）才保存，焦点留在点到的地方。
+              // 用 Tab 移到下面的按钮不算离开，键盘也能按「设为章节」等（#256）。
+              onKeyDown={(e) => {
+                // 焦点在下面的按钮上时 Esc 也取消（输入框里的 Esc 由它自己处理，这里再调一次没有作用）。
+                if (e.key !== "Escape") return;
+                e.preventDefault();
+                finish(false);
+              }}
+              onBlur={(e) => {
+                if (e.currentTarget.contains(e.relatedTarget as Node | null)) return;
+                if (!pressingButtons.current && document.hasFocus()) finish(true, false);
+              }}
+              className="-mx-2 my-1 flex scroll-mt-16 scroll-mb-40 flex-col gap-1 rounded-md border border-primary/40 bg-primary/5 px-2 py-1.5"
+            >
+              <textarea
+                ref={textarea}
+                autoFocus
+                onSelect={() => setSelectTick((n) => n + 1)}
+                aria-label="修改这一段"
+                aria-describedby="edit-paragraph-hint"
+                maxLength={MAX_TEXT_EDIT_LENGTH}
+                value={editing.draft}
+                onChange={(e) => setEditing({ index: i, draft: e.target.value })}
+                onKeyDown={onKeyDown}
+                className="field-sizing-content min-h-16 w-full resize-none rounded-md border bg-background px-2 py-1 leading-8 outline-none focus-visible:ring-3 focus-visible:ring-ring/50 dark:bg-input/30"
+              />
+              <div className="flex flex-wrap items-center gap-2">
+                {/* 按下时不让输入框失焦：失焦会按「保存」处理，点「取消」就来不及了。 */}
+                <Button
+                  size="sm"
+                  className="pointer-coarse:h-11"
+                  onPointerDown={pressButton}
+                  onPointerCancel={releaseButton}
+                  onMouseDown={(e) => e.preventDefault()}
+                  onClick={() => {
+                    releaseButton();
+                    finish(true);
+                  }}
+                >
+                  保存
+                </Button>
+                <Button
+                  size="sm"
+                  variant="outline"
+                  className="pointer-coarse:h-11"
+                  onPointerDown={pressButton}
+                  onPointerCancel={releaseButton}
+                  onMouseDown={(e) => e.preventDefault()}
+                  onClick={() => {
+                    releaseButton();
+                    finish(false);
+                  }}
+                >
+                  取消
+                </Button>
+                {onSetSelection &&
+                  SELECTION_KINDS.map(([kind, label]) => (
+                    <Button
+                      key={kind}
+                      size="sm"
+                      variant="ghost"
+                      className="pointer-coarse:h-11 aria-disabled:cursor-not-allowed aria-disabled:opacity-50"
+                      // 用 aria-disabled 而不是 disabled：点到它时不让输入框失焦保存，键盘也能停在它上面读到原因（#256）。
+                      aria-disabled={!editTitle || "error" in editTitle || disabled || undefined}
+                      aria-describedby="edit-paragraph-hint"
+                      title="没选文字时设整段，选了一部分时拆出这部分"
+                      onPointerDown={pressButton}
+                      onPointerCancel={releaseButton}
+                      onMouseDown={(e) => e.preventDefault()}
+                      onClick={() => {
+                        releaseButton();
+                        setEditingAs(kind);
+                      }}
+                    >
+                      {label}
+                    </Button>
+                  ))}
+                <span id="edit-paragraph-hint" className="min-w-0 flex-1 text-xs leading-5 text-muted-foreground">
+                  {touch ? "换行拆成多段，点别处也会保存" : "Enter 保存 · Shift+Enter 拆段 · Esc 取消"} · 清空即删除
+                  {/* 字数接近上限（80%）时才显示（#260）。 */}
+                  {editing.draft.length >= MAX_TEXT_EDIT_LENGTH * 0.8 &&
+                    ` · ${editing.draft.length.toLocaleString()}/${MAX_TEXT_EDIT_LENGTH.toLocaleString()} 字`}
+                  {editTitle && "error" in editTitle && ` · ${editTitle.error}`}
+                </span>
+              </div>
             </div>
-          </div>
-        ) : partial(i) ? (
-          <div key={i} className="whitespace-pre-wrap">
-            {line}
-          </div>
-        ) : (
-          <div
-            key={i}
-            role="button"
-            tabIndex={0}
-            data-line={i}
-            // 重新整理期间用 aria-disabled 而不是 disabled：保住焦点，整理完可以接着按 Enter 修改。
-            aria-disabled={disabled || undefined}
-            onClick={() => start(i)}
-            onKeyDown={(e) => {
-              if (e.target !== e.currentTarget || (e.key !== "Enter" && e.key !== " ")) return;
-              e.preventDefault();
-              start(i);
-            }}
-            // shortcut: 按文字认出改过的段，同文字的其他段也会标出；真有误标再按出现次序认。
-            data-edited={edited?.has(line.trim()) || undefined}
-            // 读屏也知道改过；不放进名字，名字仍是这一段的文字（#268）。
-            aria-description={edited?.has(line.trim()) ? "已修改" : undefined}
-            className="-mx-2 mb-1 block cursor-text rounded-md bg-muted/35 px-2 text-left whitespace-pre-wrap outline-none hover:bg-muted/70 focus-visible:ring-2 focus-visible:ring-ring aria-disabled:cursor-wait data-edited:bg-primary/10 data-edited:hover:bg-primary/15"
-          >
-            {disabled && saved?.index === i && saved.pageStart === pageStart ? (
-              <span className="text-muted-foreground">
-                {saved.draft.trim() || (
-                  <>
-                    <span className="line-through">{line}</span>
-                    <span className="ml-2 text-xs">（删除）</span>
-                  </>
-                )}
-                <span className="ml-2 text-xs">整理中…</span>
-              </span>
-            ) : (
-              <>
-                {withMark(line, i)}
-                {isRecorded(i) && (
-                  <span aria-hidden className="ml-2 rounded-sm bg-primary/10 px-1.5 py-0.5 align-middle text-xs text-primary">
-                    已记录
-                  </span>
-                )}
-              </>
-            )}
-          </div>
-        ),
-      )}
+          ) : partial(i) ? (
+            <div key={i} className="whitespace-pre-wrap">
+              {line}
+            </div>
+          ) : (
+            <div
+              key={i}
+              role="button"
+              tabIndex={0}
+              data-line={i}
+              // 重新整理期间用 aria-disabled 而不是 disabled：保住焦点，整理完可以接着按 Enter 修改。
+              aria-disabled={disabled || undefined}
+              onClick={() => start(i)}
+              onKeyDown={(e) => {
+                if (e.target !== e.currentTarget || (e.key !== "Enter" && e.key !== " ")) return;
+                e.preventDefault();
+                start(i);
+              }}
+              // shortcut: 按文字认出改过的段，同文字的其他段也会标出；真有误标再按出现次序认。
+              data-edited={edited?.has(line.trim()) || undefined}
+              // 读屏也知道改过；不放进名字，名字仍是这一段的文字（#268）。
+              aria-description={edited?.has(line.trim()) ? "已修改" : undefined}
+              className="-mx-2 mb-1 block cursor-text rounded-md bg-muted/35 px-2 text-left whitespace-pre-wrap outline-none hover:bg-muted/70 focus-visible:ring-2 focus-visible:ring-ring aria-disabled:cursor-wait data-edited:bg-primary/10 data-edited:hover:bg-primary/15"
+            >
+              {disabled && saved?.index === i && saved.pageStart === pageStart ? (
+                <span className="text-muted-foreground">
+                  {saved.draft.trim() || (
+                    <>
+                      <span className="line-through">{line}</span>
+                      <span className="ml-2 text-xs">（删除）</span>
+                    </>
+                  )}
+                  <span className="ml-2 text-xs">整理中…</span>
+                </span>
+              ) : (
+                <>
+                  {withMark(line, i)}
+                  {isRecorded(i) && (
+                    <span aria-hidden className="ml-2 rounded-sm bg-primary/10 px-1.5 py-0.5 align-middle text-xs text-primary">
+                      已记录
+                    </span>
+                  )}
+                </>
+              )}
+            </div>
+          )}
+          {autoNote(i, "after")}
+        </Fragment>
+      ))}
       {selection && onSetSelection && (
         // 按下工具条时不让选区消失（鼠标）；触屏上选区仍可能被清掉，由 pressingToolbar 保住工具条直到点击结束。
         <div
