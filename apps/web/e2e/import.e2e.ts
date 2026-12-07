@@ -1047,6 +1047,12 @@ test("edit mode edits, splits and deletes paragraphs, blocks on orphaned edits, 
   await expect(article.getByRole("button", { name: /改过的一段。/ })).toBeVisible();
   // 保存后焦点回到这一段；整理期间按钮只是 aria-disabled，焦点不丢。
   await expect(article.getByRole("button", { name: /改过的一段。/ })).toBeFocused();
+  // 有了修改，「前一处 / 后一处修改」也在工具栏里：最挤的时候仍是一行（#274）。
+  await expect(page.getByRole("button", { name: "后一处修改" })).toBeVisible();
+  const topsWithNav = await page.evaluate(() =>
+    ["[data-edit-toggle]", "button[aria-describedby='import-status']"].map((s) => [...document.querySelectorAll<HTMLElement>(s)].find((el) => el.offsetParent)!.getBoundingClientRect().top),
+  );
+  expect(Math.abs(topsWithNav[0]! - topsWithNav[1]!)).toBeLessThan(4);
 
   // 清空后保存删除这一段；Esc 取消不改。
   await article.getByRole("button", { name: /第二段。/ }).click();
