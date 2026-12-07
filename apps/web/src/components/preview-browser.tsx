@@ -390,7 +390,7 @@ export function PreviewBrowser({
             {orphans.map((o) => (
               <li key={o.key} className="flex items-center justify-between gap-3">
                 <span className="min-w-0 break-all">{o.text}</span>
-                <Button size="xs" variant="outline" disabled={disabled} onClick={() => onChangeOptions(o.remove(options))}>
+                <Button size="xs" variant="outline" className="pointer-coarse:h-11" disabled={disabled} onClick={() => onChangeOptions(o.remove(options))}>
                   还原
                 </Button>
               </li>

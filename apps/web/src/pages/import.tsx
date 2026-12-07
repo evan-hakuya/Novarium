@@ -545,7 +545,8 @@ export function ImportPage() {
         <nav
           ref={barRef}
           aria-label="导入步骤"
-          className="fixed inset-x-0 bottom-0 z-10 flex flex-col gap-1 border-t bg-background px-4 pt-3 pb-[max(0.75rem,env(safe-area-inset-bottom))] md:hidden"
+          // 编辑时收起步骤栏：压在正文上的只剩吸顶编辑栏与章节翻页栏；点「完成编辑」后回来（#264）。
+          className={cn("fixed inset-x-0 bottom-0 z-10 flex flex-col gap-1 border-t bg-background px-4 pt-3 pb-[max(0.75rem,env(safe-area-inset-bottom))] md:hidden", editing && "hidden")}
         >
           {(step >= 3 || processing) && blockers.length > 0 && (
             <p id="phone-step-blockers" className="text-xs text-destructive">
