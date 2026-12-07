@@ -353,7 +353,7 @@ export function ChapterText({
 }: {
   text: string;
   highlight?: string | { start: number; end: number };
-  onEditLine?: (line: string, k: number, next: string) => void;
+  onEditLine?: (line: string, k: number, next: string, auto?: boolean) => void;
   onSetSelection?: SetSelection;
   /** 重新整理期间暂停编辑。 */
   editDisabled?: boolean;
@@ -498,7 +498,7 @@ function EditableText({
   pageEnd: number;
   /** 要标出的文字在 text 中的位置（搜索结果、跳转的行），编辑模式下也标出（#243）。 */
   highlight?: { start: number; end: number };
-  onEditLine: (line: string, k: number, next: string) => void;
+  onEditLine: (line: string, k: number, next: string, auto?: boolean) => void;
   onSetSelection?: SetSelection;
   disabled?: boolean;
 }) {
@@ -554,6 +554,8 @@ function EditableText({
   // 段落输入框：读它的选区来「设为章节」等（#256）；选区变了要重新渲染。
   const textarea = useRef<HTMLTextAreaElement>(null);
   const [, setSelectTick] = useState(0);
+  // 选中文字工具条里「复制」之后短暂显示「已复制」（#260）。
+  const [copied, setCopied] = useState(false);
   // 正在按工具条：手机上点下去时选区可能先被清掉，这时保留工具条与选中的位置，点击照常生效。
   const pressingToolbar = useRef(false);
   // 正在按「保存」「取消」：触屏上 preventDefault 拦不住失焦，失焦时看到它就不按保存处理，交给按钮的点击。
@@ -637,7 +639,8 @@ function EditableText({
     const line = lines[editing.index]!.trim();
     if (!save || editing.draft.trim() === line) return;
     setSaved({ ...editing, pageStart });
-    onEditLine(line, kOf(editing.index), editing.draft);
+    // keepFocus 为 false 即焦点已离开编辑框（点到别处）：告诉调用方这是自动保存（#260）。
+    onEditLine(line, kOf(editing.index), editing.draft, !keepFocus);
   };
   // 这一段在本章正文中第几次出现。
   const kOf = (index: number) => {
@@ -776,8 +779,10 @@ function EditableText({
                   </Button>
                 ))}
               <span id="edit-paragraph-hint" className="min-w-0 flex-1 text-xs leading-5 text-muted-foreground">
-                {touch ? "换行拆成多段，点别处也会保存" : "Enter 保存 · Shift+Enter 拆段 · Esc 取消"} · 清空即删除 · {editing.draft.length.toLocaleString()}/
-                {MAX_TEXT_EDIT_LENGTH.toLocaleString()} 字
+                {touch ? "换行拆成多段，点别处也会保存" : "Enter 保存 · Shift+Enter 拆段 · Esc 取消"} · 清空即删除
+                {/* 字数接近上限（80%）时才显示（#260）。 */}
+                {editing.draft.length >= MAX_TEXT_EDIT_LENGTH * 0.8 &&
+                  ` · ${editing.draft.length.toLocaleString()}/${MAX_TEXT_EDIT_LENGTH.toLocaleString()} 字`}
                 {editTitle && "error" in editTitle && ` · ${editTitle.error}`}
               </span>
             </div>
@@ -855,8 +860,17 @@ function EditableText({
               {label}
             </Button>
           ))}
-          <Button size="xs" variant="ghost" onClick={() => void navigator.clipboard?.writeText(selection.text)}>
-            复制
+          <Button
+            size="xs"
+            variant="ghost"
+            onClick={() =>
+              void navigator.clipboard?.writeText(selection.text).then(() => {
+                setCopied(true);
+                setTimeout(() => setCopied(false), 1500);
+              })
+            }
+          >
+            {copied ? "已复制" : "复制"}
           </Button>
           {!selection.target && <span className="px-1 text-xs text-muted-foreground">只能选择一行中的文字</span>}
           {selection.target && tooLong && (

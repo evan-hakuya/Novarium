@@ -501,7 +501,8 @@ export function ImportPage() {
                 {formatBytes(version.text.byteLength)} · 原稿原样保留
                 {blockers.length > 0 && <span className="text-destructive max-md:hidden"> · {blockers.join(" · ")}</span>}
               </p>
-              {importButton}
+              {/* 宽屏编辑时「导入这本书」在编辑工具栏里，这里不再放第二个（#260）。 */}
+              {!editing && importButton}
             </div>
             {uploadStep && <p className="text-sm text-muted-foreground">{uploadStep}</p>}
             {errorAt === "import" && errorLine}
