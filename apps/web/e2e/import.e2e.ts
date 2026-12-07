@@ -1095,6 +1095,16 @@ test("edit mode edits, splits and deletes paragraphs, blocks on orphaned edits, 
   // 编辑态的段落不用悬停也带底色，看得出能点（#264）。
   const tint = await article.locator("[data-line]").first().evaluate((el) => getComputedStyle(el).backgroundColor);
   expect(tint).not.toBe("rgba(0, 0, 0, 0)");
+  // 手机上「替换为」独占一行，不挤在窄列里（#270）。
+  await page.getByRole("searchbox", { name: "搜索章节标题和正文" }).fill("段");
+  await page.getByRole("searchbox", { name: "搜索章节标题和正文" }).press("Enter");
+  // 结果浮层在替换栏下方，不盖住它（#270）。
+  const replaceBox = (await page.getByRole("button", { name: /^全部替换/ }).boundingBox())!;
+  const popover = page.getByRole("button", { name: "收起搜索结果" }).locator("..");
+  expect((await popover.boundingBox())!.y).toBeGreaterThanOrEqual(replaceBox.y + replaceBox.height);
+  await page.getByRole("button", { name: "收起搜索结果" }).click();
+  expect((await page.getByRole("textbox", { name: "替换为" }).boundingBox())!.width).toBeGreaterThan(300);
+  await page.getByRole("searchbox", { name: "搜索章节标题和正文" }).fill("");
   await page.setViewportSize(desktop);
   // 重新进入编辑时整理选项收起了，展开它接着测。
   await page.getByText("整理选项", { exact: true }).click();
@@ -1417,10 +1427,17 @@ test("find and replace: one hit becomes a text edit, replace-all edits every hit
   await expect(page.getByRole("textbox", { name: "替换为" })).toBeFocused();
   const replaceOne = page.getByRole("button", { name: "替换", exact: true });
   await expect(replaceOne).toBeDisabled();
+  // 还没选中一处时写明原因；「替换并查找下一个」先跳到第一处（#270）。
+  await expect(replaceOne).toHaveAccessibleDescription(/先选一处再替换/);
 
   // 编辑模式下点结果，正文中标出这一处；「替换并查找下一个」换完跳到下一处并标出（#243）。
   const results = page.getByRole("search").locator("..");
   await page.getByRole("textbox", { name: "替换为" }).fill("柴门");
+  await page.getByRole("button", { name: "替换并查找下一个" }).click();
+  await expect(page.getByText("第 1 / 2 处")).toBeVisible();
+  await expect(article.locator("mark[data-highlight]")).toHaveText("木门");
+  await expect(replaceOne).toBeEnabled();
+  await page.getByRole("button", { name: "结果列表" }).click();
   await results.getByRole("button", { name: /他推开木门/ }).click();
   await expect(article.locator("mark[data-highlight]")).toHaveText("木门");
   await page.getByRole("button", { name: "替换并查找下一个" }).click();
