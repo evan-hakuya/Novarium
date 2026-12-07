@@ -1,7 +1,7 @@
 import { addTextEdit, addTextEdits, parseLineOverrideKey, setLineKind, type ChapterDraft, type LineKind, type ProcessOptions } from "@novarium/core";
 import { LINE_KIND_TEXT } from "@/lib/ai-review";
 import { chapterText, type ProcessedVersion } from "@/lib/process";
-import type { SearchHit } from "@/lib/search";
+import { replaceOutside, type SearchHit } from "@/lib/search";
 
 // 整理预览中的手动修改（ADR 0008）：把页面上的一段对应到整理选项中的一条正文修改，列出失效的手动修改。
 
@@ -87,7 +87,7 @@ export function canReplaceHit(version: Pick<ProcessedVersion, "text" | "chapters
   const chapter = version.chapters[hit.order];
   if (!chapter) return false;
   if (hit.kind === "body") return true;
-  if (!chapter.title.split(query).join(replacement).trim()) return false;
+  if (!replaceOutside(chapter.title, query, replacement).trim()) return false;
   return titleLineOf(version, chapter, chapter.title === chapter.volume ? "volume" : "chapter") !== null;
 }
 
@@ -107,7 +107,7 @@ export function replaceHit(
   if (hit.kind === "title") {
     const volumeHead = chapter.title === chapter.volume;
     const at = titleLineOf(version, chapter, volumeHead ? "volume" : "chapter");
-    const name = chapter.title.split(query).join(replacement).trim();
+    const name = replaceOutside(chapter.title, query, replacement).trim();
     if (!at || !name) return undefined;
     return renameTitle(options, version, at, volumeHead ? "volume" : chapter.notice ? "notice" : "chapter", name);
   }
@@ -159,7 +159,7 @@ export function replaceAll(
   });
   const changed = new Map<number, string>();
   for (const [index, kind] of targets) {
-    const to = trimmed[index]!.split(query).join(replacement).trim();
+    const to = replaceOutside(trimmed[index]!, query, replacement).trim();
     // 换完没有变化的不记；标题换完为空时不换，和「替换」一致。
     if (to !== trimmed[index] && (to || !kind)) changed.set(index, to);
   }

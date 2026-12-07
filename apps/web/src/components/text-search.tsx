@@ -2,7 +2,7 @@ import { Fragment, useEffect, useId, useMemo, useState } from "react";
 import { ChevronDownIcon, ChevronUpIcon, ListIcon, SearchIcon, XIcon } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
-import { searchChapters, type SearchHit } from "@/lib/search";
+import { insideReplacement, replaceOutside, searchChapters, type SearchHit } from "@/lib/search";
 import { cn } from "@/lib/utils";
 
 /**
@@ -39,22 +39,48 @@ export function TextSearch({
   const [submitted, setSubmitted] = useState("");
   const [active, setActive] = useState<number>();
   const [open, setOpen] = useState(true);
-  // 「替换并查找下一个」：替换后等结果刷新，再跳到这个序号的结果（#243）。
-  const [next, setNext] = useState<number>();
+  // 替换后等结果刷新，再从这个序号往后找第一处可替换的：「替换并查找下一个」跳过去（#243），「替换」只记下，
+  // 「下一处」从那里接着走（#262）。
+  const [next, setNext] = useState<{ index: number; jump: boolean }>();
+  const [resume, setResume] = useState<number>();
   const [jumpTo, setJumpTo] = useState<SearchHit>();
   // 刚做完「全部替换」：结果变成 0 时不说「没有找到」，已替换由工具栏状态说（#248、#255）。
   const [replacedAll, setReplacedAll] = useState<string>();
   const result = useMemo(() => (submitted ? searchChapters(chapters, textOf, submitted) : null), [chapters, textOf, submitted]);
+  // 替换词含查找词（如「他」→「他们」）时，已是替换词一部分的命中不再替换，否则会叠成「他们们」（#262）。
+  const growing = !!replace && !!submitted && replacement.includes(submitted);
+  const ownTest = (texts: Map<number, string>) => (h: SearchHit) => {
+    if (!growing) return false;
+    if (h.kind === "title") {
+      const title = chapters[h.order]?.title ?? "";
+      return replaceOutside(title, submitted, replacement) === title;
+    }
+    if (!texts.has(h.order)) texts.set(h.order, textOf(h.order));
+    return insideReplacement(texts.get(h.order)!, h.start, submitted, replacement);
+  };
+  const own = useMemo(() => {
+    const isOwn = ownTest(new Map());
+    return new Set(result?.hits.flatMap((h, i) => (isOwn(h) ? [i] : [])) ?? []);
+    // ownTest 每次渲染新建，只依赖下面这几项。
+  }, [growing, result, chapters, textOf, submitted, replacement]);
+  // 还能替换的处数；结果超过列出的上限时，没列出的按可替换算。
+  const replaceable = result ? result.total - own.size : 0;
   // 重新整理后自动重新搜索，原来选中的行号指向别的结果。
   const [shownResult, setShownResult] = useState(result);
   if (shownResult !== result) {
     setShownResult(result);
     setActive(undefined);
+    setResume(undefined);
     if (next !== undefined && result?.hits.length) {
-      // 替换的是最后一处时回到第一处。
-      const i = next < result.hits.length ? next : 0;
-      setActive(i);
-      setJumpTo(result.hits[i]);
+      // 从 next.index 往后找第一处可替换的，到末尾绕回开头；全都不能替换时停在原处。
+      const n = result.hits.length;
+      const isOwn = ownTest(new Map());
+      let i = next.index % n;
+      for (let step = 0; step < n && isOwn(result.hits[i]!); step++) i = (i + 1) % n;
+      if (next.jump) {
+        setActive(i);
+        setJumpTo(result.hits[i]);
+      } else setResume(i);
     }
     setNext(undefined);
   }
@@ -69,11 +95,13 @@ export function TextSearch({
     if (!hits?.length) return;
     const k = (i + hits.length) % hits.length;
     setActive(k);
+    setResume(undefined);
     setOpen(false);
     onJump(hits[k]!, keepFocus);
   };
   const hit = active === undefined ? undefined : result?.hits[active];
   const blocked = !!replace && !!hit && !replace.canReplace(hit, submitted, replacement);
+  const ownHit = active !== undefined && own.has(active);
   const mark = (s: string) => <mark className="rounded-sm bg-amber-200 px-0.5 text-foreground dark:bg-amber-500/40">{s}</mark>;
 
   return (
@@ -98,6 +126,7 @@ export function TextSearch({
             e.preventDefault();
             setSubmitted(query.trim());
             setNext(undefined);
+            setResume(undefined);
             setReplacedAll(undefined);
             setOpen(true);
           }}
@@ -180,7 +209,7 @@ export function TextSearch({
               <>
                 <Input
                   aria-label="替换为"
-                  aria-describedby={blocked ? hintId : undefined}
+                  aria-describedby={blocked || ownHit ? hintId : undefined}
                   placeholder="替换为（可留空）"
                   value={replacement}
                   onChange={(e) => setReplacement(e.target.value)}
@@ -188,9 +217,9 @@ export function TextSearch({
                 />
                 <Button
                   variant="outline"
-                  disabled={replace.disabled || !hit || blocked || replacement === submitted}
+                  disabled={replace.disabled || !hit || blocked || ownHit || replacement === submitted}
                   onClick={() => {
-                    replace.onReplace(hit!, submitted, replacement);
+                    if (replace.onReplace(hit!, submitted, replacement)) setNext({ index: active!, jump: false });
                     setActive(undefined);
                   }}
                 >
@@ -198,11 +227,11 @@ export function TextSearch({
                 </Button>
                 <Button
                   variant="outline"
-                  disabled={replace.disabled || !hit || blocked || replacement === submitted}
+                  disabled={replace.disabled || !hit || blocked || ownHit || replacement === submitted}
                   onClick={() => {
                     if (!replace.onReplace(hit!, submitted, replacement)) return;
-                    // 换完这一处就从结果中消失，下一处顶到同一个序号；替换词里还含查找词时，这一处仍在，往后一个。
-                    setNext(active! + (replacement.includes(submitted) ? 1 : 0));
+                    // 换完这一处就从结果中消失，下一处顶到同一个序号；替换词里还含查找词时，这一处仍在但已不可替换，会被跳过。
+                    setNext({ index: active!, jump: true });
                     setActive(undefined);
                   }}
                 >
@@ -210,12 +239,12 @@ export function TextSearch({
                 </Button>
                 <Button
                   variant="outline"
-                  disabled={replace.disabled || replacement === submitted}
+                  disabled={replace.disabled || replacement === submitted || replaceable === 0}
                   onClick={() => {
                     if (replace.onReplaceAll(submitted, replacement)) setReplacedAll(submitted);
                   }}
                 >
-                  全部替换（{result.total.toLocaleString()} 处）
+                  全部替换（{replaceable.toLocaleString()} 处）
                 </Button>
               </>
             )}
@@ -236,7 +265,7 @@ export function TextSearch({
                     <Button size="icon-sm" variant="ghost" className="pointer-coarse:size-11" aria-label="上一处" onClick={() => go((active ?? 0) - 1, true)}>
                       <ChevronUpIcon aria-hidden />
                     </Button>
-                    <Button size="icon-sm" variant="ghost" className="pointer-coarse:size-11" aria-label="下一处" onClick={() => go(active === undefined ? 0 : active + 1, true)}>
+                    <Button size="icon-sm" variant="ghost" className="pointer-coarse:size-11" aria-label="下一处" onClick={() => go(active === undefined ? (resume ?? 0) : active + 1, true)}>
                       <ChevronDownIcon aria-hidden />
                     </Button>
                     <Button size="sm" variant="ghost" className="pointer-coarse:h-11" onClick={() => setOpen(true)}>
@@ -248,9 +277,13 @@ export function TextSearch({
               </div>
             )}
           </div>
-          {replace && blocked && (
+          {replace && (blocked || ownHit || (growing && replaceable === 0 && result.total > 0)) && (
             <p id={hintId} className="text-xs text-muted-foreground">
-              选中的这一处是没有标题行的章节（如前言），或替换后标题为空，不能替换。
+              {blocked
+                ? "选中的这一处是没有标题行的章节（如前言），或替换后标题为空，不能替换。"
+                : growing && replaceable === 0
+                  ? `剩下的 ${result.total.toLocaleString()} 处都已是「${replacement}」的一部分，不再替换。`
+                  : `这一处已是「${replacement}」的一部分，不再替换。`}
             </p>
           )}
         </div>

@@ -1437,6 +1437,24 @@ test("find and replace: one hit becomes a text edit, replace-all edits every hit
   await settled();
   await expect(article.getByRole("button", { name: /他关上铁门。/ })).toBeVisible();
   await expect(page.getByRole("button", { name: "修改记录 (2)" })).toBeVisible();
+
+  // 替换词含查找词（「他」→「他们」）：连按「替换并查找下一个」不会把「他们」再换成「他们们」，
+  // 换完后「全部替换」没有可换的（#262）。
+  await page.getByRole("searchbox", { name: "搜索章节标题和正文" }).fill("他");
+  await page.getByRole("button", { name: "搜索", exact: true }).click();
+  await page.getByRole("textbox", { name: "替换为" }).fill("他们");
+  await results.getByRole("button", { name: /他推开柴门/ }).click();
+  const replaceNext = page.getByRole("button", { name: "替换并查找下一个" });
+  await replaceNext.click();
+  await settled();
+  await expect(article.getByRole("button", { name: /他关上铁门/ }).locator("mark[data-highlight]")).toHaveText("他", { timeout: 30_000 });
+  await replaceNext.click();
+  await settled();
+  await expect(page.getByText(/剩下的 2 处都已是「他们」的一部分/)).toBeVisible({ timeout: 30_000 });
+  await expect(page.getByRole("button", { name: "全部替换（0 处）" })).toBeDisabled();
+  await expect(replaceNext).toBeDisabled();
+  await expect(page.getByText(/他们们/)).toHaveCount(0);
+  await expect(article.getByRole("button", { name: /他们关上铁门。/ })).toBeVisible();
 });
 
 test("keyboard only: set a paragraph, or the part selected in the edit box, as a chapter (#256)", async ({ page }) => {

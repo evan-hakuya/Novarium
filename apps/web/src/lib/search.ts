@@ -46,3 +46,26 @@ export function searchChapters(
   }
   return { hits, total };
 }
+
+/**
+ * text 中 at 处的 query 是否已是一个 replacement 的一部分（替换词含查找词时，如「他」→「他们」中的「他们」）。
+ * 这样的命中再替换会叠成「他们们」，查找替换跳过它们（#262）。
+ */
+export function insideReplacement(text: string, at: number, query: string, replacement: string): boolean {
+  for (let k = replacement.indexOf(query); k >= 0; k = replacement.indexOf(query, k + 1)) {
+    if (at - k >= 0 && text.startsWith(replacement, at - k)) return true;
+  }
+  return false;
+}
+
+/** 把 line 中的 query 换成 replacement，跳过已是 replacement 一部分的那些；与 searchChapters 一样不重叠地从左往右找。 */
+export function replaceOutside(line: string, query: string, replacement: string): string {
+  let out = "";
+  let from = 0;
+  for (let at = line.indexOf(query); at >= 0; at = line.indexOf(query, at + query.length)) {
+    if (insideReplacement(line, at, query, replacement)) continue;
+    out += line.slice(from, at) + replacement;
+    from = at + query.length;
+  }
+  return out + line.slice(from);
+}

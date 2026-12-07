@@ -40,6 +40,10 @@ describe("undo, redo and the manual edits tab", () => {
     const body = (c: (typeof v2.chapters)[number]) => chapterText(v2.text, c).split("\n").map((l) => l.trim()).filter(Boolean);
     expect(v2.chapters.map(body)).toEqual([["妙。"], ["妙。", "又一妙段。"]]);
 
+    // 替换词含查找词：再全部替换一次没有变化（#262）。
+    const grown = replaceAll(DEFAULT_PROCESS_OPTIONS, v, "好", "好好")!;
+    expect(replaceAll(grown, await version(grown), "好", "好好")).toBe(grown);
+
     const renamed = await version(replaceAll(DEFAULT_PROCESS_OPTIONS, v, "乙", "丙")!);
     expect(renamed.chapters.map((c) => c.title)).toEqual(["第一章 甲", "第二章 丙"]);
   });
