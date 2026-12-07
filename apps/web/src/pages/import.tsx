@@ -483,7 +483,7 @@ export function ImportPage() {
               disabled={busy}
               editable
               onEditingChange={setEditing}
-              // 宽屏编辑时「导入这本书」也放进编辑工具栏；手机上步骤栏里已经有（#249）。
+              // 宽屏编辑时「导入这本书」也放进编辑工具栏（#249）；手机上编辑时步骤栏收起，退出编辑后在步骤栏里导入（#264）。
               saveAction={importButton}
             />
           )}

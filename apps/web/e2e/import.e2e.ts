@@ -1111,6 +1111,8 @@ test("edit mode edits, splits and deletes paragraphs, blocks on orphaned edits, 
   await expect(importButton).toBeEnabled();
   await page.getByRole("checkbox", { name: "智能分段" }).click();
   await expect(orphans.getByRole("heading", { name: "失效的手动修改 1 处" })).toBeVisible({ timeout: 30_000 });
+  // 桌面测试模拟不了粗指针，只确认触屏放大的样式在（#264）。
+  await expect(orphans.getByRole("button", { name: "还原", exact: true })).toHaveClass(/pointer-coarse:h-11/);
   await orphans.getByRole("button", { name: "还原", exact: true }).click();
   await expect(orphans).toHaveCount(0, { timeout: 30_000 });
   await expect(importButton).toBeEnabled();
@@ -1355,6 +1357,8 @@ test("a long press on a chapter row opens its menu on a phone", async ({ browser
     document.getSelection()!.addRange(range);
   });
   const setChapter = article.getByRole("toolbar", { name: "选中的文字" }).getByRole("button", { name: "设为章节" });
+  // 触屏上选区工具条的按钮够 44px（#264）。
+  expect((await setChapter.boundingBox())!.height).toBeGreaterThanOrEqual(44);
   await setChapter.evaluate((el) => el.addEventListener("pointerdown", () => document.getSelection()!.removeAllRanges()));
   await setChapter.tap();
   // 窄屏正在看正文，章节列表隐藏，只检查新的一章已经出现。
