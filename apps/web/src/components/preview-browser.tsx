@@ -11,6 +11,7 @@ import { CircleHelpIcon, HistoryIcon, PencilIcon, Redo2Icon, TriangleAlertIcon, 
 import { Popover } from "radix-ui";
 import { ChapterBrowser, ChapterText } from "@/components/chapter-browser";
 import { NumberReviewPanel } from "@/components/number-review-panel";
+import { STEPS } from "@/components/process-options-form";
 import { TextSearch } from "@/components/text-search";
 import type { MenuAction } from "@/components/row-menu";
 import { Button } from "@/components/ui/button";
@@ -38,6 +39,18 @@ import {
   type LineRef,
   type ManualStep,
 } from "@/lib/manual-edits";
+
+// 会让手动修改失效的整理选项，失效说明用这些名称写出原因（#263）。
+const OPTION_LABELS: Partial<Record<keyof ProcessOptions, string>> = {
+  ...Object.fromEntries(STEPS.map((s) => [s.key, s.label])),
+  specialStart: "强制分段的行首文本",
+  filterWords: "过滤词表",
+  filterMaxLineLength: "过滤豁免长度",
+  chapterPattern: "本书的章节正则",
+  chapterPatternMode: "只用本书正则",
+  numberFixes: "章节序号修复",
+  replaceRules: "替换规则",
+};
 import { isAdvisory, pendingOrders, reviewNumbers } from "@/lib/number-review";
 import { chapterText, type ProcessedVersion } from "@/lib/process";
 
@@ -99,7 +112,8 @@ export function PreviewBrowser({
   // 从抽屉跳转时，关闭抽屉不把焦点还给「修改记录」按钮，焦点留给跳到的那一段。
   const jumpingFromHistory = useRef(false);
   // 编辑工具栏上固定位置的状态：刚做了什么、整理中、达到上限（#241）。读屏会读出变化。
-  const [status, setStatus] = useState<{ text: string; error?: boolean } | null>(null);
+  // find：刚设为标题的那一行，状态旁给「查看」跳过去（#263）。
+  const [status, setStatus] = useState<{ text: string; error?: boolean; find?: string } | null>(null);
   const toolbarRef = useRef<HTMLDivElement>(null);
   const phoneBarRef = useRef<HTMLDivElement>(null);
   useBarHeight(toolbarRef, editing, "--edit-bar-h");
@@ -111,14 +125,14 @@ export function PreviewBrowser({
   // 本页的撤销与重做（ADR 0008）：刷新或离开页面后清空。每步只记手动修改相关的几项，撤销时不动之后的异常处理与 AI 修正。
   const [history, setHistory] = useState<{ past: ManualStep[]; future: ManualStep[] }>({ past: [], future: [] });
   /** 记录一次手动修改（一步，可撤销）；达到上限时提示，不记录。 */
-  const apply = (next: ProcessOptions | null, done: string): boolean => {
+  const apply = (next: ProcessOptions | null, done: string, find?: string): boolean => {
     if (!next) {
       setStatus({ text: `${EDIT_LIMIT_TEXT}，这次修改没有记录。`, error: true });
       return false;
     }
     // 没有变化（如全部替换一处也换不了）不记成一步。
     if (next === options) return false;
-    setStatus({ text: done });
+    setStatus({ text: done, find });
     setHistory((h) => ({ past: [...h.past, manualStep(options, next)].slice(-MAX_UNDO), future: [] }));
     onChangeOptions(next);
     return true;
@@ -230,7 +244,13 @@ export function PreviewBrowser({
   const flagged = useMemo(() => pendingOrders(items.filter((i) => !isAdvisory(i))), [items]);
   const noted = useMemo(() => pendingOrders(items.filter(isAdvisory)), [items]);
   const orphans = useMemo(() => orphanEdits(options, version.orphans), [options, version.orphans]);
-  const staleKeys = useMemo(() => new Set(orphans.map((o) => o.key)), [orphans]);
+  const staleKeys = useMemo(() => new Set(orphans.flatMap((o) => o.keys)), [orphans]);
+  // 最近一次没有失效修改的整理选项（options 与 version 同步，由调用方传入整理这一版所用的选项）。
+  // 改了某项选项让手动修改失效时，说明是哪一项，并可以只把这几项改回去（#263）。
+  const [lastGood, setLastGood] = useState(options);
+  if (orphans.length === 0 && !disabled && lastGood !== options) setLastGood(options);
+  const culprits = orphans.length > 0 ? (Object.keys(OPTION_LABELS) as (keyof ProcessOptions)[]).filter((k) => JSON.stringify(lastGood[k]) !== JSON.stringify(options[k])) : [];
+  const restoreOptions = () => onChangeOptions({ ...options, ...Object.fromEntries(culprits.map((k) => [k, lastGood[k]])) });
   // 失效说明在工具栏上方，宽屏吸顶时可能已滚出视野；工具栏里的提醒点「查看」滚回去（#254）。
   const orphansRef = useRef<HTMLHeadingElement>(null);
   const leaveNoteCount = useMemo(
@@ -260,7 +280,10 @@ export function PreviewBrowser({
   const statusText = !disabled && orphans.length > 0 && !status?.error ? (
     <span role="alert" className="flex min-w-0 items-center gap-1 text-xs text-amber-700 dark:text-amber-400">
       <TriangleAlertIcon aria-hidden className="size-3.5 shrink-0" />
-      {orphans.length} 处手动修改失效，还原后才能保存
+      {/* 手机吸顶小栏里只写一短行，完整说明在上方的失效区（#263）。 */}
+      <span className="whitespace-nowrap">
+        {orphans.length} 处<span className="max-md:hidden">手动修改</span>失效<span className="max-md:hidden">，还原后才能保存</span>
+      </span>
       <Button
         size="xs"
         variant="outline"
@@ -286,6 +309,12 @@ export function PreviewBrowser({
       {disabled ? "整理中…" : status?.text}
     </span>
   );
+  const statusFind = !disabled && status?.find && !orphans.length ? (
+    // shortcut: 跳到这段文字第一次出现的位置，同一行出现多次时可能不是刚设的那一处；真遇到再带上 occurrence。
+    <Button size="xs" variant="outline" className="pointer-coarse:h-11" onClick={() => jumpToLine({ text: status.find!, occurrence: 0 })}>
+      查看
+    </Button>
+  ) : null;
   // 手机上撤销、重做放在吸顶小栏，宽屏放在编辑工具栏里；同一时间只显示一组。
   // 宽屏带文字、与工具栏其他按钮同高；触屏放大到 44px（#250）。
   const undoRedo = (size: "default" | "icon") => {
@@ -339,8 +368,22 @@ export function PreviewBrowser({
             失效的手动修改 {orphans.length} 处
           </h3>
           <p className="text-xs text-muted-foreground">
-            找不到这些修改原来指向的那一行（整理选项、替换规则或原稿改过）。还原后才能保存，需要时在正文中重新修改。
+            {culprits.length > 0
+              ? `改了「${culprits.map((k) => OPTION_LABELS[k]).join("」「")}」后，找不到这些修改原来指向的那一行。改回去，修改就会恢复；也可以还原这些修改（会丢掉它们）。`
+              : "找不到这些修改原来指向的那一行（整理选项、替换规则或原稿改过）。还原后才能保存，需要时在正文中重新修改。"}
           </p>
+          <div className="flex flex-wrap gap-2">
+            {culprits.length > 0 && (
+              <Button size="sm" className="pointer-coarse:h-11" disabled={disabled} onClick={restoreOptions}>
+                恢复刚才的整理选项
+              </Button>
+            )}
+            {orphans.length > 1 && (
+              <Button size="sm" variant="outline" className="pointer-coarse:h-11" disabled={disabled} onClick={() => onChangeOptions(orphans.reduce((o, x) => x.remove(o), options))}>
+                全部还原
+              </Button>
+            )}
+          </div>
           <ul className="flex flex-col gap-1">
             {orphans.map((o) => (
               <li key={o.key} className="flex items-center justify-between gap-3">
@@ -397,6 +440,7 @@ export function PreviewBrowser({
           </Button>
           {/* 普通状态最多两行；错误和失效提醒不截断，「查看」按钮要够得着。 */}
           <div className={cn("min-w-0 flex-1", !(status?.error || orphans.length) && "line-clamp-2")}>{statusText}</div>
+          {statusFind}
           {undoRedo("icon")}
           {saveAction}
         </div>
@@ -448,6 +492,7 @@ export function PreviewBrowser({
           <div className="flex items-center gap-2 max-md:hidden">
             {undoRedo("default")}
             {statusText}
+            {statusFind}
             {saveAction}
           </div>
         )}
@@ -522,8 +567,11 @@ export function PreviewBrowser({
             }
             onSetSelection={
               editing
-                ? (raw, k, start, end, kind) =>
-                    apply(setSelectionKind(options, version, version.chapters[c.order]!, raw, k, start, end, kind), `已设为${LINE_KIND_TEXT[kind]}`)
+                ? (raw, k, start, end, kind) => {
+                    // 写明设了哪一行；它离开了当前章，给「查看」跳过去（#263）。
+                    const picked = raw.slice(start, end).trim();
+                    apply(setSelectionKind(options, version, version.chapters[c.order]!, raw, k, start, end, kind), `已把「${picked}」设为${LINE_KIND_TEXT[kind]}`, picked);
+                  }
                 : undefined
             }
           />

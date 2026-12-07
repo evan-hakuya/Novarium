@@ -1,4 +1,4 @@
-import { addTextEdit, addTextEdits, parseLineOverrideKey, setLineKind, type ChapterDraft, type LineKind, type ProcessOptions } from "@novarium/core";
+import { addTextEdit, addTextEdits, parseLineOverrideKey, setLineKind, type ChapterDraft, type LineKind, type ProcessOptions, type TextEdit } from "@novarium/core";
 import { LINE_KIND_TEXT } from "@/lib/ai-review";
 import { chapterText, type ProcessedVersion } from "@/lib/process";
 import { insideReplacement, replaceOutside, type SearchHit } from "@/lib/search";
@@ -218,9 +218,10 @@ export function setSelectionKind(
   return replaceAndSet(options, decoder.decode(version.text), at, parts, head ? 1 : 0, kind);
 }
 
-/** 失效的手动修改中的一条：显示的文字与删除它之后的整理选项。 */
+/** 失效的手动修改中的一条：显示的文字与还原它之后的整理选项。keys 是它包含的各条修改在「修改记录」中的 key。 */
 export interface OrphanEdit {
   key: string;
+  keys: string[];
   text: string;
   remove: (options: ProcessOptions) => ProcessOptions;
 }
@@ -228,16 +229,26 @@ export interface OrphanEdit {
 const quote = (s: string) => `「${s.length > 30 ? `${s.slice(0, 30)}…` : s}」`;
 
 export function orphanEdits(options: ProcessOptions, orphans: ProcessedVersion["orphans"]): OrphanEdit[] {
-  const edits = orphans.textEdits.flatMap((i) => {
+  // 同一行接连改了几次（后一条改的是前一条写出的文字）时合成一条：第一条失效，后面的也跟着失效（#263）。
+  const chains: { indexes: number[]; edits: TextEdit[] }[] = [];
+  for (const i of orphans.textEdits) {
     const edit = options.textEdits[i];
-    if (!edit) return [];
-    return [
-      {
-        key: `text:${i}`,
-        text: edit.text.trim() ? `把 ${quote(edit.line)} 改为 ${quote(edit.text.trim())}` : `删除 ${quote(edit.line)}`,
-        remove: (o: ProcessOptions) => ({ ...o, textEdits: o.textEdits.filter((e) => e !== edit) }),
-      },
-    ];
+    if (!edit) continue;
+    const chain = chains.find((c) => c.edits.at(-1)!.text.split("\n").some((p) => p.trim() === edit.line));
+    if (chain) {
+      chain.indexes.push(i);
+      chain.edits.push(edit);
+    } else chains.push({ indexes: [i], edits: [edit] });
+  }
+  const edits = chains.map(({ indexes, edits: chain }) => {
+    const first = chain[0]!;
+    const last = chain.at(-1)!.text.trim();
+    return {
+      key: `text:${indexes[0]}`,
+      keys: indexes.map((i) => `text:${i}`),
+      text: (last ? `把 ${quote(first.line)} 改为 ${quote(last)}` : `删除 ${quote(first.line)}`) + (chain.length > 1 ? `（连续修改 ${chain.length} 次）` : ""),
+      remove: (o: ProcessOptions) => ({ ...o, textEdits: o.textEdits.filter((e) => !chain.includes(e)) }),
+    };
   });
   const overrides = orphans.lineOverrides.flatMap((key) => {
     const p = parseLineOverrideKey(key);
@@ -245,6 +256,7 @@ export function orphanEdits(options: ProcessOptions, orphans: ProcessedVersion["
     return [
       {
         key: `line:${key}`,
+        keys: [`line:${key}`],
         text: `把 ${quote(p.text)} 设为${LINE_KIND_TEXT[p.kind]}`,
         remove: (o: ProcessOptions) => ({ ...o, lineOverrides: o.lineOverrides.filter((k) => k !== key) }),
       },
