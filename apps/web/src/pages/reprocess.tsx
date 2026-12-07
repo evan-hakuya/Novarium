@@ -166,7 +166,8 @@ export function ReprocessPage() {
               {pending > 0 && <span className="text-destructive"> · 还有 {pending} 处章节异常待处理</span>}
               {orphans > 0 && <span className="text-destructive"> · 还有 {orphans} 处失效的手动修改</span>}
             </span>
-            {saveButton}
+            {/* 宽屏编辑时保存按钮在编辑工具栏里，这里不再放第二个（#260）。 */}
+            <span className={editing ? "md:hidden" : undefined}>{saveButton}</span>
           </div>
           <PreviewBrowser
             version={version}

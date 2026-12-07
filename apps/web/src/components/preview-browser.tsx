@@ -104,6 +104,7 @@ export function PreviewBrowser({
   useBarHeight(toolbarRef, editing, "--edit-bar-h");
   // 提示按指针类型写：触屏上没有右键和快捷键（#242）。
   const touch = matchMedia("(pointer: coarse)").matches;
+  const mac = /Mac/.test(navigator.platform);
   // 正在重命名的章节或卷。
   const [renaming, setRenaming] = useState<{ at: LineRef; kind: TitleKind; name: string } | null>(null);
   // 本页的撤销与重做（ADR 0008）：刷新或离开页面后清空。每步只记手动修改相关的几项，撤销时不动之后的异常处理与 AI 修正。
@@ -143,9 +144,23 @@ export function PreviewBrowser({
   useEffect(() => {
     if (!editing) return;
     const onKey = (e: globalThis.KeyboardEvent) => {
+      // Ctrl/⌘+F 聚焦搜索框，Ctrl/⌘+H 聚焦「替换为」（没有搜索结果时聚焦搜索框）；只在编辑模式下接管（#260）。
+      const key = e.key.toLowerCase();
+      // 有弹窗（修改记录、重命名、确认框）时交给浏览器：焦点移不到弹窗后面。
+      const dialogOpen = !!document.querySelector('[role="dialog"], [role="alertdialog"]');
+      if ((e.ctrlKey || e.metaKey) && !e.altKey && !e.shiftKey && (key === "f" || key === "h") && !dialogOpen) {
+        const box = toolbarRef.current;
+        const search = box?.querySelector<HTMLInputElement>('input[type="search"]');
+        const replace = box?.querySelector<HTMLInputElement>('input[aria-label="替换为"]');
+        const target = key === "h" ? (replace ?? search) : search;
+        if (!target) return;
+        e.preventDefault();
+        target.focus();
+        target.select();
+        return;
+      }
       const t = e.target as HTMLElement | null;
       if (!(e.ctrlKey || e.metaKey) || e.altKey || t?.closest("input, textarea, [contenteditable]")) return;
-      const key = e.key.toLowerCase();
       if (key === "z" && !e.shiftKey) keys.current.undo();
       else if ((key === "z" && e.shiftKey) || (key === "y" && !e.metaKey)) keys.current.redo();
       else return;
@@ -155,6 +170,12 @@ export function PreviewBrowser({
     return () => document.removeEventListener("keydown", onKey);
   }, [editing]);
   const entries = useMemo(() => manualEntries(options), [options]);
+  // 用量（0–1）取三项中最高的；到 80% 才在抽屉里显示（#260）。
+  const usage = historyOpen
+    ? Math.max(options.textEdits.length / MAX_TEXT_EDITS, options.replaceRules.length / MAX_REPLACE_RULES, manualEditBytes(options) / MAX_MANUAL_EDIT_BYTES)
+    : 0;
+  const nearLimit = usage >= 0.8;
+  const usageFull = usage >= 1;
   const jumpToLine = (line: { text: string; occurrence: number }) => {
     const order = chapterOfLine(version, line.text, line.occurrence);
     if (order === null) return;
@@ -166,7 +187,16 @@ export function PreviewBrowser({
     const chapter = version.chapters[index]!;
     const at = titleLineOf(version, chapter, kind);
     const off = !at || !!disabled;
-    const done = (to: TitleKind | "body") => (to === "body" ? (kind === "volume" ? "已取消分卷" : "已取消分章") : `已设为${LINE_KIND_TEXT[to]}`);
+    // 写明改了哪一行、结果去了哪里（#260）。
+    const name = kind === "volume" ? chapter.volume! : chapter.title;
+    const done = (to: TitleKind | "body") =>
+      to !== "body"
+        ? `已把「${name}」设为${LINE_KIND_TEXT[to]}`
+        : kind === "volume"
+          ? `已取消分卷「${name}」`
+          : index > 0
+            ? `已把「${name}」并入上一章`
+            : `已取消分章「${name}」`;
     const set = (to: TitleKind | "body") => apply(setLineKind(options, at!.line, at!.occurrence, to), done(to));
     const rename = (titleKind: TitleKind) => setRenaming({ at: at!, kind: titleKind, name: at!.line });
     if (kind === "volume") {
@@ -229,7 +259,7 @@ export function PreviewBrowser({
   const statusText = !disabled && orphans.length > 0 && !status?.error ? (
     <span role="alert" className="flex min-w-0 items-center gap-1 text-xs text-amber-700 dark:text-amber-400">
       <TriangleAlertIcon aria-hidden className="size-3.5 shrink-0" />
-      {orphans.length} 处手动修改失效，删除后才能保存
+      {orphans.length} 处手动修改失效，还原后才能保存
       <Button
         size="xs"
         variant="outline"
@@ -249,7 +279,8 @@ export function PreviewBrowser({
       aria-label="编辑状态"
       aria-live={status?.error ? undefined : "polite"}
       title={status?.text}
-      className={cn("min-w-0 text-xs text-muted-foreground", status?.error ? "text-destructive" : "truncate md:w-44")}
+      // 宽屏固定宽度、最多两行（两行小字不高于按钮），长消息不再截成一行，工具栏也不随文字长短换行跳动（#260）。
+      className={cn("min-w-0 text-xs text-muted-foreground", status?.error ? "text-destructive" : "md:line-clamp-2 md:w-56")}
     >
       {disabled ? "整理中…" : status?.text}
     </span>
@@ -277,7 +308,7 @@ export function PreviewBrowser({
       variant={editing ? "default" : "outline"}
       className={cn("pointer-coarse:h-11", className)}
       aria-pressed={editing}
-      // 读屏名字固定为「编辑」，按下状态由 aria-pressed 表达；「编辑中」只是看得见的文字。
+      // 读屏名字固定为「编辑」，按下状态由 aria-pressed 表达；「完成编辑」只是看得见的文字。
       aria-label="编辑"
       data-edit-toggle
       onClick={() => {
@@ -293,7 +324,8 @@ export function PreviewBrowser({
       }}
     >
       <PencilIcon aria-hidden />
-      {editing ? "编辑中" : "编辑"}
+      {/* 编辑时写动作，第一次来也知道点它退出（#260）。 */}
+      {editing ? "完成编辑" : "编辑"}
     </Button>
   );
 
@@ -306,14 +338,14 @@ export function PreviewBrowser({
             失效的手动修改 {orphans.length} 处
           </h3>
           <p className="text-xs text-muted-foreground">
-            找不到这些修改原来指向的那一行（整理选项、替换规则或原稿改过）。删除后才能保存，需要时在正文中重新修改。
+            找不到这些修改原来指向的那一行（整理选项、替换规则或原稿改过）。还原后才能保存，需要时在正文中重新修改。
           </p>
           <ul className="flex flex-col gap-1">
             {orphans.map((o) => (
               <li key={o.key} className="flex items-center justify-between gap-3">
                 <span className="min-w-0 break-all">{o.text}</span>
                 <Button size="xs" variant="outline" disabled={disabled} onClick={() => onChangeOptions(o.remove(options))}>
-                  删除
+                  还原
                 </Button>
               </li>
             ))}
@@ -439,12 +471,14 @@ export function PreviewBrowser({
                 collisionPadding={8}
                 className="z-50 flex max-w-sm flex-col gap-2 rounded-xl border bg-popover p-3 text-sm text-popover-foreground shadow-lg"
               >
-                <p>每次修改后重新整理全书。修改记在整理选项中，保存后才生效。</p>
+                <p>每次修改后会重新整理预览。导入这本书或保存为新版本之后，修改才生效。</p>
                 <p>
-                  撤销、重做最多 {MAX_UNDO} 步，刷新页面后清空{touch ? "" : "（Ctrl+Z、Ctrl+Shift+Z）"}。已有的修改在「修改记录」中逐条查看和还原。
+                  撤销、重做最多 {MAX_UNDO} 步，刷新页面后清空{touch ? "" : "（Ctrl+Z、Ctrl+Shift+Z）"}。每一处修改都在「修改记录」中，可以逐条还原。
                 </p>
                 <p>
-                  「替换」只改选中的一处，替换后整段为空时会删除这一段。「全部替换」把现在找到的每一处都改掉，每段记成一条修改，撤销一次就全部退回。
+                  「替换」只改选中的一处，替换后整段为空时会删除这一段。「全部替换」把现在找到的每一处都改掉，撤销一次就全部退回。
+                  {/* macOS 上 ⌘H 是系统的「隐藏」，页面收不到，只写 ⌘F。 */}
+                  {!touch && (mac ? "⌘F 跳到搜索框。" : "Ctrl+F 跳到搜索框，Ctrl+H 跳到「替换为」。")}
                 </p>
               </Popover.Content>
             </Popover.Portal>
@@ -474,9 +508,13 @@ export function PreviewBrowser({
             editDisabled={disabled}
             onEditLine={
               editing
-                ? (line, k, next) => {
+                ? (line, k, next, auto) => {
                     const title = version.chapters[c.order]!.title;
-                    apply(editParagraph(options, version, version.chapters[c.order]!, line, k, next), `${next.trim() ? "已修改" : "已删除"}「${title}」中的一段`);
+                    // 点到编辑框外自动保存时写明，误点也知道改了、可以撤销（#260）。
+                    const done = auto
+                      ? `已自动${next.trim() ? "保存" : "删除"}「${title}」中的一段，可撤销`
+                      : `${next.trim() ? "已修改" : "已删除"}「${title}」中的一段`;
+                    apply(editParagraph(options, version, version.chapters[c.order]!, line, k, next), done);
                   }
                 : undefined
             }
@@ -500,8 +538,15 @@ export function PreviewBrowser({
           className="top-0 right-0 left-auto h-dvh max-h-none w-full max-w-md translate-x-0 translate-y-0 rounded-none border-y-0 border-r-0">
           <DialogTitle>修改记录</DialogTitle>
           <DialogDescription>
-            正文修改 {options.textEdits.length} / {MAX_TEXT_EDITS} · 替换规则 {options.replaceRules.length} / {MAX_REPLACE_RULES} · 合计{" "}
-            {Math.ceil(manualEditBytes(options) / 1000).toLocaleString()} / {(MAX_MANUAL_EDIT_BYTES / 1000).toLocaleString()} KB
+            共 {entries.length.toLocaleString()} 条修改
+            {/* 用量平时不显示，接近上限（80%）时才写出来（#260）。 */}
+            {nearLimit && (
+              <span className="block text-amber-700 dark:text-amber-400">
+                {usageFull ? "已达上限" : "接近上限"}：正文修改 {options.textEdits.length.toLocaleString()} / {MAX_TEXT_EDITS.toLocaleString()} · 替换规则{" "}
+                {options.replaceRules.length.toLocaleString()} / {MAX_REPLACE_RULES.toLocaleString()} · 合计{" "}
+                {Math.ceil(manualEditBytes(options) / 1000).toLocaleString()} / {(MAX_MANUAL_EDIT_BYTES / 1000).toLocaleString()} KB
+              </span>
+            )}
           </DialogDescription>
           {entries.length === 0 ? (
             <p className="text-sm text-muted-foreground">还没有手动修改。在正文或章节列表中修改后，这里逐条列出。</p>
@@ -511,7 +556,7 @@ export function PreviewBrowser({
                 <li key={e.key} className="flex flex-col gap-1.5 border-b py-2.5 last:border-b-0">
                   <span className="text-xs text-muted-foreground">
                     {e.kind}
-                    {staleKeys.has(e.key) && <span className="ml-2 font-medium text-amber-700 dark:text-amber-400">失效：找不到这一行，删除后才能保存</span>}
+                    {staleKeys.has(e.key) && <span className="ml-2 font-medium text-amber-700 dark:text-amber-400">失效：找不到这一行，还原后才能保存</span>}
                   </span>
                   {e.diff ? (
                     // 只显示改动处和前后几个字：删去的划线，加上的高亮；读屏读完整的修改说明。
@@ -555,7 +600,7 @@ export function PreviewBrowser({
       <Dialog open={!!renaming} onOpenChange={(open) => !open && setRenaming(null)}>
         <DialogContent className="max-w-md">
           <DialogTitle>重命名{renaming?.kind === "volume" ? "分卷" : "章节"}</DialogTitle>
-          <DialogDescription>改的是正文中的标题行，章节号按新标题重新读取。</DialogDescription>
+          <DialogDescription>改的是正文里的这一行标题；改了章节号的话，序号检查会按新号来。</DialogDescription>
           {renaming && (
             <form
               className="flex flex-col gap-3"
