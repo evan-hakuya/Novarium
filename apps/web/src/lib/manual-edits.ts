@@ -226,7 +226,10 @@ export interface OrphanEdit {
   remove: (options: ProcessOptions) => ProcessOptions;
 }
 
-const quote = (s: string) => `「${s.length > 30 ? `${s.slice(0, 30)}…` : s}」`;
+export const quote = (s: string) => `「${s.length > 30 ? `${s.slice(0, 30)}…` : s}」`;
+
+/** 「全部还原」：去掉全部失效的手动修改。 */
+export const removeOrphans = (options: ProcessOptions, list: OrphanEdit[]) => list.reduce((o, x) => x.remove(o), options);
 
 export function orphanEdits(options: ProcessOptions, orphans: ProcessedVersion["orphans"]): OrphanEdit[] {
   // 同一行接连改了几次（后一条改的是前一条写出的文字）时合成一条：第一条失效，后面的也跟着失效（#263）。
@@ -234,6 +237,7 @@ export function orphanEdits(options: ProcessOptions, orphans: ProcessedVersion["
   for (const i of orphans.textEdits) {
     const edit = options.textEdits[i];
     if (!edit) continue;
+    // shortcut: 只比文字不比 occurrence，两条无关的失效修改碰巧首尾相接时会合成一条、一起还原；误合并真出现再按行号判断。
     const chain = chains.find((c) => c.edits.at(-1)!.text.split("\n").some((p) => p.trim() === edit.line));
     if (chain) {
       chain.indexes.push(i);

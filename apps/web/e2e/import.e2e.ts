@@ -1076,6 +1076,16 @@ test("edit mode edits, splits and deletes paragraphs, blocks on orphaned edits, 
   const staleAlert = page.getByRole("alert").filter({ hasText: "1 处手动修改失效" }).filter({ visible: true });
   await staleAlert.getByRole("button", { name: "查看" }).click();
   await expect(orphans.getByRole("heading", { name: "失效的手动修改 1 处" })).toBeFocused();
+  // 手机吸顶栏里只写一短行，不撑宽页面（#263）。
+  const desktop = page.viewportSize()!;
+  await page.setViewportSize({ width: 390, height: 844 });
+  // 手机上导入页一步一屏，预览与编辑在第 3 步。
+  await page.getByRole("navigation", { name: "导入步骤" }).getByRole("button", { name: "下一步" }).click();
+  const phoneAlert = page.getByRole("alert").filter({ hasText: "失效" }).filter({ visible: true });
+  await expect(phoneAlert).toHaveText(/^1 处失效\s*查看$/, { useInnerText: true });
+  expect((await phoneAlert.boundingBox())!.height).toBeLessThanOrEqual(48);
+  expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(390);
+  await page.setViewportSize(desktop);
   await page.getByRole("button", { name: /修改记录/ }).click();
   await expect(page.getByRole("dialog", { name: "修改记录" }).getByRole("listitem").filter({ hasText: "他答应了" })).toContainText("失效");
   await page.keyboard.press("Escape");

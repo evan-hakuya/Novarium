@@ -8,6 +8,7 @@ import {
   manualEntries,
   manualStep,
   orphanEdits,
+  removeOrphans,
   ownHit,
   redoStep,
   renameTitle,
@@ -172,7 +173,7 @@ describe("orphanEdits", () => {
     const v = await version(options);
     const list = orphanEdits(options, v.orphans);
     expect(list.map((o) => o.text)).toEqual(["删除 「没有这一段」", "把 「没有这一行」 设为章节"]);
-    const cleaned = list.reduce((o, item) => item.remove(o), options);
+    const cleaned = removeOrphans(options, list);
     expect((await version(cleaned)).orphans).toEqual({ textEdits: [], lineOverrides: [] });
     expect(cleaned.textEdits).toEqual([{ line: "又一段。", occurrence: 0, text: "再一段。" }]);
   });

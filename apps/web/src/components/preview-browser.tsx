@@ -29,6 +29,8 @@ import {
   manualEntries,
   manualStep,
   orphanEdits,
+  quote,
+  removeOrphans,
   redoStep,
   renameTitle,
   replaceAll,
@@ -39,20 +41,20 @@ import {
   type LineRef,
   type ManualStep,
 } from "@/lib/manual-edits";
+import { isAdvisory, pendingOrders, reviewNumbers } from "@/lib/number-review";
+import { chapterText, type ProcessedVersion } from "@/lib/process";
 
 // 会让手动修改失效的整理选项，失效说明用这些名称写出原因（#263）。
 const OPTION_LABELS: Partial<Record<keyof ProcessOptions, string>> = {
   ...Object.fromEntries(STEPS.map((s) => [s.key, s.label])),
   specialStart: "强制分段的行首文本",
   filterWords: "过滤词表",
-  filterMaxLineLength: "过滤豁免长度",
+  filterMaxLineLength: "过滤阈值",
   chapterPattern: "本书的章节正则",
   chapterPatternMode: "只用本书正则",
-  numberFixes: "章节序号修复",
+  numberFixes: "章节异常的修复",
   replaceRules: "替换规则",
 };
-import { isAdvisory, pendingOrders, reviewNumbers } from "@/lib/number-review";
-import { chapterText, type ProcessedVersion } from "@/lib/process";
 
 const NO_AI_ITEMS: AiReviewItem[] = [];
 
@@ -379,7 +381,7 @@ export function PreviewBrowser({
               </Button>
             )}
             {orphans.length > 1 && (
-              <Button size="sm" variant="outline" className="pointer-coarse:h-11" disabled={disabled} onClick={() => onChangeOptions(orphans.reduce((o, x) => x.remove(o), options))}>
+              <Button size="sm" variant="outline" className="pointer-coarse:h-11" disabled={disabled} onClick={() => onChangeOptions(removeOrphans(options, orphans))}>
                 全部还原
               </Button>
             )}
@@ -570,7 +572,7 @@ export function PreviewBrowser({
                 ? (raw, k, start, end, kind) => {
                     // 写明设了哪一行；它离开了当前章，给「查看」跳过去（#263）。
                     const picked = raw.slice(start, end).trim();
-                    apply(setSelectionKind(options, version, version.chapters[c.order]!, raw, k, start, end, kind), `已把「${picked}」设为${LINE_KIND_TEXT[kind]}`, picked);
+                    apply(setSelectionKind(options, version, version.chapters[c.order]!, raw, k, start, end, kind), `已把${quote(picked)}设为${LINE_KIND_TEXT[kind]}`, picked);
                   }
                 : undefined
             }
