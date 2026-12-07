@@ -1088,6 +1088,8 @@ test("edit mode edits, splits and deletes paragraphs, blocks on orphaned edits, 
   await expect(stepBar).toBeHidden();
   const phoneAlert = page.getByRole("alert").filter({ hasText: "失效" }).filter({ visible: true });
   await expect(phoneAlert).toHaveText(/^1 处失效\s*查看$/, { useInnerText: true });
+  // 手机上修改记录按钮写出「记录」（#268）。
+  await expect(page.getByRole("button", { name: /^修改记录 \(/ }).filter({ visible: true })).toHaveText(/^记录 \d+$/);
   expect((await phoneAlert.boundingBox())!.height).toBeLessThanOrEqual(48);
   expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(390);
   // 编辑态的段落不用悬停也带底色，看得出能点（#264）。
@@ -1620,8 +1622,13 @@ test("undo/redo manual edits, and the edit history drawer lists, jumps, restores
   await expect(article.getByRole("button", { name: /往回走/ })).toHaveAccessibleDescription("已修改");
   await list.getByRole("button", { name: /^第一章/ }).click();
   await expect(article.getByRole("button", { name: /他推开门/ })).not.toHaveAttribute("data-edited");
+  // 按章节顺序：先是拆出来设为章节的那一处，再是第三章改的一段；前一处回到上一处（#268）。
+  await page.getByRole("button", { name: "后一处修改" }).click();
+  await expect(article.getByRole("heading", { level: 2 })).toHaveText("好的，我们走吧。");
   await page.getByRole("button", { name: "后一处修改" }).click();
   await expect(article.getByRole("heading", { level: 2 })).toHaveText(/第三章 渡河/);
+  await page.getByRole("button", { name: "前一处修改" }).click();
+  await expect(article.getByRole("heading", { level: 2 })).toHaveText("好的，我们走吧。");
 
   // 编辑时异常面板收成一行，保存与撤销前后编辑器不移动（#243）。
   await expect(page.getByText("章节异常：", { exact: false })).toHaveText(/退出编辑后查看和处理/);
@@ -1663,5 +1670,5 @@ test("undo/redo manual edits, and the edit history drawer lists, jumps, restores
   await expect(page.getByRole("button", { name: "修改记录 (1)" })).toBeVisible();
   // 退出编辑后写明修改还没生效（#268）。
   await page.getByRole("button", { name: "编辑", exact: true }).click();
-  await expect(page.getByText("1 条修改，导入这本书或保存为新版本后生效")).toBeVisible();
+  await expect(page.getByText("1 条修改，导入这本书后生效")).toBeVisible();
 });

@@ -81,6 +81,7 @@ export function PreviewBrowser({
   initialEditing = false,
   onEditingChange,
   saveAction,
+  applyLabel = "导入这本书",
 }: {
   version: ProcessedVersion;
   options: ProcessOptions;
@@ -100,6 +101,8 @@ export function PreviewBrowser({
   onEditingChange?: (editing: boolean) => void;
   /** 页面的保存动作（如「保存为新版本」），编辑时放进编辑工具栏，滚到哪里都够得着（#249）。 */
   saveAction?: ReactNode;
+  /** 让修改生效的动作名，写在退出编辑后的提示里（#268）。 */
+  applyLabel?: string;
 }) {
   const [selected, setSelected] = useState(0);
   const [reveal, setReveal] = useState(0);
@@ -187,17 +190,23 @@ export function PreviewBrowser({
     return () => document.removeEventListener("keydown", onKey);
   }, [editing]);
   const entries = useMemo(() => manualEntries(options), [options]);
-  // 改过的段一直标出；工具栏可以按书中顺序逐处跳过去（#268）。
+  // 改过的段一直标出；工具栏可以按章节顺序逐处跳过去（#268）。同一章内按修改的先后，最新的在前。
   const edited = useMemo(() => new Set(options.textEdits.flatMap((e) => e.text.split("\n").map((p) => p.trim()).filter(Boolean))), [options.textEdits]);
   const editStops = useMemo(() => {
     if (!editing) return [];
     const stops = entries.flatMap((e) => {
-      const order = e.kind === "正文修改" && e.line ? chapterOfLine(version, e.line.text, e.line.occurrence) : null;
+      const order = e.line ? chapterOfLine(version, e.line.text, e.line.occurrence) : null;
       return order === null ? [] : [{ line: e.line!, order }];
     });
     return stops.sort((a, b) => a.order - b.order);
   }, [editing, entries, version]);
   const [editStop, setEditStop] = useState(-1);
+  // 修改增减或重新进入编辑后从头数起，旧下标不再指向原来那一处。
+  const [stopsFor, setStopsFor] = useState(editStops);
+  if (stopsFor !== editStops) {
+    setStopsFor(editStops);
+    setEditStop(-1);
+  }
   // 修改记录逐条写出所在章节；只在抽屉打开时算。
   const entryChapters = useMemo(
     () => (historyOpen ? entries.map((e) => (e.line ? chapterOfLine(version, e.line.text, e.line.occurrence) : null)) : []),
@@ -500,7 +509,7 @@ export function PreviewBrowser({
           </div>
         )}
         {!editing && editable && entries.length > 0 && (
-          <p className="self-center text-xs text-muted-foreground">{entries.length} 条修改，导入这本书或保存为新版本后生效</p>
+          <p className="self-center text-xs text-muted-foreground">{entries.length} 条修改，{applyLabel}后生效</p>
         )}
         {/* 手机上搜索独占一行，不和编辑开关挤在一起；编辑时宽屏拆进工具栏，替换栏占第二行（#255）。 */}
         <div className={cn("min-w-0 flex-1 max-md:basis-full", editing && "md:contents")}>
