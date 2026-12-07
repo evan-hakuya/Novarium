@@ -8,6 +8,7 @@ import {
   manualEntries,
   manualStep,
   orphanEdits,
+  removeOrphans,
   ownHit,
   redoStep,
   renameTitle,
@@ -172,9 +173,24 @@ describe("orphanEdits", () => {
     const v = await version(options);
     const list = orphanEdits(options, v.orphans);
     expect(list.map((o) => o.text)).toEqual(["删除 「没有这一段」", "把 「没有这一行」 设为章节"]);
-    const cleaned = list.reduce((o, item) => item.remove(o), options);
+    const cleaned = removeOrphans(options, list);
     expect((await version(cleaned)).orphans).toEqual({ textEdits: [], lineOverrides: [] });
     expect(cleaned.textEdits).toEqual([{ line: "又一段。", occurrence: 0, text: "再一段。" }]);
+  });
+
+  it("merges edits chained on one line into one orphan and removes them together (#263)", async () => {
+    const options = {
+      ...DEFAULT_PROCESS_OPTIONS,
+      textEdits: [
+        { line: "没有这一段", occurrence: 0, text: "改一次" },
+        { line: "改一次", occurrence: 0, text: "改两次" },
+        { line: "又一段。", occurrence: 0, text: "再一段。" },
+      ],
+    };
+    const v = await version(options);
+    const list = orphanEdits(options, v.orphans);
+    expect(list.map((o) => [o.text, o.keys])).toEqual([["把 「没有这一段」 改为 「改两次」（连续修改 2 次）", ["text:0", "text:1"]]]);
+    expect(list[0]!.remove(options).textEdits).toEqual([{ line: "又一段。", occurrence: 0, text: "再一段。" }]);
   });
 });
 
