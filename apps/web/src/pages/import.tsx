@@ -483,7 +483,7 @@ export function ImportPage() {
               disabled={busy}
               editable
               onEditingChange={setEditing}
-              // 宽屏编辑时「导入这本书」也放进编辑工具栏；手机上步骤栏里已经有（#249）。
+              // 宽屏编辑时「导入这本书」也放进编辑工具栏（#249）；手机上编辑时步骤栏收起，退出编辑后在步骤栏里导入（#264）。
               saveAction={importButton}
             />
           )}
@@ -545,7 +545,8 @@ export function ImportPage() {
         <nav
           ref={barRef}
           aria-label="导入步骤"
-          className="fixed inset-x-0 bottom-0 z-10 flex flex-col gap-1 border-t bg-background px-4 pt-3 pb-[max(0.75rem,env(safe-area-inset-bottom))] md:hidden"
+          // 编辑时收起步骤栏：压在正文上的只剩吸顶编辑栏与章节翻页栏；点「完成编辑」后回来（#264）。
+          className={cn("fixed inset-x-0 bottom-0 z-10 flex flex-col gap-1 border-t bg-background px-4 pt-3 pb-[max(0.75rem,env(safe-area-inset-bottom))] md:hidden", editing && "hidden")}
         >
           {(step >= 3 || processing) && blockers.length > 0 && (
             <p id="phone-step-blockers" className="text-xs text-destructive">

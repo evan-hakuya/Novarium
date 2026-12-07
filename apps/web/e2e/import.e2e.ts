@@ -1078,14 +1078,24 @@ test("edit mode edits, splits and deletes paragraphs, blocks on orphaned edits, 
   await expect(orphans.getByRole("heading", { name: "失效的手动修改 1 处" })).toBeFocused();
   // 手机吸顶栏里只写一短行，不撑宽页面（#263）。
   const desktop = page.viewportSize()!;
+  // 手机上导入页一步一屏，预览与编辑在第 3 步；编辑时步骤栏收起，先退出编辑再翻到第 3 步。
+  await toggle.click();
   await page.setViewportSize({ width: 390, height: 844 });
-  // 手机上导入页一步一屏，预览与编辑在第 3 步。
-  await page.getByRole("navigation", { name: "导入步骤" }).getByRole("button", { name: "下一步" }).click();
+  const stepBar = page.getByRole("navigation", { name: "导入步骤" });
+  await stepBar.getByRole("button", { name: "下一步" }).click();
+  await toggle.click();
+  // 压在正文上的只剩吸顶编辑栏（#264）。
+  await expect(stepBar).toBeHidden();
   const phoneAlert = page.getByRole("alert").filter({ hasText: "失效" }).filter({ visible: true });
   await expect(phoneAlert).toHaveText(/^1 处失效\s*查看$/, { useInnerText: true });
   expect((await phoneAlert.boundingBox())!.height).toBeLessThanOrEqual(48);
   expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(390);
+  // 编辑态的段落不用悬停也带底色，看得出能点（#264）。
+  const tint = await article.locator("[data-line]").first().evaluate((el) => getComputedStyle(el).backgroundColor);
+  expect(tint).not.toBe("rgba(0, 0, 0, 0)");
   await page.setViewportSize(desktop);
+  // 重新进入编辑时整理选项收起了，展开它接着测。
+  await page.getByText("整理选项", { exact: true }).click();
   await page.getByRole("button", { name: /修改记录/ }).click();
   await expect(page.getByRole("dialog", { name: "修改记录" }).getByRole("listitem").filter({ hasText: "他答应了" })).toContainText("失效");
   await page.keyboard.press("Escape");
@@ -1101,6 +1111,8 @@ test("edit mode edits, splits and deletes paragraphs, blocks on orphaned edits, 
   await expect(importButton).toBeEnabled();
   await page.getByRole("checkbox", { name: "智能分段" }).click();
   await expect(orphans.getByRole("heading", { name: "失效的手动修改 1 处" })).toBeVisible({ timeout: 30_000 });
+  // 桌面测试模拟不了粗指针，只确认触屏放大的样式在（#264）。
+  await expect(orphans.getByRole("button", { name: "还原", exact: true })).toHaveClass(/pointer-coarse:h-11/);
   await orphans.getByRole("button", { name: "还原", exact: true }).click();
   await expect(orphans).toHaveCount(0, { timeout: 30_000 });
   await expect(importButton).toBeEnabled();
@@ -1271,6 +1283,10 @@ test("a long press on a chapter row opens its menu on a phone", async ({ browser
   // 量到吸顶小栏顶部的距离：进入编辑时页面滚到小栏，短页面滚不动时用相对距离。
   const barTop = (await page.getByRole("button", { name: "编辑", exact: true }).boundingBox())!.y;
   expect((await page.locator("ol").getByRole("button", { name: /^第一章 开端/ }).boundingBox())!.y - barTop).toBeLessThan(844 / 2);
+  // 编辑时步骤栏收起；触屏上搜索框与搜索按钮够 44px（#264）。
+  await expect(bar).toBeHidden();
+  for (const control of [page.getByRole("searchbox", { name: "搜索章节标题和正文" }), page.getByRole("button", { name: "搜索", exact: true })])
+    expect((await control.boundingBox())!.height).toBeGreaterThanOrEqual(44);
 
   const row = page.locator("ol").getByRole("button", { name: /^第二章 继续/ });
   const cdp = await context.newCDPSession(page);
@@ -1341,6 +1357,8 @@ test("a long press on a chapter row opens its menu on a phone", async ({ browser
     document.getSelection()!.addRange(range);
   });
   const setChapter = article.getByRole("toolbar", { name: "选中的文字" }).getByRole("button", { name: "设为章节" });
+  // 触屏上选区工具条的按钮够 44px（#264）。
+  expect((await setChapter.boundingBox())!.height).toBeGreaterThanOrEqual(44);
   await setChapter.evaluate((el) => el.addEventListener("pointerdown", () => document.getSelection()!.removeAllRanges()));
   await setChapter.tap();
   // 窄屏正在看正文，章节列表隐藏，只检查新的一章已经出现。

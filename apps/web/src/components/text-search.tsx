@@ -140,9 +140,9 @@ export function TextSearch({
               // 清空输入框（含搜索框自带的清除按钮）时收起结果。
               if (!e.target.value) setSubmitted("");
             }}
-            className="max-w-sm"
+            className="max-w-sm pointer-coarse:h-11"
           />
-          <Button type="submit" variant="outline" disabled={!query.trim()}>
+          <Button type="submit" variant="outline" className="pointer-coarse:h-11" disabled={!query.trim()}>
             <SearchIcon aria-hidden />
             搜索
           </Button>
@@ -212,10 +212,11 @@ export function TextSearch({
                   placeholder="替换为（可留空）"
                   value={replacement}
                   onChange={(e) => setReplacement(e.target.value)}
-                  className="min-w-40 flex-1 md:max-w-64"
+                  className="min-w-40 flex-1 md:max-w-64 pointer-coarse:h-11"
                 />
                 <Button
                   variant="outline"
+                  className="pointer-coarse:h-11"
                   disabled={replace.disabled || !hit || blocked || ownHit || replacement === submitted}
                   onClick={() => {
                     if (replace.onReplace(hit!, submitted, replacement)) setNext({ index: active!, jump: false });
@@ -226,6 +227,7 @@ export function TextSearch({
                 </Button>
                 <Button
                   variant="outline"
+                  className="pointer-coarse:h-11"
                   disabled={replace.disabled || !hit || blocked || ownHit || replacement === submitted}
                   onClick={() => {
                     if (!replace.onReplace(hit!, submitted, replacement)) return;
@@ -238,6 +240,7 @@ export function TextSearch({
                 </Button>
                 <Button
                   variant="outline"
+                  className="pointer-coarse:h-11"
                   disabled={replace.disabled || replacement === submitted || replaceable === 0 || replacedPair === pair}
                   onClick={() => {
                     if (!replace.onReplaceAll(submitted, replacement)) return;

@@ -408,13 +408,13 @@ export function ChapterText({
       </div>
       {pages > 1 && (
         <div className="flex items-center gap-2">
-          <Button size="sm" variant="outline" disabled={current === 0} onClick={() => go(current - 1)}>
+          <Button size="sm" variant="outline" className="pointer-coarse:h-11" disabled={current === 0} onClick={() => go(current - 1)}>
             上一页
           </Button>
           <span>
             第 {current + 1} / {pages} 页
           </span>
-          <Button size="sm" variant="outline" disabled={current === pages - 1} onClick={() => go(current + 1)}>
+          <Button size="sm" variant="outline" className="pointer-coarse:h-11" disabled={current === pages - 1} onClick={() => go(current + 1)}>
             下一页
           </Button>
         </div>
@@ -807,7 +807,7 @@ function EditableText({
               e.preventDefault();
               start(i);
             }}
-            className="-mx-2 block cursor-text rounded-md px-2 text-left whitespace-pre-wrap outline-none hover:bg-muted/70 focus-visible:ring-2 focus-visible:ring-ring aria-disabled:cursor-wait"
+            className="-mx-2 mb-1 block cursor-text rounded-md bg-muted/35 px-2 text-left whitespace-pre-wrap outline-none hover:bg-muted/70 focus-visible:ring-2 focus-visible:ring-ring aria-disabled:cursor-wait"
           >
             {disabled && saved?.index === i && saved.pageStart === pageStart ? (
               <span className="text-muted-foreground">
@@ -856,6 +856,7 @@ function EditableText({
               key={kind}
               size="xs"
               variant="ghost"
+              className="pointer-coarse:h-11"
               disabled={!selection.target || !selection.text.trim() || tooLong || disabled}
               onClick={() => setSelection(kind)}
             >
@@ -865,6 +866,7 @@ function EditableText({
           <Button
             size="xs"
             variant="ghost"
+            className="pointer-coarse:h-11"
             onClick={() =>
               void navigator.clipboard?.writeText(selection.text).then(
                 () => {
