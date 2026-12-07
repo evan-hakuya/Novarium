@@ -1,5 +1,4 @@
 import { Fragment, useEffect, useId, useMemo, useState } from "react";
-import { MAX_REPLACE_RULE_LENGTH } from "@novarium/core";
 import { ChevronDownIcon, ChevronUpIcon, ListIcon, SearchIcon, XIcon } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
@@ -9,7 +8,7 @@ import { cn } from "@/lib/utils";
 /**
  * 全文搜索章节标题与正文。按回车或「搜索」后才查找（整本书解码一次较慢，不随输入实时查找）。
  * 章节或正文变了（例如重新整理）时自动按原搜索词重新查找。
- * 传入 replace 时（编辑模式）可以替换：「替换」只换选中的那一处，「全部替换」记成一条替换规则（ADR 0008）。
+ * 传入 replace 时（编辑模式）可以替换：「替换」只换选中的那一处，「全部替换」把每一处各记成一条正文修改（#254）。
  */
 export function TextSearch({
   chapters,
@@ -25,12 +24,10 @@ export function TextSearch({
   replace?: {
     /** 返回是否已替换（达到上限等时为 false）。 */
     onReplace: (hit: SearchHit, query: string, replacement: string) => boolean;
-    /** 返回是否已记下替换规则（达到上限等时为 false）。 */
+    /** 返回是否已替换（达到上限等时为 false）。 */
     onReplaceAll: (query: string, replacement: string) => boolean;
     /** 这一处能否替换（前言等合成标题不能）。 */
     canReplace: (hit: SearchHit, query: string, replacement: string) => boolean;
-    /** 已有完全相同的替换规则。 */
-    hasRule: (query: string, replacement: string) => boolean;
     disabled?: boolean;
   };
 }) {
@@ -119,9 +116,7 @@ export function TextSearch({
       {replace && !!result?.total && (() => {
         const hit = active === undefined ? undefined : result?.hits[active];
         const blocked = !!hit && !replace.canReplace(hit, submitted, replacement);
-        const duplicate = !!submitted && replace.hasRule(submitted, replacement);
-        const tooLong = submitted.length > MAX_REPLACE_RULE_LENGTH;
-        const hint = blocked || duplicate || tooLong;
+        const hint = blocked;
         return (
         <div className="flex flex-col gap-1">
           <div className="flex flex-wrap gap-2">
@@ -129,7 +124,6 @@ export function TextSearch({
               aria-label="替换为"
               aria-describedby={hint ? hintId : undefined}
               placeholder="替换为（可留空）"
-              maxLength={MAX_REPLACE_RULE_LENGTH}
               value={replacement}
               onChange={(e) => setReplacement(e.target.value)}
               className="max-w-sm"
@@ -158,8 +152,7 @@ export function TextSearch({
             </Button>
             <Button
               variant="outline"
-              title="记成一条替换规则，每次整理时执行"
-              disabled={replace.disabled || tooLong || replacement === submitted || duplicate}
+              disabled={replace.disabled || replacement === submitted}
               onClick={() => {
                 if (replace.onReplaceAll(submitted, replacement)) setReplacedAll({ query: submitted, count: result!.total });
               }}
@@ -169,9 +162,7 @@ export function TextSearch({
           </div>
           {hint && (
             <p id={hintId} className="text-xs text-muted-foreground">
-              {blocked && "选中的这一处是没有标题行的章节（如前言），或替换后标题为空，不能替换。"}
-              {duplicate && "已有这条替换规则。"}
-              {tooLong && `查找词超过 ${MAX_REPLACE_RULE_LENGTH} 字，不能全部替换。`}
+              选中的这一处是没有标题行的章节（如前言），或替换后标题为空，不能替换。
             </p>
           )}
         </div>

@@ -1068,6 +1068,13 @@ test("edit mode edits, splits and deletes paragraphs, blocks on orphaned edits, 
   const orphans = page.locator("section").filter({ hasText: "失效的手动修改" });
   await expect(orphans.getByRole("heading", { name: "失效的手动修改 1 处" })).toBeVisible({ timeout: 30_000 });
   await expect(orphans.getByText("把 「他说，好的。」 改为 「他答应了。」")).toBeVisible();
+  // 工具栏里也提醒，点「查看」回到失效说明；修改记录里标出失效的那条（#254）。
+  const staleAlert = page.getByRole("alert").filter({ hasText: "1 处手动修改失效" }).filter({ visible: true });
+  await staleAlert.getByRole("button", { name: "查看" }).click();
+  await expect(orphans.getByRole("heading", { name: "失效的手动修改 1 处" })).toBeFocused();
+  await page.getByRole("button", { name: /修改记录/ }).click();
+  await expect(page.getByRole("dialog", { name: "修改记录" }).getByRole("listitem").filter({ hasText: "他答应了" })).toContainText("失效");
+  await page.keyboard.press("Escape");
   // 编辑时编辑工具栏里也有一个「导入这本书」（#249），两个状态一致。
   const importButtons = page.getByRole("button", { name: "导入这本书", exact: true });
   await expect(importButtons).toHaveCount(2);
@@ -1319,7 +1326,7 @@ test("a long press on a chapter row opens its menu on a phone", async ({ browser
   await context.close();
 });
 
-test("find and replace: one hit becomes a text edit, replace-all becomes a removable replace rule", async ({ page }) => {
+test("find and replace: one hit becomes a text edit, replace-all edits every hit and keeps manual edits valid", async ({ page }) => {
   const text = ["第一章 开端", "　　他推开木门。", "　　门外有风。", "第二章 结尾", "　　他关上木门。"].join("\n");
   await login(page);
   await page.goto("/import");
@@ -1333,7 +1340,7 @@ test("find and replace: one hit becomes a text edit, replace-all becomes a remov
   // 没有搜索结果时不显示替换栏；机制说明在「?」里（#242）。
   await expect(page.getByRole("textbox", { name: "替换为" })).toHaveCount(0);
   await page.getByRole("button", { name: "编辑说明" }).click();
-  await expect(page.getByRole("dialog").getByText("记成一条替换规则", { exact: false })).toBeVisible();
+  await expect(page.getByRole("dialog").getByText("撤销一次就全部退回", { exact: false })).toBeVisible();
   await page.keyboard.press("Escape");
   await expect(page.getByRole("dialog")).toHaveCount(0);
 
@@ -1373,7 +1380,7 @@ test("find and replace: one hit becomes a text edit, replace-all becomes a remov
   await settled();
   await expect(article.getByRole("button", { name: /他关上铁门。/ })).toBeVisible();
 
-  // 「全部替换」记成替换规则：重新整理后仍然生效，在整理选项中可以删除。
+  // 「全部替换」是一次性的：每处各记一条正文修改，手动改过的两处也照常换，不失效（#254）。
   await page.getByRole("searchbox", { name: "搜索章节标题和正文" }).fill("门");
   await page.getByRole("button", { name: "搜索", exact: true }).click();
   await page.getByRole("textbox", { name: "替换为" }).fill("窗");
@@ -1381,15 +1388,16 @@ test("find and replace: one hit becomes a text edit, replace-all becomes a remov
   await page.getByRole("button", { name: "全部替换（3 处）" }).click();
   await expect(page.getByText("已全部替换 3 处「门」")).toBeVisible({ timeout: 30_000 });
   await expect(page.getByRole("status", { name: "编辑状态" }).filter({ visible: true })).toHaveText("已全部替换「门」为「窗」");
-  await page.getByText("整理选项", { exact: true }).click();
-  const rules = page.locator("section").filter({ has: page.getByRole("heading", { name: "替换规则 1 / 200" }) });
-  await expect(rules.getByText("「门」→ 「窗」")).toBeVisible();
-  // 规则在正文修改之前执行，指向两处「木门」的修改失效。
-  await expect(page.getByRole("heading", { name: "失效的手动修改 2 处" })).toBeVisible({ timeout: 30_000 });
-  await rules.getByRole("button", { name: "删除替换规则「门」" }).click();
-  await expect(rules).toHaveCount(0, { timeout: 30_000 });
-  await expect(page.getByRole("heading", { name: /失效的手动修改/ })).toHaveCount(0, { timeout: 30_000 });
-  await expect(page.getByText(/找到 \d+ 处/)).toBeVisible();
+  await settled();
+  await expect(article.getByRole("button", { name: /他关上铁窗。/ })).toBeVisible();
+  await expect(page.getByRole("heading", { name: /失效的手动修改/ })).toHaveCount(0);
+  await expect(page.getByRole("button", { name: "导入这本书", exact: true }).first()).toBeEnabled();
+  await expect(page.getByRole("button", { name: "修改记录 (5)" })).toBeVisible();
+  // 撤销一次，三处一起退回。
+  await page.getByRole("button", { name: "撤销上一步" }).filter({ visible: true }).click();
+  await settled();
+  await expect(article.getByRole("button", { name: /他关上铁门。/ })).toBeVisible();
+  await expect(page.getByRole("button", { name: "修改记录 (2)" })).toBeVisible();
 });
 
 test("undo/redo manual edits, and the edit history drawer lists, jumps, restores and shows usage", async ({ page }) => {

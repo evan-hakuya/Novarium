@@ -101,39 +101,45 @@ function remapKeys(keys: readonly string[], moved: ReadonlyMap<string, string | 
  * 先设为章节、再重命名，结构修改仍然有效。删除一行时，指向它的修正一并去掉。
  * 达到上限（条数或总字节数）时返回 null；edit 指向的行不在 text 中时抛出。
  */
-export function addTextEdit(options: ProcessOptions, text: string, edit: TextEdit): ProcessOptions | null {
-  if (options.textEdits.length >= MAX_TEXT_EDITS) return null;
-  const next = { ...options, textEdits: [...options.textEdits, edit] };
+export const addTextEdit = (options: ProcessOptions, text: string, edit: TextEdit) => addTextEdits(options, text, [edit]);
+
+/** 按顺序记录多条正文修改（「全部替换」，#254），每条按前面的修改套用后的正文定位；只拆一次全书。上限与出错同 addTextEdit。 */
+export function addTextEdits(options: ProcessOptions, text: string, edits: readonly TextEdit[]): ProcessOptions | null {
+  if (options.textEdits.length + edits.length > MAX_TEXT_EDITS) return null;
+  let next = { ...options, textEdits: [...options.textEdits, ...edits] };
   if (manualEditBytes(next) > MAX_MANUAL_EDIT_BYTES) return null;
-  const before = text.split("\n");
-  const at = findLine(
-    before.map((l) => l.trim()),
-    edit.line,
-    edit.occurrence,
-  );
-  if (at < 0) throw new Error("edited line not found");
-  const { removed, added } = replacement(before, at, edit.text);
-  // 只有文字与被改的旧行或新行相同的行，出现次序才会变；没有记录指向这些文字时不用逐行比对（大书约 0.2 秒，#235）。
-  const affected = new Set([...before.slice(at, at + removed), ...added].map((l) => l.trim()));
-  const touches = (key: string) => {
-    const id = parseLineOverrideKey(key)?.id;
-    return id !== undefined && affected.has(id.slice(id.indexOf("|") + 1));
-  };
-  if (!options.lineOverrides.some(touches) && !options.lineIgnores.some(touches)) return next;
-  const after = [...before];
-  after.splice(at, removed, ...added);
-  const idsBefore = lineIds(before);
-  const idsAfter = lineIds(after);
-  const shift = added.length - removed;
-  const moved = new Map<string, string | null>();
-  idsBefore.forEach((id, i) => {
-    if (!id) return;
-    // 被改的那一行对应新文字的第一行；被删的行（含随之删掉的空行）没有对应。
-    const j = i < at ? i : i === at ? (added.length ? at : null) : i < at + removed ? null : i + shift;
-    const to = j === null ? null : idsAfter[j]!;
-    if (to !== id) moved.set(id, to);
-  });
-  return { ...next, lineOverrides: remapKeys(options.lineOverrides, moved), lineIgnores: remapKeys(options.lineIgnores, moved) };
+  const lines = text.split("\n");
+  const trimmed = lines.map((l) => l.trim());
+  for (const edit of edits) {
+    const at = findLine(trimmed, edit.line, edit.occurrence);
+    if (at < 0) throw new Error("edited line not found");
+    const { removed, added } = replacement(lines, at, edit.text);
+    // 只有文字与被改的旧行或新行相同的行，出现次序才会变；没有记录指向这些文字时不用逐行比对（大书约 0.2 秒，#235）。
+    const affected = new Set([...trimmed.slice(at, at + removed), ...added.map((l) => l.trim())]);
+    const touches = (key: string) => {
+      const id = parseLineOverrideKey(key)?.id;
+      return id !== undefined && affected.has(id.slice(id.indexOf("|") + 1));
+    };
+    if (next.lineOverrides.some(touches) || next.lineIgnores.some(touches)) {
+      const after = [...lines];
+      after.splice(at, removed, ...added);
+      const idsBefore = lineIds(lines);
+      const idsAfter = lineIds(after);
+      const shift = added.length - removed;
+      const moved = new Map<string, string | null>();
+      idsBefore.forEach((id, i) => {
+        if (!id) return;
+        // 被改的那一行对应新文字的第一行；被删的行（含随之删掉的空行）没有对应。
+        const j = i < at ? i : i === at ? (added.length ? at : null) : i < at + removed ? null : i + shift;
+        const to = j === null ? null : idsAfter[j]!;
+        if (to !== id) moved.set(id, to);
+      });
+      next = { ...next, lineOverrides: remapKeys(next.lineOverrides, moved), lineIgnores: remapKeys(next.lineIgnores, moved) };
+    }
+    lines.splice(at, removed, ...added);
+    trimmed.splice(at, removed, ...added.map((l) => l.trim()));
+  }
+  return next;
 }
 
 /**
