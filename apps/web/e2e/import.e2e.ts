@@ -1244,9 +1244,13 @@ test("a long press on a chapter row opens its menu on a phone", async ({ browser
   await page.getByText("整理选项", { exact: true }).click();
   await page.getByRole("button", { name: "编辑", exact: true }).click();
   await expect(page.getByText("整理选项", { exact: true }).locator("xpath=ancestor::details")).not.toHaveAttribute("open");
-  // 触屏上的提示写长按，不写右键和快捷键（#242）。
-  await expect(page.getByText("长按章节列表中的章节或卷名打开菜单", { exact: false })).toBeVisible();
+  // 触屏上的提示只写点「⋯」，不写右键和快捷键（#242、#256）。
+  await expect(page.getByText("点一段修改 · 点章节旁的「⋯」打开菜单")).toBeVisible();
   await expect(page.getByText("右键", { exact: false })).toHaveCount(0);
+  // 编辑开关、修改记录、撤销并在一条吸顶小栏里，章节列表从屏幕上半部开始（#256）。
+  // 量到吸顶小栏顶部的距离：进入编辑时页面滚到小栏，短页面滚不动时用相对距离。
+  const barTop = (await page.getByRole("button", { name: "编辑", exact: true }).boundingBox())!.y;
+  expect((await page.locator("ol").getByRole("button", { name: /^第一章 开端/ }).boundingBox())!.y - barTop).toBeLessThan(844 / 2);
 
   const row = page.locator("ol").getByRole("button", { name: /^第二章 继续/ });
   const cdp = await context.newCDPSession(page);
@@ -1281,6 +1285,12 @@ test("a long press on a chapter row opens its menu on a phone", async ({ browser
   await expect(phoneStatus).toHaveText("已设为卷名");
   await expect(phoneStatus).toBeInViewport();
   await expect(page.getByRole("button", { name: "撤销上一步" }).filter({ visible: true })).toBeInViewport();
+  await expect(page.locator("article[data-chapter-scroll]")).toBeHidden();
+  // 手机上点行尾常显的「⋯」也能打开菜单（#256）。
+  await page.getByRole("button", { name: "「第三章 渡河」的操作" }).tap();
+  await expect(page.getByRole("menuitem", { name: "重命名", exact: true })).toBeVisible();
+  await page.keyboard.press("Escape");
+  await expect(page.getByRole("menu")).toHaveCount(0);
   await expect(page.locator("article[data-chapter-scroll]")).toBeHidden();
 
   // 选中文字后用手指点工具条：点下去时选区被清掉，工具条仍然响应。
@@ -1409,6 +1419,51 @@ test("find and replace: one hit becomes a text edit, replace-all edits every hit
   await settled();
   await expect(article.getByRole("button", { name: /他关上铁门。/ })).toBeVisible();
   await expect(page.getByRole("button", { name: "修改记录 (2)" })).toBeVisible();
+});
+
+test("keyboard only: set a paragraph, or the part selected in the edit box, as a chapter (#256)", async ({ page }) => {
+  const text = ["第一章 开端", "　　他推开门。", "　　风雪夜归人。", "　　门外有风。"].join("\n");
+  await login(page);
+  await page.goto("/import");
+  await page.locator("#file").setInputFiles({ name: "键盘测试.txt", mimeType: "text/plain", buffer: Buffer.from(text) });
+  await expect(page.getByText("1 章 · 整理后")).toBeVisible({ timeout: 60_000 });
+  await page.getByRole("button", { name: "编辑", exact: true }).click();
+  const article = page.locator("article[data-chapter-scroll]");
+  const settled = () => expect(article.getByText("整理中…")).toHaveCount(0, { timeout: 30_000 });
+  // 整段设为章节：Enter 打开，Tab 到按钮（不保存、不关），Enter 按下。
+  await article.getByRole("button", { name: /风雪夜归人/ }).focus();
+  await page.keyboard.press("Enter");
+  const field = article.getByRole("textbox", { name: "修改这一段" });
+  await expect(field).toBeFocused();
+  const setChapter = article.getByRole("button", { name: "设为章节" });
+  while (!(await setChapter.evaluate((el) => el === document.activeElement))) await page.keyboard.press("Tab");
+  await expect(field).toBeVisible();
+  await page.keyboard.press("Enter");
+  await settled();
+  await expect(page.getByText("2 章 · 整理后")).toBeVisible({ timeout: 30_000 });
+  await expect(page.locator("ol").getByRole("button", { name: /^风雪夜归人。/ })).toBeVisible();
+  await expect(page.getByRole("status", { name: "编辑状态" }).filter({ visible: true })).toHaveText("已设为章节");
+  // 用 Shift+方向键选中一段的开头，设为分卷：拆出选中的部分。
+  await page.locator("ol").getByRole("button", { name: /^风雪夜归人。/ }).click();
+  await article.getByRole("button", { name: /门外有风/ }).focus();
+  await page.keyboard.press("Enter");
+  await expect(field).toBeFocused();
+  await page.keyboard.press("Home");
+  await page.keyboard.press("Shift+ArrowRight");
+  await page.keyboard.press("Shift+ArrowRight");
+  const setVolume = article.getByRole("button", { name: "设为分卷" });
+  while (!(await setVolume.evaluate((el) => el === document.activeElement))) await page.keyboard.press("Tab");
+  await page.keyboard.press("Enter");
+  await settled();
+  await expect(page.locator("ol").getByRole("button", { name: "门外 1 章" })).toBeVisible({ timeout: 30_000 });
+  // 改过文字时要先保存。
+  await page.locator("ol").getByRole("button", { name: /^第一章 开端/ }).click();
+  await article.getByRole("button", { name: /他推开门/ }).click();
+  await field.fill("他推开了门。");
+  await expect(setChapter).toBeDisabled();
+  await expect(article.getByText("先保存修改，再设为标题", { exact: false })).toBeVisible();
+  await page.keyboard.press("Escape");
+  await expect(field).toHaveCount(0);
 });
 
 test("undo/redo manual edits, and the edit history drawer lists, jumps, restores and shows usage", async ({ page }) => {

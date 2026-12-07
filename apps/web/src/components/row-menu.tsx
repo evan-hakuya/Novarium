@@ -14,8 +14,8 @@ const LONG_PRESS_MS = 500;
 const MOVE_PX = 10;
 
 /**
- * 编辑模式下章节列表中一行的菜单（ADR 0008）：右键、悬停或聚焦时出现的「⋯」、手机上长按、Shift+F10 或菜单键，打开同一个菜单。
- * 「⋯」只是看不见，读屏软件始终能找到它。actions 在菜单打开时才计算（要解码正文找标题行）。
+ * 编辑模式下章节列表中一行的菜单（ADR 0008）：右键、悬停或聚焦时出现的「⋯」、手机上常显的 44px「⋯」或长按（#256）、
+ * Shift+F10 或菜单键，打开同一个菜单。桌面上「⋯」只是看不见，读屏软件始终能找到它。actions 在菜单打开时才计算（要解码正文找标题行）。
  */
 export function RowMenu({ label, actions, children }: { label: string; actions: () => MenuAction[]; children: ReactNode }) {
   const [open, setOpen] = useState(false);
@@ -51,7 +51,7 @@ export function RowMenu({ label, actions, children }: { label: string; actions: 
 
   return (
     <div
-      className="group relative select-none [-webkit-touch-callout:none] [&>button:first-child]:pr-9"
+      className="group relative select-none [-webkit-touch-callout:none] [&>button:first-child]:pr-9 pointer-coarse:[&>button:first-child]:pr-12"
       onContextMenu={(e) => {
         e.preventDefault();
         setOpen(true);
@@ -82,8 +82,8 @@ export function RowMenu({ label, actions, children }: { label: string; actions: 
           className={cn(
             "absolute top-1/2 right-1 flex size-7 -translate-y-1/2 items-center justify-center rounded-sm text-muted-foreground opacity-0 outline-none",
             "group-focus-within:opacity-100 group-hover:opacity-100 hover:bg-muted focus-visible:opacity-100 focus-visible:ring-2 focus-visible:ring-ring data-[state=open]:opacity-100",
-            // 手机上「⋯」看不见，用长按打开菜单；不让点在行尾的手指误开菜单。读屏软件仍能找到它。
-            "pointer-coarse:pointer-events-none",
+            // 手机上「⋯」常显、放大到 44px，点它打开菜单（#256）。
+            "pointer-coarse:right-0 pointer-coarse:size-11 pointer-coarse:opacity-100",
           )}
         >
           <EllipsisIcon aria-hidden className="size-4" />

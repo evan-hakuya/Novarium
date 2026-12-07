@@ -551,6 +551,9 @@ function EditableText({
   // 保存或取消后把焦点还给这一段，键盘与读屏用户不用从页面开头重新找起。
   const refocus = useRef<number | null>(null);
   const box = useRef<HTMLDivElement>(null);
+  // 段落输入框：读它的选区来「设为章节」等（#256）；选区变了要重新渲染。
+  const textarea = useRef<HTMLTextAreaElement>(null);
+  const [, setSelectTick] = useState(0);
   // 正在按工具条：手机上点下去时选区可能先被清掉，这时保留工具条与选中的位置，点击照常生效。
   const pressingToolbar = useRef(false);
   // 正在按「保存」「取消」：触屏上 preventDefault 拦不住失焦，失焦时看到它就不按保存处理，交给按钮的点击。
@@ -651,6 +654,26 @@ function EditableText({
     onSetSelection?.(lines[target.index]!, kOf(target.index), target.start, target.end, kind);
   };
   const tooLong = !!selection && selection.text.trim().length > MAX_SELECTION_TITLE;
+  // 段落输入框里设为标题（#256）：键盘也能用。没选文字时设整段，选了一部分时拆出这部分；只按原文定位，改过文字要先保存。
+  const editTitle = (() => {
+    if (!editing) return null;
+    const raw = lines[editing.index]!;
+    if (editing.draft !== raw.trim()) return { error: "先保存修改，再设为标题" };
+    const el = textarea.current;
+    const lead = raw.length - raw.trimStart().length;
+    const [s, e] = el && el.selectionStart !== el.selectionEnd ? [el.selectionStart, el.selectionEnd] : [0, editing.draft.length];
+    const picked = editing.draft.slice(s, e);
+    if (picked.includes("\n") || !picked.trim()) return { error: "只能设一行中的文字" };
+    if (picked.trim().length > MAX_SELECTION_TITLE) return { error: `超过 ${MAX_SELECTION_TITLE} 字，不能设为标题` };
+    return { raw, start: lead + s, end: lead + e };
+  })();
+  const setEditingAs = (kind: TitleKind) => {
+    if (!editing || !editTitle || "error" in editTitle || disabled) return;
+    open.current = null;
+    refocus.current = editing.index;
+    setEditing(null);
+    onSetSelection?.(editTitle.raw, kOf(editing.index), editTitle.start, editTitle.end, kind);
+  };
   // 手机软键盘没有 Shift+Enter：触屏上 Enter 换行，点别处保存。
   const touch = matchMedia("(pointer: coarse)").matches;
   const onKeyDown = (e: KeyboardEvent<HTMLTextAreaElement>) => {
@@ -670,17 +693,33 @@ function EditableText({
         !line.trim() ? (
           <div key={i} className="h-8" aria-hidden />
         ) : editing?.index === i ? (
-          <div key={i} data-edit-line={i} className="-mx-2 my-1 flex scroll-mt-16 scroll-mb-40 flex-col gap-1 rounded-md border border-primary/40 bg-primary/5 px-2 py-1.5">
+          <div
+            key={i}
+            data-edit-line={i}
+            // 切到别的窗口或标签页时也会失焦，这时不保存，回来后接着改；焦点离开这一块（点到页面别处）才保存，焦点留在点到的地方。
+            // 用 Tab 移到下面的按钮不算离开，键盘也能按「设为章节」等（#256）。
+            onKeyDown={(e) => {
+              // 焦点在下面的按钮上时 Esc 也取消（输入框里的 Esc 由它自己处理，这里再调一次没有作用）。
+              if (e.key !== "Escape") return;
+              e.preventDefault();
+              finish(false);
+            }}
+            onBlur={(e) => {
+              if (e.currentTarget.contains(e.relatedTarget as Node | null)) return;
+              if (!pressingButtons.current && document.hasFocus()) finish(true, false);
+            }}
+            className="-mx-2 my-1 flex scroll-mt-16 scroll-mb-40 flex-col gap-1 rounded-md border border-primary/40 bg-primary/5 px-2 py-1.5"
+          >
             <textarea
+              ref={textarea}
               autoFocus
+              onSelect={() => setSelectTick((n) => n + 1)}
               aria-label="修改这一段"
               aria-describedby="edit-paragraph-hint"
               maxLength={MAX_TEXT_EDIT_LENGTH}
               value={editing.draft}
               onChange={(e) => setEditing({ index: i, draft: e.target.value })}
               onKeyDown={onKeyDown}
-              // 切到别的窗口或标签页时也会 blur，这时不保存，回来后接着改；点到页面别处才保存，焦点留在点到的地方。
-              onBlur={() => !pressingButtons.current && document.hasFocus() && finish(true, false)}
               className="field-sizing-content min-h-16 w-full resize-none rounded-md border bg-background px-2 py-1 leading-8 outline-none focus-visible:ring-3 focus-visible:ring-ring/50 dark:bg-input/30"
             />
             <div className="flex flex-wrap items-center gap-2">
@@ -712,9 +751,30 @@ function EditableText({
               >
                 取消
               </Button>
+              {onSetSelection &&
+                SELECTION_KINDS.map(([kind, label]) => (
+                  <Button
+                    key={kind}
+                    size="sm"
+                    variant="ghost"
+                    className="pointer-coarse:h-11"
+                    disabled={!editTitle || "error" in editTitle || disabled}
+                    title={editTitle && "error" in editTitle ? editTitle.error : "没选文字时设整段，选了一部分时拆出这部分"}
+                    onPointerDown={pressButton}
+                    onPointerCancel={releaseButton}
+                    onMouseDown={(e) => e.preventDefault()}
+                    onClick={() => {
+                      releaseButton();
+                      setEditingAs(kind);
+                    }}
+                  >
+                    {label}
+                  </Button>
+                ))}
               <span id="edit-paragraph-hint" className="min-w-0 flex-1 text-xs leading-5 text-muted-foreground">
                 {touch ? "换行拆成多段，点别处也会保存" : "Enter 保存 · Shift+Enter 拆段 · Esc 取消"} · 清空即删除 · {editing.draft.length.toLocaleString()}/
                 {MAX_TEXT_EDIT_LENGTH.toLocaleString()} 字
+                {editTitle && "error" in editTitle && ` · ${editTitle.error}`}
               </span>
             </div>
           </div>
