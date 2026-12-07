@@ -21,6 +21,7 @@ import { Input } from "@/components/ui/input";
 import { LINE_KIND_TEXT, type AiReviewItem } from "@/lib/ai-review";
 import {
   canReplaceHit,
+  ownHit,
   chapterOfLine,
   EDIT_LIMIT_TEXT,
   editParagraph,
@@ -427,6 +428,7 @@ export function PreviewBrowser({
                 ? {
                     disabled,
                     canReplace: (hit, query, replacement) => canReplaceHit(version, hit, query, replacement),
+                    isOwn: (hit, query, replacement) => ownHit(version, hit, query, replacement),
                     onReplace: (hit, query, replacement) => {
                       const next = replaceHit(options, version, hit, query, replacement);
                       return next !== undefined && apply(next, "已替换 1 处");

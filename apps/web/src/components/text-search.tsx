@@ -2,7 +2,7 @@ import { Fragment, useEffect, useId, useMemo, useState } from "react";
 import { ChevronDownIcon, ChevronUpIcon, ListIcon, SearchIcon, XIcon } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
-import { insideReplacement, replaceOutside, searchChapters, type SearchHit } from "@/lib/search";
+import { searchChapters, type SearchHit } from "@/lib/search";
 import { cn } from "@/lib/utils";
 
 /**
@@ -30,6 +30,8 @@ export function TextSearch({
     onReplaceAll: (query: string, replacement: string) => boolean;
     /** 这一处能否替换（前言等合成标题不能）。 */
     canReplace: (hit: SearchHit, query: string, replacement: string) => boolean;
+    /** 这一处已是替换词的一部分（替换词含查找词时），不再替换（#262）。 */
+    isOwn: (hit: SearchHit, query: string, replacement: string) => boolean;
     disabled?: boolean;
   };
 }) {
@@ -46,23 +48,18 @@ export function TextSearch({
   const [jumpTo, setJumpTo] = useState<SearchHit>();
   // 刚做完「全部替换」：结果变成 0 时不说「没有找到」，已替换由工具栏状态说（#248、#255）。
   const [replacedAll, setReplacedAll] = useState<string>();
+  // 刚「全部替换」过的这一对词：再按没有可换的（剩下的可能是前言这类不能替换的标题），换了词才能再按（#262）。
+  const [replacedPair, setReplacedPair] = useState<string>();
+  const pair = `${submitted}\n${replacement}`;
   const result = useMemo(() => (submitted ? searchChapters(chapters, textOf, submitted) : null), [chapters, textOf, submitted]);
   // 替换词含查找词（如「他」→「他们」）时，已是替换词一部分的命中不再替换，否则会叠成「他们们」（#262）。
-  const growing = !!replace && !!submitted && replacement.includes(submitted);
-  const ownTest = (texts: Map<number, string>) => (h: SearchHit) => {
-    if (!growing) return false;
-    if (h.kind === "title") {
-      const title = chapters[h.order]?.title ?? "";
-      return replaceOutside(title, submitted, replacement) === title;
-    }
-    if (!texts.has(h.order)) texts.set(h.order, textOf(h.order));
-    return insideReplacement(texts.get(h.order)!, h.start, submitted, replacement);
-  };
-  const own = useMemo(() => {
-    const isOwn = ownTest(new Map());
-    return new Set(result?.hits.flatMap((h, i) => (isOwn(h) ? [i] : [])) ?? []);
-    // ownTest 每次渲染新建，只依赖下面这几项。
-  }, [growing, result, chapters, textOf, submitted, replacement]);
+  const growing = !!replace && !!submitted && replacement !== submitted && replacement.includes(submitted);
+  const isOwn = replace?.isOwn;
+  const own = useMemo(
+    () => new Set(growing && result && isOwn ? result.hits.flatMap((h, i) => (isOwn(h, submitted, replacement) ? [i] : [])) : []),
+    // isOwn 每次渲染新建，判断只取决于正文（随 chapters 一起变）与这几项。
+    [growing, result, chapters, submitted, replacement],
+  );
   // 还能替换的处数；结果超过列出的上限时，没列出的按可替换算。
   const replaceable = result ? result.total - own.size : 0;
   // 重新整理后自动重新搜索，原来选中的行号指向别的结果。
@@ -74,9 +71,9 @@ export function TextSearch({
     if (next !== undefined && result?.hits.length) {
       // 从 next.index 往后找第一处可替换的，到末尾绕回开头；全都不能替换时停在原处。
       const n = result.hits.length;
-      const isOwn = ownTest(new Map());
+      // own 已按这份新结果算好（同一次渲染中 useMemo 先于这里执行）。
       let i = next.index % n;
-      for (let step = 0; step < n && isOwn(result.hits[i]!); step++) i = (i + 1) % n;
+      for (let step = 0; step < n && own.has(i); step++) i = (i + 1) % n;
       if (next.jump) {
         setActive(i);
         setJumpTo(result.hits[i]);
@@ -100,8 +97,8 @@ export function TextSearch({
     onJump(hits[k]!, keepFocus);
   };
   const hit = active === undefined ? undefined : result?.hits[active];
-  const blocked = !!replace && !!hit && !replace.canReplace(hit, submitted, replacement);
   const ownHit = active !== undefined && own.has(active);
+  const blocked = !!replace && !!hit && !ownHit && !replace.canReplace(hit, submitted, replacement);
   const mark = (s: string) => <mark className="rounded-sm bg-amber-200 px-0.5 text-foreground dark:bg-amber-500/40">{s}</mark>;
 
   return (
@@ -128,6 +125,8 @@ export function TextSearch({
             setNext(undefined);
             setResume(undefined);
             setReplacedAll(undefined);
+            // 重新搜索（如撤销了全部替换后）可以再全部替换。
+            setReplacedPair(undefined);
             setOpen(true);
           }}
         >
@@ -239,9 +238,11 @@ export function TextSearch({
                 </Button>
                 <Button
                   variant="outline"
-                  disabled={replace.disabled || replacement === submitted || replaceable === 0}
+                  disabled={replace.disabled || replacement === submitted || replaceable === 0 || replacedPair === pair}
                   onClick={() => {
-                    if (replace.onReplaceAll(submitted, replacement)) setReplacedAll(submitted);
+                    if (!replace.onReplaceAll(submitted, replacement)) return;
+                    setReplacedAll(submitted);
+                    setReplacedPair(pair);
                   }}
                 >
                   全部替换（{replaceable.toLocaleString()} 处）
@@ -262,7 +263,7 @@ export function TextSearch({
                 </p>
                 {result.hits.length > 0 && (
                   <>
-                    <Button size="icon-sm" variant="ghost" className="pointer-coarse:size-11" aria-label="上一处" onClick={() => go((active ?? 0) - 1, true)}>
+                    <Button size="icon-sm" variant="ghost" className="pointer-coarse:size-11" aria-label="上一处" onClick={() => go((active ?? resume ?? 0) - 1, true)}>
                       <ChevronUpIcon aria-hidden />
                     </Button>
                     <Button size="icon-sm" variant="ghost" className="pointer-coarse:size-11" aria-label="下一处" onClick={() => go(active === undefined ? (resume ?? 0) : active + 1, true)}>
