@@ -414,12 +414,17 @@ export function manualEntries(options: ProcessOptions): ManualEntry[] {
     line: null,
     remove: (o) => ({ ...o, replaceRules: o.replaceRules.filter((r) => r !== rule) }),
   }));
-  return [...structure, ...edits, ...rules];
+  // 最新的在前（#268）。shortcut: 没有记下操作时间，只在同一类之内按先后倒序，正文修改排在结构修改、替换规则之前；要严格按时间需要在修改里记时间。
+  return [...edits.reverse(), ...structure.reverse(), ...rules.reverse()];
 }
+
+const decoded = new WeakMap<Uint8Array, string>();
 
 /** 整理后正文中第 occurrence 个去掉首尾空白后等于 line 的行所在的章节（标题行算它开始的那一章）；找不到时为 null。 */
 export function chapterOfLine(version: Pick<ProcessedVersion, "text" | "chapters">, line: string, occurrence = 0): number | null {
-  const text = decoder.decode(version.text);
+  // 修改记录逐条查章节时不必每条都解码全书（#268）。
+  let text = decoded.get(version.text);
+  if (text === undefined) decoded.set(version.text, (text = decoder.decode(version.text)));
   let seen = 0;
   for (let at = text.indexOf(line); at >= 0; at = text.indexOf(line, at + 1)) {
     const start = text.lastIndexOf("\n", at) + 1;

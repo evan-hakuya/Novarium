@@ -350,9 +350,12 @@ export function ChapterText({
   onEditLine,
   onSetSelection,
   editDisabled,
+  edited,
 }: {
   text: string;
   highlight?: string | { start: number; end: number };
+  /** 编辑模式下手动改过的段（去掉首尾空白后的文字），一直标出（#268）。 */
+  edited?: ReadonlySet<string>;
   onEditLine?: (line: string, k: number, next: string, auto?: boolean) => void;
   onSetSelection?: SetSelection;
   /** 重新整理期间暂停编辑。 */
@@ -442,6 +445,7 @@ export function ChapterText({
           onEditLine={onEditLine}
           onSetSelection={onSetSelection}
           disabled={editDisabled}
+          edited={edited}
         />
         {footer}
       </div>
@@ -492,6 +496,7 @@ function EditableText({
   onEditLine,
   onSetSelection,
   disabled,
+  edited,
 }: {
   text: string;
   pageStart: number;
@@ -501,6 +506,7 @@ function EditableText({
   onEditLine: (line: string, k: number, next: string, auto?: boolean) => void;
   onSetSelection?: SetSelection;
   disabled?: boolean;
+  edited?: ReadonlySet<string>;
 }) {
   const lines = useMemo(() => text.slice(pageStart, pageEnd).split("\n"), [text, pageStart, pageEnd]);
   // 每段在 text 中的起点，用来把高亮位置换算到段内。
@@ -807,7 +813,11 @@ function EditableText({
               e.preventDefault();
               start(i);
             }}
-            className="-mx-2 mb-1 block cursor-text rounded-md bg-muted/35 px-2 text-left whitespace-pre-wrap outline-none hover:bg-muted/70 focus-visible:ring-2 focus-visible:ring-ring aria-disabled:cursor-wait"
+            // shortcut: 按文字认出改过的段，同文字的其他段也会标出；真有误标再按出现次序认。
+            data-edited={edited?.has(line.trim()) || undefined}
+            // 读屏也知道改过；不放进名字，名字仍是这一段的文字（#268）。
+            aria-description={edited?.has(line.trim()) ? "已修改" : undefined}
+            className="-mx-2 mb-1 block cursor-text rounded-md bg-muted/35 px-2 text-left whitespace-pre-wrap outline-none hover:bg-muted/70 focus-visible:ring-2 focus-visible:ring-ring aria-disabled:cursor-wait data-edited:bg-primary/10 data-edited:hover:bg-primary/15"
           >
             {disabled && saved?.index === i && saved.pageStart === pageStart ? (
               <span className="text-muted-foreground">

@@ -183,6 +183,7 @@ export function ReprocessPage() {
             onEditingChange={setEditing}
             // 手机上保存在底栏，编辑工具栏里只在宽屏显示。
             saveAction={<span className="max-md:hidden">{saveButton}</span>}
+            applyLabel="保存为新版本"
           />
         </>
       )}
