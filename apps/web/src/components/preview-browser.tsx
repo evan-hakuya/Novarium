@@ -7,7 +7,7 @@ import {
   NOTICE_WORDS,
   setLineKind, type ProcessOptions, type TitleKind } from "@novarium/core";
 import { Link } from "@tanstack/react-router";
-import { CircleHelpIcon, HistoryIcon, PencilIcon, Redo2Icon, TriangleAlertIcon, Undo2Icon } from "lucide-react";
+import { ChevronDownIcon, ChevronUpIcon, CircleHelpIcon, HistoryIcon, PencilIcon, Redo2Icon, TriangleAlertIcon, Undo2Icon } from "lucide-react";
 import { Popover } from "radix-ui";
 import { ChapterBrowser, ChapterText } from "@/components/chapter-browser";
 import { NumberReviewPanel } from "@/components/number-review-panel";
@@ -187,6 +187,22 @@ export function PreviewBrowser({
     return () => document.removeEventListener("keydown", onKey);
   }, [editing]);
   const entries = useMemo(() => manualEntries(options), [options]);
+  // 改过的段一直标出；工具栏可以按书中顺序逐处跳过去（#268）。
+  const edited = useMemo(() => new Set(options.textEdits.flatMap((e) => e.text.split("\n").map((p) => p.trim()).filter(Boolean))), [options.textEdits]);
+  const editStops = useMemo(() => {
+    if (!editing) return [];
+    const stops = entries.flatMap((e) => {
+      const order = e.kind === "正文修改" && e.line ? chapterOfLine(version, e.line.text, e.line.occurrence) : null;
+      return order === null ? [] : [{ line: e.line!, order }];
+    });
+    return stops.sort((a, b) => a.order - b.order);
+  }, [editing, entries, version]);
+  const [editStop, setEditStop] = useState(-1);
+  // 修改记录逐条写出所在章节；只在抽屉打开时算。
+  const entryChapters = useMemo(
+    () => (historyOpen ? entries.map((e) => (e.line ? chapterOfLine(version, e.line.text, e.line.occurrence) : null)) : []),
+    [historyOpen, entries, version],
+  );
   // 用量（0–1）取三项中最高的；到 80% 才在抽屉里显示（#260）。
   const usage = historyOpen
     ? Math.max(options.textEdits.length / MAX_TEXT_EDITS, options.replaceRules.length / MAX_REPLACE_RULES, manualEditBytes(options) / MAX_MANUAL_EDIT_BYTES)
@@ -357,7 +373,8 @@ export function PreviewBrowser({
     >
       <PencilIcon aria-hidden />
       {/* 编辑时写动作，第一次来也知道点它退出（#260）。 */}
-      {editing ? "完成编辑" : "编辑"}
+      {/* 「完成编辑」像是已经保存；修改要导入或保存后才生效（#268）。 */}
+      {editing ? "退出编辑" : "编辑"}
     </Button>
   );
 
@@ -438,7 +455,8 @@ export function PreviewBrowser({
           {editToggle()}
           <Button variant="outline" size="icon" className="w-auto px-2 pointer-coarse:h-11" aria-label={`修改记录 (${entries.length})`} onClick={() => setHistoryOpen(true)}>
             <HistoryIcon aria-hidden />
-            {entries.length}
+            {/* 只有图标和数字看不懂，写出「记录」（#268）。 */}
+            记录 {entries.length}
           </Button>
           {/* 普通状态最多两行；错误和失效提醒不截断，「查看」按钮要够得着。 */}
           <div className={cn("min-w-0 flex-1", !(status?.error || orphans.length) && "line-clamp-2")}>{statusText}</div>
@@ -458,6 +476,31 @@ export function PreviewBrowser({
             <HistoryIcon aria-hidden />
             修改记录 ({entries.length})
           </Button>
+        )}
+        {editing && editStops.length > 0 && (
+          <div role="group" aria-label="逐处查看修改" className="flex max-md:hidden">
+            {([["前一处修改", -1, ChevronUpIcon], ["后一处修改", 1, ChevronDownIcon]] as const).map(([label, step, Icon]) => (
+              <Button
+                key={label}
+                variant="outline"
+                size="icon"
+                aria-label={label}
+                title={label}
+                className={step < 0 ? "rounded-r-none" : "-ml-px rounded-l-none"}
+                onClick={() => {
+                  const n = editStops.length;
+                  const i = editStop < 0 ? (step > 0 ? 0 : n - 1) : (((editStop + step) % n) + n) % n;
+                  setEditStop(i);
+                  jumpToLine(editStops[i]!.line);
+                }}
+              >
+                <Icon aria-hidden />
+              </Button>
+            ))}
+          </div>
+        )}
+        {!editing && editable && entries.length > 0 && (
+          <p className="self-center text-xs text-muted-foreground">{entries.length} 条修改，导入这本书或保存为新版本后生效</p>
         )}
         {/* 手机上搜索独占一行，不和编辑开关挤在一起；编辑时宽屏拆进工具栏，替换栏占第二行（#255）。 */}
         <div className={cn("min-w-0 flex-1 max-md:basis-full", editing && "md:contents")}>
@@ -555,6 +598,7 @@ export function PreviewBrowser({
             text={textOf(c.order)}
             highlight={target?.order === c.order ? target.line : undefined}
             editDisabled={disabled}
+            edited={edited}
             onEditLine={
               editing
                 ? (line, k, next, auto) => {
@@ -604,10 +648,11 @@ export function PreviewBrowser({
             <p className="text-sm text-muted-foreground">还没有手动修改。在正文或章节列表中修改后，这里逐条列出。</p>
           ) : (
             <ul aria-label="修改记录" className="flex flex-col text-sm">
-              {entries.map((e) => (
+              {entries.map((e, i) => (
                 <li key={e.key} className="flex flex-col gap-1.5 border-b py-2.5 last:border-b-0">
                   <span className="text-xs text-muted-foreground">
                     {e.kind}
+                    {entryChapters[i] != null && ` · ${version.chapters[entryChapters[i]!]?.title ?? ""}`}
                     {staleKeys.has(e.key) && <span className="ml-2 font-medium text-amber-700 dark:text-amber-400">失效：找不到这一行，还原后才能保存</span>}
                   </span>
                   {e.diff ? (

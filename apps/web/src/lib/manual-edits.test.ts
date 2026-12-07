@@ -92,12 +92,13 @@ describe("undo, redo and the manual edits tab", () => {
     const renamed = renameTitle(DEFAULT_PROCESS_OPTIONS, v, at, "chapter", "第二章 丙")!;
     const edited = editParagraph(renamed, v, v.chapters[1]!, "又一段。", 0, "又改了一段。")!;
     const entries = manualEntries(edited);
+    // 最新的在前（#268）。
     expect(entries.map((e) => [e.kind, e.text])).toEqual([
-      ["结构修改", "把 「第二章 乙」 改为 「第二章 丙」 并设为章节"],
       ["正文修改", "把 「又一段。」 改为 「又改了一段。」"],
+      ["结构修改", "把 「第二章 乙」 改为 「第二章 丙」 并设为章节"],
     ]);
-    expect(entries[1]!.diff).toEqual({ head: "又", removed: "", added: "改了", tail: "一段。" });
-    expect(entries[0]!.remove(edited)).toMatchObject({ textEdits: [edited.textEdits[1]], lineOverrides: [] });
+    expect(entries[0]!.diff).toEqual({ head: "又", removed: "", added: "改了", tail: "一段。" });
+    expect(entries[1]!.remove(edited)).toMatchObject({ textEdits: [edited.textEdits[1]], lineOverrides: [] });
   });
 
   it("diffSnippet keeps only the changed part with short context", () => {

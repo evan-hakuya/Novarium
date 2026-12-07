@@ -1019,8 +1019,8 @@ test("edit mode edits, splits and deletes paragraphs, blocks on orphaned edits, 
   const toggle = page.getByRole("button", { name: "编辑", exact: true });
   await toggle.click();
   await expect(toggle).toHaveAttribute("aria-pressed", "true");
-  // 编辑时按钮写动作「完成编辑」，读屏名字仍是「编辑」（#260）。
-  await expect(toggle).toHaveText("完成编辑");
+  // 编辑时按钮写动作「退出编辑」，读屏名字仍是「编辑」（#260、#268）。
+  await expect(toggle).toHaveText("退出编辑");
   const field = article.getByRole("textbox", { name: "修改这一段" });
 
   // 改一段并拆成两段（Shift+Enter 在输入框中换行），Enter 保存。
@@ -1614,6 +1614,14 @@ test("undo/redo manual edits, and the edit history drawer lists, jumps, restores
   await settled();
   await expect(status).toHaveText("已重做");
   await expect(article.getByRole("button", { name: /往回走/ })).toBeVisible();
+  // 「已记录」消失后，改过的段仍标着；工具栏逐处跳到改过的段（#268）。
+  await expect(article.getByText("已记录")).toHaveCount(0, { timeout: 10_000 });
+  await expect(article.getByRole("button", { name: /往回走/ })).toHaveAttribute("data-edited", "true");
+  await expect(article.getByRole("button", { name: /往回走/ })).toHaveAccessibleDescription("已修改");
+  await list.getByRole("button", { name: /^第一章/ }).click();
+  await expect(article.getByRole("button", { name: /他推开门/ })).not.toHaveAttribute("data-edited");
+  await page.getByRole("button", { name: "后一处修改" }).click();
+  await expect(article.getByRole("heading", { level: 2 })).toHaveText(/第三章 渡河/);
 
   // 编辑时异常面板收成一行，保存与撤销前后编辑器不移动（#243）。
   await expect(page.getByText("章节异常：", { exact: false })).toHaveText(/退出编辑后查看和处理/);
@@ -1637,6 +1645,9 @@ test("undo/redo manual edits, and the edit history drawer lists, jumps, restores
   // 拆行和设为章节是一次操作，一条记录。
   await expect(entries.getByRole("listitem")).toHaveCount(2);
   const edit = entries.getByRole("listitem").filter({ hasText: "往回走" });
+  // 最新的在前，写出所在章节（#268）。
+  await expect(entries.getByRole("listitem").first()).toContainText("往回走");
+  await expect(edit).toContainText("正文修改 · 第三章 渡河");
   await expect(edit.locator("del")).toHaveText("前");
   await expect(edit.locator("ins")).toHaveText("回");
   await entries.getByRole("listitem").filter({ hasText: "设为章节" }).getByRole("button", { name: "跳转" }).click();
@@ -1650,4 +1661,7 @@ test("undo/redo manual edits, and the edit history drawer lists, jumps, restores
   await expect(drawer.getByText("共 1 条修改")).toBeVisible();
   await page.keyboard.press("Escape");
   await expect(page.getByRole("button", { name: "修改记录 (1)" })).toBeVisible();
+  // 退出编辑后写明修改还没生效（#268）。
+  await page.getByRole("button", { name: "编辑", exact: true }).click();
+  await expect(page.getByText("1 条修改，导入这本书或保存为新版本后生效")).toBeVisible();
 });
