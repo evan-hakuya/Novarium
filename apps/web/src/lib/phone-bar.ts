@@ -5,7 +5,7 @@ import { useEffect, type RefObject } from "react";
  * 章节翻页栏停在它上方；--edit-bar-h：宽屏吸顶的编辑工具栏，跳转时停在它下方（#255）。
  * key 变化时重新挂上（栏出现或消失时）；key 为假时不写（栏不在或不固定）。
  */
-export function usePhoneBarHeight(ref: RefObject<HTMLElement | null>, key: unknown, name = "--phone-bar-h") {
+export function useBarHeight(ref: RefObject<HTMLElement | null>, key: unknown, name = "--phone-bar-h") {
   useEffect(() => {
     const bar = ref.current;
     if (!bar || !key) return;

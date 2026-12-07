@@ -8,7 +8,7 @@ import { fetchDefaultProcessOptions, processOptionsQueryKey } from "@/api/settin
 import { AiReviewToolbar } from "@/components/ai-review-toolbar";
 import { OptionsPanel } from "@/components/options-panel";
 import { PreviewBrowser } from "@/components/preview-browser";
-import { usePhoneBarHeight } from "@/lib/phone-bar";
+import { useBarHeight } from "@/lib/phone-bar";
 import { cn } from "@/lib/utils";
 import { Button } from "@/components/ui/button";
 import { ConfirmDialog } from "@/components/ui/dialog";
@@ -34,7 +34,7 @@ export function ReprocessPage() {
   const [editing, setEditing] = useState(!!edit);
   // 手机上摘要行和「保存为新版本」固定在屏幕底部，和导入页的步骤栏一样（#249）。
   const barRef = useRef<HTMLDivElement>(null);
-  usePhoneBarHeight(barRef, !!preview);
+  useBarHeight(barRef, !!preview);
   const rerun = useCallback((next: ProcessOptions) => original.data && void run(original.data, next), [original.data, run]);
   const review = useAiReview({ bytes: original.data ?? null, preview, processing, onChangeOptions: rerun });
   const pending = useMemo(

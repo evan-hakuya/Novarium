@@ -138,13 +138,15 @@ export function ChapterBrowser({
     const mark = article.querySelector<HTMLElement>("[data-highlight]");
     if (mark) {
       const box = article.getBoundingClientRect();
-      if (desktop && box.top < innerHeight && box.bottom > 0) {
+      // 宽屏编辑时吸顶工具栏盖住视口顶部这一截（#255）。
+      const topEdge = parseFloat(getComputedStyle(document.documentElement).getPropertyValue("--edit-bar-h")) || 0;
+      if (desktop && box.top < innerHeight && box.bottom > topEdge) {
         // 宽屏正文栏已在视口里：只滚正文栏，不滚窗口，吸顶的编辑工具栏不跟着跳（#248）。
         const at = mark.getBoundingClientRect();
         article.scrollTo({ top: article.scrollTop + at.top - box.top - article.clientHeight / 2 });
         // 正文栏只露出一部分时，高亮处可能仍在视口外：再让窗口滚最少的距离。
         const after = mark.getBoundingClientRect();
-        if (after.top < 0 || after.bottom > innerHeight) mark.scrollIntoView({ block: "nearest" });
+        if (after.top < topEdge || after.bottom > innerHeight) mark.scrollIntoView({ block: "nearest" });
       } else mark.scrollIntoView({ block: "center" });
       // 编辑模式下高亮在段落按钮里，焦点给这一段，按 Enter 就能改它。
       if (revealFocus) (mark.closest<HTMLElement>("[data-line]") ?? mark).focus({ preventScroll: true });
@@ -452,7 +454,7 @@ export function ChapterText({
         {marked ? (
           <>
             {text.slice(pageStart, hit.start)}
-            <mark data-highlight tabIndex={-1} className="rounded-sm bg-amber-200 px-0.5 text-foreground outline-none dark:bg-amber-500/40">
+            <mark data-highlight tabIndex={-1} className="md:scroll-mt-[calc(var(--edit-bar-h,0px)+1rem)] rounded-sm bg-amber-200 px-0.5 text-foreground outline-none dark:bg-amber-500/40">
               {text.slice(hit.start, hit.end)}
             </mark>
             {text.slice(hit.end, pageEnd)}
@@ -516,7 +518,7 @@ function EditableText({
     return (
       <>
         {line.slice(0, highlight.start - s)}
-        <mark data-highlight className="rounded-sm bg-amber-200 px-0.5 text-foreground dark:bg-amber-500/40">
+        <mark data-highlight className="md:scroll-mt-[calc(var(--edit-bar-h,0px)+1rem)] rounded-sm bg-amber-200 px-0.5 text-foreground dark:bg-amber-500/40">
           {line.slice(highlight.start - s, highlight.end - s)}
         </mark>
         {line.slice(highlight.end - s)}

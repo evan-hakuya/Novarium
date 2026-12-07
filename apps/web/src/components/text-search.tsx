@@ -8,7 +8,9 @@ import { cn } from "@/lib/utils";
 /**
  * 全文搜索章节标题与正文。按回车或「搜索」后才查找（整本书解码一次较慢，不随输入实时查找）。
  * 章节或正文变了（例如重新整理）时自动按原搜索词重新查找。
- * 传入 replace 时（编辑模式）可以替换：「替换」只换选中的那一处，「全部替换」把每一处各记成一条正文修改（#254）。
+ * 传入 replace 时（编辑模式）宽屏整块是 display: contents，排进父元素里：父元素要是有定位的 flex-wrap 容器
+ * （吸顶的编辑工具栏），结果浮层挂在它底下；替换栏与结果导航用 order-last 占它的最后一行（#255）。
+ * 传入 replace 时可以替换：「替换」只换选中的那一处，「全部替换」把每一处各记成一条正文修改（#254）。
  */
 export function TextSearch({
   chapters,
@@ -169,7 +171,8 @@ export function TextSearch({
           </div>
         )}
       </div>
-      {result && (
+      {/* 这一行有内容时才渲染，免得空行多占间距、打开结果列表时下方跳动。 */}
+      {result && ((replace && result.total > 0) || blocked || !(open && result.hits.length > 0) && !(result.total === 0 && replacedAll === submitted)) && (
         <div className="flex flex-col gap-1 md:order-last md:basis-full">
           <div className="flex flex-wrap items-center gap-x-2 gap-y-1">
             {/* 替换栏只在有搜索结果时出现；机制说明在编辑提示的「?」里（#242）。 */}

@@ -29,7 +29,7 @@ import { SuggestionLine, useAiMetadata } from "@/components/ai-metadata";
 import { AiReviewToolbar } from "@/components/ai-review-toolbar";
 import { BatchImport } from "@/components/batch-import";
 import { OptionsPanel } from "@/components/options-panel";
-import { usePhoneBarHeight } from "@/lib/phone-bar";
+import { useBarHeight } from "@/lib/phone-bar";
 import { PreviewBrowser } from "@/components/preview-browser";
 import { ScrapeDialog, type ScrapeApply } from "@/components/scrape-dialog";
 import { Button } from "@/components/ui/button";
@@ -324,7 +324,7 @@ export function ImportPage() {
     document.getElementById(`import-step-${step}`)?.focus({ preventScroll: true });
   }, [step]);
   const barRef = useRef<HTMLElement>(null);
-  usePhoneBarHeight(barRef, !!source);
+  useBarHeight(barRef, !!source);
 
   // 第 4 步和编辑工具栏共用（#249）；手机上步骤栏里另有一个。
   const importButton = (
