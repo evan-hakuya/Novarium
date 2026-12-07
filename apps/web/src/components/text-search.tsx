@@ -99,6 +99,14 @@ export function TextSearch({
   const hit = active === undefined ? undefined : result?.hits[active];
   const ownHit = active !== undefined && own.has(active);
   const blocked = !!replace && !!hit && !ownHit && !replace.canReplace(hit, submitted, replacement);
+  // 还没选中一处时：「替换并查找下一个」先跳到第一处可替换的，「替换」写明要先选一处（#270）。
+  const pickFirst = !!replace && !hit && !!result && result.total > 0 && replaceable > 0;
+  const firstReplaceable = () => {
+    const n = result?.hits.length ?? 0;
+    let i = resume ?? 0;
+    for (let step = 0; step < n && own.has(i % n); step++) i++;
+    return n ? i % n : 0;
+  };
   const mark = (s: string) => <mark className="rounded-sm bg-amber-200 px-0.5 text-foreground dark:bg-amber-500/40">{s}</mark>;
 
   return (
@@ -208,15 +216,17 @@ export function TextSearch({
               <>
                 <Input
                   aria-label="替换为"
-                  aria-describedby={blocked || ownHit ? hintId : undefined}
+                  aria-describedby={blocked || ownHit || pickFirst ? hintId : undefined}
                   placeholder="替换为（可留空）"
                   value={replacement}
                   onChange={(e) => setReplacement(e.target.value)}
-                  className="min-w-40 flex-1 md:max-w-64 pointer-coarse:h-11"
+                  // 手机上输入框独占一行，按钮在下一行铺满，不挤在右边窄列里（#270）。
+                  className="min-w-40 flex-1 max-md:basis-full md:max-w-64 pointer-coarse:h-11"
                 />
                 <Button
                   variant="outline"
-                  className="pointer-coarse:h-11"
+                  className="pointer-coarse:h-11 max-md:flex-1"
+                  aria-describedby={pickFirst ? hintId : undefined}
                   disabled={replace.disabled || !hit || blocked || ownHit || replacement === submitted}
                   onClick={() => {
                     if (replace.onReplace(hit!, submitted, replacement)) setNext({ index: active!, jump: false });
@@ -227,9 +237,10 @@ export function TextSearch({
                 </Button>
                 <Button
                   variant="outline"
-                  className="pointer-coarse:h-11"
-                  disabled={replace.disabled || !hit || blocked || ownHit || replacement === submitted}
+                  className="pointer-coarse:h-11 max-md:flex-1"
+                  disabled={replace.disabled || (pickFirst ? false : !hit || blocked || ownHit || replacement === submitted)}
                   onClick={() => {
+                    if (pickFirst) return go(firstReplaceable(), true);
                     if (!replace.onReplace(hit!, submitted, replacement)) return;
                     // 换完这一处就从结果中消失，下一处顶到同一个序号；替换词里还含查找词时，这一处仍在但已不可替换，会被跳过。
                     setNext({ index: active!, jump: true });
@@ -240,7 +251,7 @@ export function TextSearch({
                 </Button>
                 <Button
                   variant="outline"
-                  className="pointer-coarse:h-11"
+                  className="pointer-coarse:h-11 max-md:flex-1"
                   disabled={replace.disabled || replacement === submitted || replaceable === 0 || replacedPair === pair}
                   onClick={() => {
                     if (!replace.onReplaceAll(submitted, replacement)) return;
@@ -281,13 +292,15 @@ export function TextSearch({
               </div>
             )}
           </div>
-          {replace && (blocked || ownHit || (growing && replaceable === 0 && result.total > 0)) && (
+          {replace && (blocked || ownHit || pickFirst || (growing && replaceable === 0 && result.total > 0)) && (
             <p id={hintId} className="text-xs text-muted-foreground">
-              {blocked
-                ? "选中的这一处是没有标题行的章节（如前言），或替换后标题为空，不能替换。"
-                : growing && replaceable === 0
-                  ? `剩下的 ${result.total.toLocaleString()} 处都已是「${replacement}」的一部分，不再替换。`
-                  : `这一处已是「${replacement}」的一部分，不再替换。`}
+              {pickFirst
+                ? "先选一处再替换：点结果中的一处，或按「替换并查找下一个」跳到第一处。"
+                : blocked
+                  ? "选中的这一处是没有标题行的章节（如前言），或替换后标题为空，不能替换。"
+                  : growing && replaceable === 0
+                    ? `剩下的 ${result.total.toLocaleString()} 处都已是「${replacement}」的一部分，不再替换。`
+                    : `这一处已是「${replacement}」的一部分，不再替换。`}
             </p>
           )}
         </div>

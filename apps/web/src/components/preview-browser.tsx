@@ -525,6 +525,8 @@ export function PreviewBrowser({
         {!editing && editable && entries.length > 0 && (
           <p className="self-center text-xs text-muted-foreground">{entries.length} 条修改，{applyLabel}后生效</p>
         )}
+        {/* 宽屏编辑时用竖线分出三组：编辑与修改记录、查找替换、撤销与保存（#270）。 */}
+        {editing && <div aria-hidden className="mt-1.5 h-6 w-px bg-border max-md:hidden" />}
         {/* 手机上搜索独占一行，不和编辑开关挤在一起；编辑时宽屏拆进工具栏，替换栏占第二行（#255）。 */}
         <div className={cn("min-w-0 flex-1 max-md:basis-full", editing && "md:contents")}>
           <TextSearch
@@ -558,6 +560,7 @@ export function PreviewBrowser({
         </div>
         {editing && (
           <div className="flex items-center gap-2 max-md:hidden">
+            <div aria-hidden className="h-6 w-px bg-border" />
             {undoRedo("default")}
             {statusText}
             {statusFind}
