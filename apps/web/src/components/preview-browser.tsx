@@ -15,6 +15,7 @@ import { TextSearch } from "@/components/text-search";
 import type { MenuAction } from "@/components/row-menu";
 import { Button } from "@/components/ui/button";
 import { cn } from "@/lib/utils";
+import { useBarHeight } from "@/lib/phone-bar";
 import { Dialog, DialogContent, DialogDescription, DialogTitle } from "@/components/ui/dialog";
 import { Input } from "@/components/ui/input";
 import { LINE_KIND_TEXT, type AiReviewItem } from "@/lib/ai-review";
@@ -99,6 +100,7 @@ export function PreviewBrowser({
   // 编辑工具栏上固定位置的状态：刚做了什么、整理中、达到上限（#241）。读屏会读出变化。
   const [status, setStatus] = useState<{ text: string; error?: boolean } | null>(null);
   const toolbarRef = useRef<HTMLDivElement>(null);
+  useBarHeight(toolbarRef, editing, "--edit-bar-h");
   // 提示按指针类型写：触屏上没有右键和快捷键（#242）。
   const touch = matchMedia("(pointer: coarse)").matches;
   // 正在重命名的章节或卷。
@@ -351,8 +353,8 @@ export function PreviewBrowser({
             修改记录 ({entries.length})
           </Button>
         )}
-        {/* 手机上搜索独占一行，不和编辑开关挤在一起。 */}
-        <div className="min-w-0 flex-1 max-md:basis-full">
+        {/* 手机上搜索独占一行，不和编辑开关挤在一起；编辑时宽屏拆进工具栏，替换栏占第二行（#255）。 */}
+        <div className={cn("min-w-0 flex-1 max-md:basis-full", editing && "md:contents")}>
           <TextSearch
             chapters={version.chapters}
             textOf={textOf}

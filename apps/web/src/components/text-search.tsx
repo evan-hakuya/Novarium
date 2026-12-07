@@ -8,7 +8,9 @@ import { cn } from "@/lib/utils";
 /**
  * 全文搜索章节标题与正文。按回车或「搜索」后才查找（整本书解码一次较慢，不随输入实时查找）。
  * 章节或正文变了（例如重新整理）时自动按原搜索词重新查找。
- * 传入 replace 时（编辑模式）可以替换：「替换」只换选中的那一处，「全部替换」把每一处各记成一条正文修改（#254）。
+ * 传入 replace 时（编辑模式）宽屏整块是 display: contents，排进父元素里：父元素要是有定位的 flex-wrap 容器
+ * （吸顶的编辑工具栏），结果浮层挂在它底下；替换栏与结果导航用 order-last 占它的最后一行（#255）。
+ * 传入 replace 时可以替换：「替换」只换选中的那一处，「全部替换」把每一处各记成一条正文修改（#254）。
  */
 export function TextSearch({
   chapters,
@@ -40,8 +42,8 @@ export function TextSearch({
   // 「替换并查找下一个」：替换后等结果刷新，再跳到这个序号的结果（#243）。
   const [next, setNext] = useState<number>();
   const [jumpTo, setJumpTo] = useState<SearchHit>();
-  // 刚做完「全部替换」：结果变成 0 时说已替换，不说「没有找到」（#248）。
-  const [replacedAll, setReplacedAll] = useState<{ query: string; count: number }>();
+  // 刚做完「全部替换」：结果变成 0 时不说「没有找到」，已替换由工具栏状态说（#248、#255）。
+  const [replacedAll, setReplacedAll] = useState<string>();
   const result = useMemo(() => (submitted ? searchChapters(chapters, textOf, submitted) : null), [chapters, textOf, submitted]);
   // 重新整理后自动重新搜索，原来选中的行号指向别的结果。
   const [shownResult, setShownResult] = useState(result);
@@ -70,12 +72,14 @@ export function TextSearch({
     setOpen(false);
     onJump(hits[k]!, keepFocus);
   };
+  const hit = active === undefined ? undefined : result?.hits[active];
+  const blocked = !!replace && !!hit && !replace.canReplace(hit, submitted, replacement);
   const mark = (s: string) => <mark className="rounded-sm bg-amber-200 px-0.5 text-foreground dark:bg-amber-500/40">{s}</mark>;
 
   return (
     // 结果浮在下方，不把正文往下推（#241）；Esc 或「×」收起，再按「搜索」重新打开。
     <div
-      className="relative flex flex-col gap-2"
+      className={cn("relative flex flex-col gap-2", replace && "md:contents")}
       onKeyDown={(e) => {
         // 只在结果浮层开着时拦下 Esc，不吞掉外层（如对话框）的 Esc。
         if (e.key === "Escape" && result && open && result.hits.length > 0) {
@@ -84,167 +88,170 @@ export function TextSearch({
         }
       }}
     >
-      <form
-        role="search"
-        className="flex gap-2"
-        onSubmit={(e) => {
-          e.preventDefault();
-          setSubmitted(query.trim());
-          setNext(undefined);
-          setReplacedAll(undefined);
-          setOpen(true);
-        }}
-      >
-        <Input
-          type="search"
-          aria-label="搜索章节标题和正文"
-          placeholder="搜索章节标题和正文"
-          value={query}
-          onChange={(e) => {
-            setQuery(e.target.value);
-            // 清空输入框（含搜索框自带的清除按钮）时收起结果。
-            if (!e.target.value) setSubmitted("");
+      {/* 结果浮层挂在整块搜索的底下，不盖住替换栏；编辑时宽屏整块拆进吸顶工具栏，替换栏和结果导航占第二行，
+          浮层挂在工具栏底下（#255）。 */}
+      <div className="min-w-0 flex-1">
+        <form
+          role="search"
+          className="flex gap-2"
+          onSubmit={(e) => {
+            e.preventDefault();
+            setSubmitted(query.trim());
+            setNext(undefined);
+            setReplacedAll(undefined);
+            setOpen(true);
           }}
-          className="max-w-sm"
-        />
-        <Button type="submit" variant="outline" disabled={!query.trim()}>
-          <SearchIcon aria-hidden />
-          搜索
-        </Button>
-      </form>
-      {/* 替换栏只在有搜索结果时出现；机制说明在编辑提示的「?」里（#242）。 */}
-      {replace && !!result?.total && (() => {
-        const hit = active === undefined ? undefined : result?.hits[active];
-        const blocked = !!hit && !replace.canReplace(hit, submitted, replacement);
-        const hint = blocked;
-        return (
-        <div className="flex flex-col gap-1">
-          <div className="flex flex-wrap gap-2">
-            <Input
-              aria-label="替换为"
-              aria-describedby={hint ? hintId : undefined}
-              placeholder="替换为（可留空）"
-              value={replacement}
-              onChange={(e) => setReplacement(e.target.value)}
-              className="max-w-sm"
-            />
-            <Button
-              variant="outline"
-              disabled={replace.disabled || !hit || blocked || replacement === submitted}
-              onClick={() => {
-                replace.onReplace(hit!, submitted, replacement);
-                setActive(undefined);
-              }}
+        >
+          <Input
+            type="search"
+            aria-label="搜索章节标题和正文"
+            placeholder="搜索章节标题和正文"
+            value={query}
+            onChange={(e) => {
+              setQuery(e.target.value);
+              // 清空输入框（含搜索框自带的清除按钮）时收起结果。
+              if (!e.target.value) setSubmitted("");
+            }}
+            className="max-w-sm"
+          />
+          <Button type="submit" variant="outline" disabled={!query.trim()}>
+            <SearchIcon aria-hidden />
+            搜索
+          </Button>
+        </form>
+        {result && open && result.hits.length > 0 && (
+          <div className="absolute inset-x-0 top-full z-30 mt-1 max-w-xl rounded-xl border bg-popover text-sm text-popover-foreground shadow-lg">
+            <button
+              type="button"
+              aria-label="收起搜索结果"
+              onClick={() => setOpen(false)}
+              className="absolute top-1.5 right-1.5 flex size-7 items-center justify-center rounded-sm text-muted-foreground hover:bg-muted pointer-coarse:size-11"
             >
-              替换
-            </Button>
-            <Button
-              variant="outline"
-              disabled={replace.disabled || !hit || blocked || replacement === submitted}
-              onClick={() => {
-                if (!replace.onReplace(hit!, submitted, replacement)) return;
-                // 换完这一处就从结果中消失，下一处顶到同一个序号；替换词里还含查找词时，这一处仍在，往后一个。
-                setNext(active! + (replacement.includes(submitted) ? 1 : 0));
-                setActive(undefined);
-              }}
-            >
-              替换并查找下一个
-            </Button>
-            <Button
-              variant="outline"
-              disabled={replace.disabled || replacement === submitted}
-              onClick={() => {
-                if (replace.onReplaceAll(submitted, replacement)) setReplacedAll({ query: submitted, count: result!.total });
-              }}
-            >
-              全部替换（{result!.total.toLocaleString()} 处）
-            </Button>
+              <XIcon aria-hidden className="size-4" />
+            </button>
+            <p aria-live="polite" className="border-b px-3 py-2 pr-10 text-muted-foreground">
+              {`找到 ${result.total.toLocaleString()} 处${result.total > result.hits.length ? `，只列出前 ${result.hits.length} 处` : ""}`}
+            </p>
+            {result.hits.length > 0 && (
+              <ol className="max-h-60 overflow-y-auto py-1">
+                {result.hits.map((hit, i) => {
+                  const title = chapters[hit.order]?.title ?? `#${hit.order}`;
+                  return (
+                    <li key={i}>
+                      <button
+                        type="button"
+                        // 跳过去后收起列表，不盖住正文中标出的这一处（#248）。
+                        onClick={() => go(i)}
+                        className={cn("flex w-full flex-col px-3 py-1.5 text-left hover:bg-muted pointer-coarse:py-3", active === i && "bg-muted")}
+                      >
+                        <span className="truncate text-xs text-muted-foreground">
+                          {hit.kind === "title"
+                            ? title.split(submitted).map((part, k) => (
+                                <Fragment key={k}>
+                                  {k > 0 && mark(submitted)}
+                                  {part}
+                                </Fragment>
+                              ))
+                            : title}
+                          {hit.kind === "title" && " · 章节标题"}
+                        </span>
+                        {hit.kind === "body" && (
+                          <span className="truncate">
+                            {hit.before}
+                            {mark(submitted)}
+                            {hit.after}
+                          </span>
+                        )}
+                      </button>
+                    </li>
+                  );
+                })}
+              </ol>
+            )}
           </div>
-          {hint && (
+        )}
+      </div>
+      {/* 这一行有内容时才渲染，免得空行多占间距、打开结果列表时下方跳动。 */}
+      {result && ((replace && result.total > 0) || blocked || !(open && result.hits.length > 0) && !(result.total === 0 && replacedAll === submitted)) && (
+        <div className="flex flex-col gap-1 md:order-last md:basis-full">
+          <div className="flex flex-wrap items-center gap-x-2 gap-y-1">
+            {/* 替换栏只在有搜索结果时出现；机制说明在编辑提示的「?」里（#242）。 */}
+            {replace && result.total > 0 && (
+              <>
+                <Input
+                  aria-label="替换为"
+                  aria-describedby={blocked ? hintId : undefined}
+                  placeholder="替换为（可留空）"
+                  value={replacement}
+                  onChange={(e) => setReplacement(e.target.value)}
+                  className="min-w-40 flex-1 md:max-w-64"
+                />
+                <Button
+                  variant="outline"
+                  disabled={replace.disabled || !hit || blocked || replacement === submitted}
+                  onClick={() => {
+                    replace.onReplace(hit!, submitted, replacement);
+                    setActive(undefined);
+                  }}
+                >
+                  替换
+                </Button>
+                <Button
+                  variant="outline"
+                  disabled={replace.disabled || !hit || blocked || replacement === submitted}
+                  onClick={() => {
+                    if (!replace.onReplace(hit!, submitted, replacement)) return;
+                    // 换完这一处就从结果中消失，下一处顶到同一个序号；替换词里还含查找词时，这一处仍在，往后一个。
+                    setNext(active! + (replacement.includes(submitted) ? 1 : 0));
+                    setActive(undefined);
+                  }}
+                >
+                  替换并查找下一个
+                </Button>
+                <Button
+                  variant="outline"
+                  disabled={replace.disabled || replacement === submitted}
+                  onClick={() => {
+                    if (replace.onReplaceAll(submitted, replacement)) setReplacedAll(submitted);
+                  }}
+                >
+                  全部替换（{result.total.toLocaleString()} 处）
+                </Button>
+              </>
+            )}
+            {/* 全部替换后结果为 0 时不再说什么：工具栏状态已写明（#255）。 */}
+            {!(open && result.hits.length > 0) && !(result.total === 0 && replacedAll === submitted) && (
+              // 结果列表收起时的一行：第几处、上一处/下一处、展开列表；不盖住正文（#248）。
+              <div className="flex min-h-9 flex-wrap items-center gap-1 text-sm text-muted-foreground">
+                <p aria-live="polite" className="mr-1">
+                  {result.total === 0
+                    ? `没有找到「${submitted}」`
+                    : active === undefined
+                      ? `找到 ${result.total.toLocaleString()} 处`
+                      : // 超过列出的上限时只能逐处走前 hits.length 处，分母用它，另写总数。
+                        `第 ${(active + 1).toLocaleString()} / ${result.hits.length.toLocaleString()} 处${result.total > result.hits.length ? `（共 ${result.total.toLocaleString()} 处）` : ""}`}
+                </p>
+                {result.hits.length > 0 && (
+                  <>
+                    <Button size="icon-sm" variant="ghost" className="pointer-coarse:size-11" aria-label="上一处" onClick={() => go((active ?? 0) - 1, true)}>
+                      <ChevronUpIcon aria-hidden />
+                    </Button>
+                    <Button size="icon-sm" variant="ghost" className="pointer-coarse:size-11" aria-label="下一处" onClick={() => go(active === undefined ? 0 : active + 1, true)}>
+                      <ChevronDownIcon aria-hidden />
+                    </Button>
+                    <Button size="sm" variant="ghost" className="pointer-coarse:h-11" onClick={() => setOpen(true)}>
+                      <ListIcon aria-hidden />
+                      结果列表
+                    </Button>
+                  </>
+                )}
+              </div>
+            )}
+          </div>
+          {replace && blocked && (
             <p id={hintId} className="text-xs text-muted-foreground">
               选中的这一处是没有标题行的章节（如前言），或替换后标题为空，不能替换。
             </p>
-          )}
-        </div>
-        );
-      })()}
-      {result && !(open && result.hits.length > 0) && (
-        // 结果列表收起时的一行：第几处、上一处/下一处、展开列表；不盖住正文（#248）。
-        <div className="flex min-h-9 flex-wrap items-center gap-1 text-sm text-muted-foreground">
-          <p aria-live="polite" className="mr-1">
-            {result.total === 0
-              ? replacedAll?.query === submitted
-                ? `已全部替换 ${replacedAll.count.toLocaleString()} 处「${submitted}」`
-                : `没有找到「${submitted}」`
-              : active === undefined
-                ? `找到 ${result.total.toLocaleString()} 处`
-                : // 超过列出的上限时只能逐处走前 hits.length 处，分母用它，另写总数。
-                  `第 ${(active + 1).toLocaleString()} / ${result.hits.length.toLocaleString()} 处${result.total > result.hits.length ? `（共 ${result.total.toLocaleString()} 处）` : ""}`}
-          </p>
-          {result.hits.length > 0 && (
-            <>
-              <Button size="icon-sm" variant="ghost" className="pointer-coarse:size-11" aria-label="上一处" onClick={() => go((active ?? 0) - 1, true)}>
-                <ChevronUpIcon aria-hidden />
-              </Button>
-              <Button size="icon-sm" variant="ghost" className="pointer-coarse:size-11" aria-label="下一处" onClick={() => go(active === undefined ? 0 : active + 1, true)}>
-                <ChevronDownIcon aria-hidden />
-              </Button>
-              <Button size="sm" variant="ghost" className="pointer-coarse:h-11" onClick={() => setOpen(true)}>
-                <ListIcon aria-hidden />
-                结果列表
-              </Button>
-            </>
-          )}
-        </div>
-      )}
-      {result && open && result.hits.length > 0 && (
-        <div className="absolute inset-x-0 top-full z-30 mt-1 max-w-xl rounded-xl border bg-popover text-sm text-popover-foreground shadow-lg">
-          <button
-            type="button"
-            aria-label="收起搜索结果"
-            onClick={() => setOpen(false)}
-            className="absolute top-1.5 right-1.5 flex size-7 items-center justify-center rounded-sm text-muted-foreground hover:bg-muted pointer-coarse:size-11"
-          >
-            <XIcon aria-hidden className="size-4" />
-          </button>
-          <p aria-live="polite" className="border-b px-3 py-2 pr-10 text-muted-foreground">
-            {`找到 ${result.total.toLocaleString()} 处${result.total > result.hits.length ? `，只列出前 ${result.hits.length} 处` : ""}`}
-          </p>
-          {result.hits.length > 0 && (
-            <ol className="max-h-60 overflow-y-auto py-1">
-              {result.hits.map((hit, i) => {
-                const title = chapters[hit.order]?.title ?? `#${hit.order}`;
-                return (
-                  <li key={i}>
-                    <button
-                      type="button"
-                      // 跳过去后收起列表，不盖住正文中标出的这一处（#248）。
-                      onClick={() => go(i)}
-                      className={cn("flex w-full flex-col px-3 py-1.5 text-left hover:bg-muted pointer-coarse:py-3", active === i && "bg-muted")}
-                    >
-                      <span className="truncate text-xs text-muted-foreground">
-                        {hit.kind === "title"
-                          ? title.split(submitted).map((part, k) => (
-                              <Fragment key={k}>
-                                {k > 0 && mark(submitted)}
-                                {part}
-                              </Fragment>
-                            ))
-                          : title}
-                        {hit.kind === "title" && " · 章节标题"}
-                      </span>
-                      {hit.kind === "body" && (
-                        <span className="truncate">
-                          {hit.before}
-                          {mark(submitted)}
-                          {hit.after}
-                        </span>
-                      )}
-                    </button>
-                  </li>
-                );
-              })}
-            </ol>
           )}
         </div>
       )}

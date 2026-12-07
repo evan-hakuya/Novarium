@@ -1,4 +1,4 @@
-import { expect, test } from "@playwright/test";
+import { expect, test, type Locator } from "@playwright/test";
 import { OWNER_PASSWORD } from "./env.ts";
 import { manuscript } from "./manuscript.ts";
 
@@ -1385,9 +1385,20 @@ test("find and replace: one hit becomes a text edit, replace-all edits every hit
   await page.getByRole("button", { name: "搜索", exact: true }).click();
   await page.getByRole("textbox", { name: "替换为" }).fill("窗");
   // 「全部替换」写明处数，换完说已替换，不说「没有找到」（#248）。
-  await page.getByRole("button", { name: "全部替换（3 处）" }).click();
-  await expect(page.getByText("已全部替换 3 处「门」")).toBeVisible({ timeout: 30_000 });
-  await expect(page.getByRole("status", { name: "编辑状态" }).filter({ visible: true })).toHaveText("已全部替换「门」为「窗」");
+  // 宽屏上替换栏和结果导航排成一行，吸顶工具栏只有两行（#255）。
+  const replaceAllButton = page.getByRole("button", { name: "全部替换（3 处）" });
+  const middle = async (l: Locator) => {
+    const box = (await l.boundingBox())!;
+    return box.y + box.height / 2;
+  };
+  const row = await middle(replaceAllButton);
+  expect(Math.abs((await middle(page.getByRole("textbox", { name: "替换为" }))) - row)).toBeLessThan(3);
+  expect(Math.abs((await middle(page.getByRole("searchbox", { name: "搜索章节标题和正文" }))) - (await middle(page.getByRole("button", { name: "撤销上一步" }).filter({ visible: true }))))).toBeLessThan(3);
+  await replaceAllButton.click();
+  // 只留工具栏状态一条消息，不写处数（#255）。
+  await expect(page.getByRole("status", { name: "编辑状态" }).filter({ visible: true })).toHaveText("已全部替换「门」为「窗」", { timeout: 30_000 });
+  await expect(page.getByText(/已全部替换 \d+ 处/)).toHaveCount(0);
+  await expect(page.getByText("没有找到「门」")).toHaveCount(0);
   await settled();
   await expect(article.getByRole("button", { name: /他关上铁窗。/ })).toBeVisible();
   await expect(page.getByRole("heading", { name: /失效的手动修改/ })).toHaveCount(0);
