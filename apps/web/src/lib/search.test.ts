@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { searchChapters } from "./search";
+import { insideReplacement, replaceOutside, searchChapters } from "./search";
 
 const chapters = [
   { order: 0, title: "第一章 灯塔" },
@@ -27,5 +27,19 @@ describe("searchChapters", () => {
 
   it("returns nothing for an empty query", () => {
     expect(searchChapters(chapters, textOf, "").total).toBe(0);
+  });
+});
+
+describe("replacing when the replacement contains the query (#262)", () => {
+  it("skips hits that are already part of the replacement", () => {
+    expect(insideReplacement("他们走了，他来了", 0, "他", "他们")).toBe(true);
+    expect(insideReplacement("他们走了，他来了", 5, "他", "他们")).toBe(false);
+    // 查找词在替换词中间：「门」→「大门口」。
+    expect(insideReplacement("大门口有门", 1, "门", "大门口")).toBe(true);
+    expect(insideReplacement("门口", 0, "门", "大门口")).toBe(false);
+    expect(replaceOutside("他们走了，他来了", "他", "他们")).toBe("他们走了，他们来了");
+    // 再换一次没有变化，不会叠成「他们们」。
+    expect(replaceOutside("他们走了，他们来了", "他", "他们")).toBe("他们走了，他们来了");
+    expect(replaceOutside("门门", "门", "窗")).toBe("窗窗");
   });
 });

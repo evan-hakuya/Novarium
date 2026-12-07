@@ -1,7 +1,7 @@
 import { addTextEdit, addTextEdits, parseLineOverrideKey, setLineKind, type ChapterDraft, type LineKind, type ProcessOptions } from "@novarium/core";
 import { LINE_KIND_TEXT } from "@/lib/ai-review";
 import { chapterText, type ProcessedVersion } from "@/lib/process";
-import type { SearchHit } from "@/lib/search";
+import { insideReplacement, replaceOutside, type SearchHit } from "@/lib/search";
 
 // 整理预览中的手动修改（ADR 0008）：把页面上的一段对应到整理选项中的一条正文修改，列出失效的手动修改。
 
@@ -82,18 +82,29 @@ function replaceAndSet(options: ProcessOptions, text: string, at: LineRef, parts
 export const renameTitle = (options: ProcessOptions, version: Pick<ProcessedVersion, "text">, at: LineRef, kind: LineKind, name: string) =>
   replaceAndSet(options, decoder.decode(version.text), at, [name.trim()], 0, kind);
 
-/** 这一处能否「替换」：标题中的结果要有标题行（前言等合成标题没有），替换后标题不能为空。 */
+/**
+ * 这一处已是替换词的一部分（替换词含查找词，如「他」→「他们」中的「他们」）：再换会叠成「他们们」，不替换（#262）。
+ * 标题中的结果看整个标题：换完没有变化即是。
+ */
+export function ownHit(version: Pick<ProcessedVersion, "text" | "chapters">, hit: SearchHit, query: string, replacement: string): boolean {
+  const chapter = version.chapters[hit.order];
+  if (!chapter || replacement === query || !replacement.includes(query)) return false;
+  if (hit.kind === "title") return replaceOutside(chapter.title, query, replacement) === chapter.title;
+  return insideReplacement(chapterText(version.text, chapter), hit.start, query, replacement);
+}
+
+/** 这一处能否「替换」：不能已是替换词的一部分；标题中的结果要有标题行（前言等合成标题没有），替换后标题不能为空。 */
 export function canReplaceHit(version: Pick<ProcessedVersion, "text" | "chapters">, hit: SearchHit, query: string, replacement: string): boolean {
   const chapter = version.chapters[hit.order];
-  if (!chapter) return false;
+  if (!chapter || ownHit(version, hit, query, replacement)) return false;
   if (hit.kind === "body") return true;
-  if (!chapter.title.split(query).join(replacement).trim()) return false;
+  if (!replaceOutside(chapter.title, query, replacement).trim()) return false;
   return titleLineOf(version, chapter, chapter.title === chapter.volume ? "volume" : "chapter") !== null;
 }
 
 /**
  * 查找替换的「替换」：把一处搜索结果中的 query 换成 replacement，记成一条正文修改（标题中的结果按重命名记录）。
- * 达到上限时返回 null；这一处不能替换时（前言等没有标题行的章节，或替换后标题为空）返回 undefined。
+ * 达到上限时返回 null；这一处不能替换时（已是替换词的一部分、前言等没有标题行的章节，或替换后标题为空）返回 undefined。
  */
 export function replaceHit(
   options: ProcessOptions,
@@ -103,11 +114,11 @@ export function replaceHit(
   replacement: string,
 ): ProcessOptions | null | undefined {
   const chapter = version.chapters[hit.order];
-  if (!chapter) return undefined;
+  if (!chapter || ownHit(version, hit, query, replacement)) return undefined;
   if (hit.kind === "title") {
     const volumeHead = chapter.title === chapter.volume;
     const at = titleLineOf(version, chapter, volumeHead ? "volume" : "chapter");
-    const name = chapter.title.split(query).join(replacement).trim();
+    const name = replaceOutside(chapter.title, query, replacement).trim();
     if (!at || !name) return undefined;
     return renameTitle(options, version, at, volumeHead ? "volume" : chapter.notice ? "notice" : "chapter", name);
   }
@@ -159,7 +170,7 @@ export function replaceAll(
   });
   const changed = new Map<number, string>();
   for (const [index, kind] of targets) {
-    const to = trimmed[index]!.split(query).join(replacement).trim();
+    const to = replaceOutside(trimmed[index]!, query, replacement).trim();
     // 换完没有变化的不记；标题换完为空时不换，和「替换」一致。
     if (to !== trimmed[index] && (to || !kind)) changed.set(index, to);
   }

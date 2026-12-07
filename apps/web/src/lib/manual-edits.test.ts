@@ -8,6 +8,7 @@ import {
   manualEntries,
   manualStep,
   orphanEdits,
+  ownHit,
   redoStep,
   renameTitle,
   replaceAll,
@@ -39,6 +40,18 @@ describe("undo, redo and the manual edits tab", () => {
     expect([v2.orphans.textEdits, new TextDecoder().decode(v2.text).includes("好")]).toEqual([[], false]);
     const body = (c: (typeof v2.chapters)[number]) => chapterText(v2.text, c).split("\n").map((l) => l.trim()).filter(Boolean);
     expect(v2.chapters.map(body)).toEqual([["妙。"], ["妙。", "又一妙段。"]]);
+
+    // 已是替换词一部分的命中不能替换；替换词等于查找词时不算（#262）。
+    const hits = searchChapters(v.chapters, (o) => chapterText(v.text, v.chapters[o]!), "好").hits;
+    const grownV = await version(replaceAll(DEFAULT_PROCESS_OPTIONS, v, "好", "好好")!);
+    const grownHits = searchChapters(grownV.chapters, (o) => chapterText(grownV.text, grownV.chapters[o]!), "好").hits;
+    expect(grownHits.map((h) => ownHit(grownV, h, "好", "好好"))).toEqual(grownHits.map(() => true));
+    expect(grownHits.some((h) => canReplaceHit(grownV, h, "好", "好好"))).toBe(false);
+    expect(replaceHit(DEFAULT_PROCESS_OPTIONS, grownV, grownHits[0]!, "好", "好好")).toBeUndefined();
+    expect(ownHit(v, hits[0]!, "好", "好")).toBe(false);
+    // 替换词含查找词：再全部替换一次没有变化（#262）。
+    const grown = replaceAll(DEFAULT_PROCESS_OPTIONS, v, "好", "好好")!;
+    expect(replaceAll(grown, await version(grown), "好", "好好")).toBe(grown);
 
     const renamed = await version(replaceAll(DEFAULT_PROCESS_OPTIONS, v, "乙", "丙")!);
     expect(renamed.chapters.map((c) => c.title)).toEqual(["第一章 甲", "第二章 丙"]);
