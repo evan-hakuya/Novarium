@@ -279,9 +279,17 @@ export function PreviewBrowser({
       aria-pressed={editing}
       // 读屏名字固定为「编辑」，按下状态由 aria-pressed 表达；「编辑中」只是看得见的文字。
       aria-label="编辑"
+      data-edit-toggle
       onClick={() => {
         setEditing(!editing);
         setStatus(null);
+        // 手机上开关在工具栏与吸顶小栏之间换位置：焦点跟到看得见的那个，键盘和读屏不用从头找（#256）。
+        // 只在焦点真的丢了（落在 body 或隐藏的元素上）时才移，不抢走之后已经放到别处的焦点。
+        requestAnimationFrame(() => {
+          const active = document.activeElement as HTMLElement | null;
+          if (active && active !== document.body && active.offsetParent) return;
+          [...document.querySelectorAll<HTMLElement>("[data-edit-toggle]")].find((el) => el.offsetParent)?.focus({ preventScroll: true });
+        });
       }}
     >
       <PencilIcon aria-hidden />
@@ -354,7 +362,8 @@ export function PreviewBrowser({
             <HistoryIcon aria-hidden />
             {entries.length}
           </Button>
-          <div className="line-clamp-2 min-w-0 flex-1">{statusText}</div>
+          {/* 普通状态最多两行；错误和失效提醒不截断，「查看」按钮要够得着。 */}
+          <div className={cn("min-w-0 flex-1", !(status?.error || orphans.length) && "line-clamp-2")}>{statusText}</div>
           {undoRedo("icon")}
           {saveAction}
         </div>

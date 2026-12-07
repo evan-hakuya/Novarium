@@ -1286,8 +1286,17 @@ test("a long press on a chapter row opens its menu on a phone", async ({ browser
   await expect(phoneStatus).toBeInViewport();
   await expect(page.getByRole("button", { name: "撤销上一步" }).filter({ visible: true })).toBeInViewport();
   await expect(page.locator("article[data-chapter-scroll]")).toBeHidden();
-  // 手机上点行尾常显的「⋯」也能打开菜单（#256）。
-  await page.getByRole("button", { name: "「第三章 渡河」的操作" }).tap();
+  // 手机上点行尾常显的「⋯」也能打开菜单；从「⋯」开始滑动不打开（#256）。
+  const dots = page.getByRole("button", { name: "「第三章 渡河」的操作" });
+  await dots.evaluate((el) => el.scrollIntoView({ block: "center" }));
+  const dotsBox = (await dots.boundingBox())!;
+  const dotsPoint = { x: dotsBox.x + dotsBox.width / 2, y: dotsBox.y + dotsBox.height / 2 };
+  await touch("touchStart", [dotsPoint]);
+  await touch("touchMove", [{ x: dotsPoint.x - 30, y: dotsPoint.y }]);
+  await touch("touchEnd", []);
+  await page.waitForTimeout(300);
+  await expect(page.getByRole("menu")).toHaveCount(0);
+  await dots.tap();
   await expect(page.getByRole("menuitem", { name: "重命名", exact: true })).toBeVisible();
   await page.keyboard.press("Escape");
   await expect(page.getByRole("menu")).toHaveCount(0);
@@ -1297,6 +1306,9 @@ test("a long press on a chapter row opens its menu on a phone", async ({ browser
   await page.locator("ol").getByRole("button", { name: /^第三章 渡河/ }).tap();
   const article = page.locator("article[data-chapter-scroll]");
   await expect(article.getByRole("button", { name: /他们沿着河岸往前走。/ })).toBeVisible();
+  // 打开一章后正文第一段离吸顶小栏不到半屏（#256）；测试页面短、滚不动，量相对距离。
+  const editBarTop = (await page.getByRole("button", { name: "编辑", exact: true }).boundingBox())!.y;
+  expect((await article.getByRole("button", { name: /他们沿着河岸往前走。/ }).boundingBox())!.y - editBarTop).toBeLessThan(844 / 2);
   await page.evaluate(() => {
     const el = [...document.querySelectorAll("article [data-line]")].find((e) => e.textContent!.includes("往前走"))!;
     const range = document.createRange();
@@ -1460,8 +1472,11 @@ test("keyboard only: set a paragraph, or the part selected in the edit box, as a
   await page.locator("ol").getByRole("button", { name: /^第一章 开端/ }).click();
   await article.getByRole("button", { name: /他推开门/ }).click();
   await field.fill("他推开了门。");
-  await expect(setChapter).toBeDisabled();
+  await expect(setChapter).toHaveAttribute("aria-disabled", "true");
   await expect(article.getByText("先保存修改，再设为标题", { exact: false })).toBeVisible();
+  // 点灰掉的按钮什么也不做：不保存、不关掉输入框。
+  await setChapter.click({ force: true });
+  await expect(field).toHaveValue("他推开了门。");
   await page.keyboard.press("Escape");
   await expect(field).toHaveCount(0);
 });

@@ -661,10 +661,12 @@ function EditableText({
     if (editing.draft !== raw.trim()) return { error: "先保存修改，再设为标题" };
     const el = textarea.current;
     const lead = raw.length - raw.trimStart().length;
-    const [s, e] = el && el.selectionStart !== el.selectionEnd ? [el.selectionStart, el.selectionEnd] : [0, editing.draft.length];
+    const selected = !!el && el.selectionStart !== el.selectionEnd;
+    const [s, e] = selected ? [el.selectionStart, el.selectionEnd] : [0, editing.draft.length];
     const picked = editing.draft.slice(s, e);
-    if (picked.includes("\n") || !picked.trim()) return { error: "只能设一行中的文字" };
-    if (picked.trim().length > MAX_SELECTION_TITLE) return { error: `超过 ${MAX_SELECTION_TITLE} 字，不能设为标题` };
+    if (!picked.trim()) return { error: "选中的只有空白" };
+    // 没选文字时整段太长（多数正文段落）：只禁用按钮，不提示，免得每次打开一段都读一遍错误。
+    if (picked.trim().length > MAX_SELECTION_TITLE) return selected ? { error: `超过 ${MAX_SELECTION_TITLE} 字，不能设为标题` } : null;
     return { raw, start: lead + s, end: lead + e };
   })();
   const setEditingAs = (kind: TitleKind) => {
@@ -757,9 +759,11 @@ function EditableText({
                     key={kind}
                     size="sm"
                     variant="ghost"
-                    className="pointer-coarse:h-11"
-                    disabled={!editTitle || "error" in editTitle || disabled}
-                    title={editTitle && "error" in editTitle ? editTitle.error : "没选文字时设整段，选了一部分时拆出这部分"}
+                    className="pointer-coarse:h-11 aria-disabled:cursor-not-allowed aria-disabled:opacity-50"
+                    // 用 aria-disabled 而不是 disabled：点到它时不让输入框失焦保存，键盘也能停在它上面读到原因（#256）。
+                    aria-disabled={!editTitle || "error" in editTitle || disabled || undefined}
+                    aria-describedby="edit-paragraph-hint"
+                    title="没选文字时设整段，选了一部分时拆出这部分"
                     onPointerDown={pressButton}
                     onPointerCancel={releaseButton}
                     onMouseDown={(e) => e.preventDefault()}

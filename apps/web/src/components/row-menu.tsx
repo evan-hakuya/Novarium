@@ -22,6 +22,8 @@ export function RowMenu({ label, actions, children }: { label: string; actions: 
   const press = useRef<{ timer: number; x: number; y: number } | null>(null);
   // 长按打开菜单后，松手时的 click 不再打开这一章。
   const swallowClick = useRef(false);
+  // 手指点「⋯」：Radix 在按下时就打开菜单，从这里开始滑动列表也会误开；改为松手后的 click 才打开（#256）。
+  const touchTrigger = useRef(false);
   const cancel = () => {
     if (press.current) clearTimeout(press.current.timer);
     press.current = null;
@@ -79,6 +81,14 @@ export function RowMenu({ label, actions, children }: { label: string; actions: 
       <DropdownMenu.Root open={open} onOpenChange={setOpen} modal={false}>
         <DropdownMenu.Trigger
           aria-label={`「${label}」的操作`}
+          onPointerDown={(e) => {
+            touchTrigger.current = e.pointerType === "touch";
+            if (touchTrigger.current) e.preventDefault();
+          }}
+          onClick={() => {
+            if (touchTrigger.current) setOpen(true);
+            touchTrigger.current = false;
+          }}
           className={cn(
             "absolute top-1/2 right-1 flex size-7 -translate-y-1/2 items-center justify-center rounded-sm text-muted-foreground opacity-0 outline-none",
             "group-focus-within:opacity-100 group-hover:opacity-100 hover:bg-muted focus-visible:opacity-100 focus-visible:ring-2 focus-visible:ring-ring data-[state=open]:opacity-100",
