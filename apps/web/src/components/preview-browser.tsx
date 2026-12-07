@@ -104,6 +104,7 @@ export function PreviewBrowser({
   useBarHeight(toolbarRef, editing, "--edit-bar-h");
   // 提示按指针类型写：触屏上没有右键和快捷键（#242）。
   const touch = matchMedia("(pointer: coarse)").matches;
+  const mac = /Mac/.test(navigator.platform);
   // 正在重命名的章节或卷。
   const [renaming, setRenaming] = useState<{ at: LineRef; kind: TitleKind; name: string } | null>(null);
   // 本页的撤销与重做（ADR 0008）：刷新或离开页面后清空。每步只记手动修改相关的几项，撤销时不动之后的异常处理与 AI 修正。
@@ -144,11 +145,14 @@ export function PreviewBrowser({
     if (!editing) return;
     const onKey = (e: globalThis.KeyboardEvent) => {
       // Ctrl/⌘+F 聚焦搜索框，Ctrl/⌘+H 聚焦「替换为」（没有搜索结果时聚焦搜索框）；只在编辑模式下接管（#260）。
-      if ((e.ctrlKey || e.metaKey) && !e.altKey && !e.shiftKey && (e.key === "f" || e.key === "h")) {
+      const key = e.key.toLowerCase();
+      // 有弹窗（修改记录、重命名、确认框）时交给浏览器：焦点移不到弹窗后面。
+      const dialogOpen = !!document.querySelector('[role="dialog"], [role="alertdialog"]');
+      if ((e.ctrlKey || e.metaKey) && !e.altKey && !e.shiftKey && (key === "f" || key === "h") && !dialogOpen) {
         const box = toolbarRef.current;
         const search = box?.querySelector<HTMLInputElement>('input[type="search"]');
         const replace = box?.querySelector<HTMLInputElement>('input[aria-label="替换为"]');
-        const target = e.key === "h" ? (replace ?? search) : search;
+        const target = key === "h" ? (replace ?? search) : search;
         if (!target) return;
         e.preventDefault();
         target.focus();
@@ -157,7 +161,6 @@ export function PreviewBrowser({
       }
       const t = e.target as HTMLElement | null;
       if (!(e.ctrlKey || e.metaKey) || e.altKey || t?.closest("input, textarea, [contenteditable]")) return;
-      const key = e.key.toLowerCase();
       if (key === "z" && !e.shiftKey) keys.current.undo();
       else if ((key === "z" && e.shiftKey) || (key === "y" && !e.metaKey)) keys.current.redo();
       else return;
@@ -167,11 +170,12 @@ export function PreviewBrowser({
     return () => document.removeEventListener("keydown", onKey);
   }, [editing]);
   const entries = useMemo(() => manualEntries(options), [options]);
-  const nearLimit =
-    historyOpen &&
-    (options.textEdits.length >= MAX_TEXT_EDITS * 0.8 ||
-      options.replaceRules.length >= MAX_REPLACE_RULES * 0.8 ||
-      manualEditBytes(options) >= MAX_MANUAL_EDIT_BYTES * 0.8);
+  // 用量（0–1）取三项中最高的；到 80% 才在抽屉里显示（#260）。
+  const usage = historyOpen
+    ? Math.max(options.textEdits.length / MAX_TEXT_EDITS, options.replaceRules.length / MAX_REPLACE_RULES, manualEditBytes(options) / MAX_MANUAL_EDIT_BYTES)
+    : 0;
+  const nearLimit = usage >= 0.8;
+  const usageFull = usage >= 1;
   const jumpToLine = (line: { text: string; occurrence: number }) => {
     const order = chapterOfLine(version, line.text, line.occurrence);
     if (order === null) return;
@@ -189,8 +193,10 @@ export function PreviewBrowser({
       to !== "body"
         ? `已把「${name}」设为${LINE_KIND_TEXT[to]}`
         : kind === "volume"
-          ? `已取消分卷「${name}」，其中的章节归入上一卷`
-          : `已把「${name}」并入上一章`;
+          ? `已取消分卷「${name}」`
+          : index > 0
+            ? `已把「${name}」并入上一章`
+            : `已取消分章「${name}」`;
     const set = (to: TitleKind | "body") => apply(setLineKind(options, at!.line, at!.occurrence, to), done(to));
     const rename = (titleKind: TitleKind) => setRenaming({ at: at!, kind: titleKind, name: at!.line });
     if (kind === "volume") {
@@ -471,7 +477,8 @@ export function PreviewBrowser({
                 </p>
                 <p>
                   「替换」只改选中的一处，替换后整段为空时会删除这一段。「全部替换」把现在找到的每一处都改掉，撤销一次就全部退回。
-                  {!touch && "Ctrl+F 跳到搜索框，Ctrl+H 跳到「替换为」。"}
+                  {/* macOS 上 ⌘H 是系统的「隐藏」，页面收不到，只写 ⌘F。 */}
+                  {!touch && (mac ? "⌘F 跳到搜索框。" : "Ctrl+F 跳到搜索框，Ctrl+H 跳到「替换为」。")}
                 </p>
               </Popover.Content>
             </Popover.Portal>
@@ -504,7 +511,9 @@ export function PreviewBrowser({
                 ? (line, k, next, auto) => {
                     const title = version.chapters[c.order]!.title;
                     // 点到编辑框外自动保存时写明，误点也知道改了、可以撤销（#260）。
-                    const done = auto ? `已自动保存「${title}」中的一段，可撤销` : `${next.trim() ? "已修改" : "已删除"}「${title}」中的一段`;
+                    const done = auto
+                      ? `已自动${next.trim() ? "保存" : "删除"}「${title}」中的一段，可撤销`
+                      : `${next.trim() ? "已修改" : "已删除"}「${title}」中的一段`;
                     apply(editParagraph(options, version, version.chapters[c.order]!, line, k, next), done);
                   }
                 : undefined
@@ -533,7 +542,7 @@ export function PreviewBrowser({
             {/* 用量平时不显示，接近上限（80%）时才写出来（#260）。 */}
             {nearLimit && (
               <span className="block text-amber-700 dark:text-amber-400">
-                接近上限：正文修改 {options.textEdits.length.toLocaleString()} / {MAX_TEXT_EDITS.toLocaleString()} · 替换规则{" "}
+                {usageFull ? "已达上限" : "接近上限"}：正文修改 {options.textEdits.length.toLocaleString()} / {MAX_TEXT_EDITS.toLocaleString()} · 替换规则{" "}
                 {options.replaceRules.length.toLocaleString()} / {MAX_REPLACE_RULES.toLocaleString()} · 合计{" "}
                 {Math.ceil(manualEditBytes(options) / 1000).toLocaleString()} / {(MAX_MANUAL_EDIT_BYTES / 1000).toLocaleString()} KB
               </span>

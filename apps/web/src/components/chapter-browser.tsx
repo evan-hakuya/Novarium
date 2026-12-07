@@ -556,6 +556,8 @@ function EditableText({
   const [, setSelectTick] = useState(0);
   // 选中文字工具条里「复制」之后短暂显示「已复制」（#260）。
   const [copied, setCopied] = useState(false);
+  const copiedTimer = useRef<number | undefined>(undefined);
+  useEffect(() => () => clearTimeout(copiedTimer.current), []);
   // 正在按工具条：手机上点下去时选区可能先被清掉，这时保留工具条与选中的位置，点击照常生效。
   const pressingToolbar = useRef(false);
   // 正在按「保存」「取消」：触屏上 preventDefault 拦不住失焦，失焦时看到它就不按保存处理，交给按钮的点击。
@@ -864,10 +866,15 @@ function EditableText({
             size="xs"
             variant="ghost"
             onClick={() =>
-              void navigator.clipboard?.writeText(selection.text).then(() => {
-                setCopied(true);
-                setTimeout(() => setCopied(false), 1500);
-              })
+              void navigator.clipboard?.writeText(selection.text).then(
+                () => {
+                  clearTimeout(copiedTimer.current);
+                  setCopied(true);
+                  copiedTimer.current = window.setTimeout(() => setCopied(false), 1500);
+                },
+                // 复制失败（如没有剪贴板权限）时不显示「已复制」。
+                () => setCopied(false),
+              )
             }
           >
             {copied ? "已复制" : "复制"}
