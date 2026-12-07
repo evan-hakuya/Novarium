@@ -161,7 +161,8 @@ export function ChapterBrowser({
   return (
     <div
       ref={rootRef}
-      className="scroll-mt-4 rounded-xl border md:grid md:h-[70svh] md:grid-cols-[minmax(10rem,16rem)_1fr] md:overflow-hidden"
+      // 宽屏编辑时吸顶工具栏的高度写在 --edit-bar-h，滚到这里时停在它下方（#255）。
+      className="scroll-mt-4 rounded-xl border md:scroll-mt-[calc(var(--edit-bar-h,0px)+1rem)] md:grid md:h-[70svh] md:grid-cols-[minmax(10rem,16rem)_1fr] md:overflow-hidden"
     >
       {/* relative 作为包含块，避免内部 sr-only 绝对定位节点溢出并撑长整页滚动高度。 */}
       <ol ref={listRef} className={cn("relative max-h-[60svh] overflow-y-auto py-2 text-sm md:max-h-none md:border-r", reading && "max-md:hidden")}>
