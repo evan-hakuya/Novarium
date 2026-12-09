@@ -29,6 +29,7 @@ Settled choices. Change a line here only when the owner reopens it. Add a line w
 - The interface stays neutral; the cinnabar brand colour appears only in the logo (`PRODUCT.md`).
 - On desktop the chapter row 「⋯」 shows on hover or keyboard focus; on touch it is always shown (#256, #298).
 - Each paragraph in edit mode is its own Tab stop; the owner is a single sighted mouse or touch user, so no roving tabindex (#298).
+- Edit mode keeps blank lines as a visible gap between paragraphs; without it paragraphs look cramped (owner, after #298).
 - The first chapter's menu keeps 「取消分章（并入上一章）」: it merges into the preface, or just cancels when there is none (#298).
 
 ## Assessment A template
