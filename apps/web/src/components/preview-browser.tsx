@@ -7,7 +7,7 @@ import {
   NOTICE_WORDS,
   setLineKind, type ProcessOptions, type TitleKind } from "@novarium/core";
 import { Link } from "@tanstack/react-router";
-import { ChevronDownIcon, ChevronUpIcon, CircleHelpIcon, HistoryIcon, PencilIcon, Redo2Icon, TriangleAlertIcon, Undo2Icon } from "lucide-react";
+import { ChevronLeftIcon, ChevronRightIcon, CircleHelpIcon, HistoryIcon, PencilIcon, Redo2Icon, TriangleAlertIcon, Undo2Icon } from "lucide-react";
 import { Popover } from "radix-ui";
 import { ChapterBrowser, ChapterText } from "@/components/chapter-browser";
 import { NumberReviewPanel } from "@/components/number-review-panel";
@@ -354,13 +354,19 @@ export function PreviewBrowser({
       aria-label="编辑状态"
       aria-live={status?.error ? undefined : "polite"}
       title={status?.text}
-      // 宽屏固定宽度、最多两行（两行小字不高于按钮），长消息不再截成一行，工具栏也不随文字长短换行跳动（#260）。
-      className={cn("min-w-0 text-xs text-muted-foreground", status?.error ? "text-destructive" : "md:line-clamp-2 md:w-32")}
+      // 宽屏单独占工具栏下方一行，不挤按钮（#284）。
+      className={cn("min-w-0 text-xs text-muted-foreground", status?.error ? "text-destructive" : "md:line-clamp-1")}
     >
       {disabled ? "整理中…" : status?.text}
     </span>
   );
   // 上限错误给出下一步：打开修改记录看用量、还原用不着的修改（#269）。
+  const stepEdit = (step: 1 | -1) => {
+    const n = editStops.length;
+    const i = editStop < 0 ? (step > 0 ? 0 : n - 1) : (((editStop + step) % n) + n) % n;
+    setEditStop(i);
+    jumpToLine(editStops[i]!.line);
+  };
   const statusLimit = !disabled && status?.limit ? (
     <Button size="xs" variant="outline" className="shrink-0 pointer-coarse:h-11"
       onClick={() => {
@@ -513,7 +519,7 @@ export function PreviewBrowser({
       {/* 编辑工具栏：编辑开关、搜索替换、撤销重做与状态。编辑时在宽屏吸顶，进入编辑时滚到这里（#241）。 */}
       <div
         ref={toolbarRef}
-        className={cn("flex scroll-mt-2 flex-wrap items-start gap-2", editing && "md:sticky md:top-0 md:z-20 md:-mx-2 md:bg-background md:px-2 md:py-2")}
+        className={cn("flex scroll-mt-2 flex-wrap items-start gap-2", editing && "md:sticky md:top-0 md:z-20 md:-mx-2 md:border-b md:bg-background md:px-2 md:py-2")}
       >
         {editable && editToggle(editing && "max-md:hidden")}
         {/* 「修改记录」和逐处看修改的上一处/下一处是一个分段按钮，不和搜索的上一处/下一处混（#278）。 */}
@@ -527,24 +533,16 @@ export function PreviewBrowser({
           )}
           {editing && editStops.length > 0 && (
             <div role="group" aria-label="逐处查看修改" className="flex max-md:hidden">
-              {([["前一处修改", -1, ChevronUpIcon], ["后一处修改", 1, ChevronDownIcon]] as const).map(([label, step, Icon]) => (
-                <Button
-                  key={label}
-                  variant="outline"
-                  size="icon"
-                  aria-label={label}
-                  title={label}
-                  className={step < 0 ? "-ml-px rounded-none" : "-ml-px rounded-l-none"}
-                  onClick={() => {
-                    const n = editStops.length;
-                    const i = editStop < 0 ? (step > 0 ? 0 : n - 1) : (((editStop + step) % n) + n) % n;
-                    setEditStop(i);
-                    jumpToLine(editStops[i]!.line);
-                  }}
-                >
-                  <Icon aria-hidden />
-                </Button>
-              ))}
+              {/* 写出位置、用左右箭头，和搜索的上下箭头一眼分开（#284）。「位置」数的是能跳到的地方，和修改记录的条数口径不同。 */}
+              <Button variant="outline" size="icon" aria-label="前一处修改" title="前一处修改" className="-ml-px rounded-none" onClick={() => stepEdit(-1)}>
+                <ChevronLeftIcon aria-hidden />
+              </Button>
+              <span className="-ml-px inline-flex h-8 items-center border-y border-input px-2 text-xs whitespace-nowrap tabular-nums text-muted-foreground pointer-coarse:h-11">
+                位置 {editStop >= 0 && editStop < editStops.length ? editStop + 1 : "–"}/{editStops.length}
+              </span>
+              <Button variant="outline" size="icon" aria-label="后一处修改" title="后一处修改" className="-ml-px rounded-l-none" onClick={() => stepEdit(1)}>
+                <ChevronRightIcon aria-hidden />
+              </Button>
             </div>
           )}
         </div>
@@ -589,10 +587,15 @@ export function PreviewBrowser({
           <div className="flex shrink-0 items-center gap-2 max-md:hidden">
             <div aria-hidden className="h-6 w-px bg-border" />
             {undoRedo("default")}
+            {saveAction}
+          </div>
+        )}
+        {editing && (
+          // 状态单独一行放在最下（替换栏之后），固定高度，出现和消失时工具栏不跳（#284）。
+          <div className="order-last flex min-h-6 basis-full items-center gap-2 max-md:hidden">
             {statusText}
             {statusFind}
             {statusLimit}
-            {saveAction}
           </div>
         )}
       </div>
