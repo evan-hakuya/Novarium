@@ -1754,12 +1754,20 @@ test("undo/redo manual edits, and the edit history drawer lists, jumps, restores
   await list.getByRole("button", { name: /^第一章/ }).click();
   await expect(article.getByRole("button", { name: /他推开门/ })).not.toHaveAttribute("data-edited");
   // 按章节顺序：先是拆出来设为章节的那一处，再是第三章改的一段；前一处回到上一处（#268）。
+  // 逐处看修改写出位置，用左右箭头，和搜索的上下箭头分开（#284）。
+  const editNav = page.getByRole("group", { name: "逐处查看修改" });
+  await expect(editNav).toHaveText(/修改 –\/2/);
   await page.getByRole("button", { name: "后一处修改" }).click();
   await expect(article.getByRole("heading", { level: 2 })).toHaveText("好的，我们走吧。");
+  await expect(editNav).toHaveText(/修改 1\/2/);
   await page.getByRole("button", { name: "后一处修改" }).click();
   await expect(article.getByRole("heading", { level: 2 })).toHaveText(/第三章 渡河/);
   await page.getByRole("button", { name: "前一处修改" }).click();
   await expect(article.getByRole("heading", { level: 2 })).toHaveText("好的，我们走吧。");
+  // 状态单独占工具栏下方一行（#284）。
+  const toolbarBox = await page.getByRole("button", { name: "撤销上一步" }).filter({ visible: true }).boundingBox();
+  const statusBox = await page.getByRole("status", { name: "编辑状态" }).filter({ visible: true }).boundingBox();
+  expect(statusBox!.y).toBeGreaterThan(toolbarBox!.y + toolbarBox!.height - 1);
 
   // 编辑时异常面板收成一行，保存与撤销前后编辑器不移动（#243）。
   await expect(page.getByText("章节异常：", { exact: false })).toHaveText(/退出编辑后查看和处理/);
