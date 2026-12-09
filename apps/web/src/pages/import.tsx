@@ -367,7 +367,7 @@ export function ImportPage() {
   }
 
   return (
-    <div className="flex flex-col gap-8 max-md:pb-[var(--phone-bar-h,0px)]">
+    <div className="flex flex-col gap-8 max-md:pb-[calc(var(--phone-bar-h,0px)+var(--replace-bar-h,0px))]">
       <div className="flex flex-col gap-2">
         <Link to="/" className="flex w-fit items-center gap-1 text-sm text-muted-foreground hover:underline">
           <ArrowLeftIcon aria-hidden className="size-4 shrink-0" />

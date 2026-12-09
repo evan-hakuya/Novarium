@@ -371,12 +371,12 @@ test("searches titles and text and jumps to the highlighted match", async ({ pag
   await expect(article.locator("mark[data-highlight]")).toBeInViewport();
   await expect(article.getByText(/第 2 \/ \d+ 页/)).toBeVisible();
   // 跳过去后列表收起，不盖住标出的那一处；只留一行「第几处」与上一处、下一处（#248）。
-  await expect(page.getByText("第 2 / 2 处")).toBeVisible();
+  await expect(page.getByText("第 2 / 2 处").filter({ visible: true })).toBeVisible();
   await expect(results.getByRole("button", { name: /远处有一座旧灯塔/ })).toHaveCount(0);
 
   // 下一处到头后回到第一处（章节标题）。
   await page.getByRole("button", { name: "下一处" }).click();
-  await expect(page.getByText("第 1 / 2 处")).toBeVisible();
+  await expect(page.getByText("第 1 / 2 处").filter({ visible: true })).toBeVisible();
   await expect(article.locator("h2")).toHaveText("第1章 灯塔");
   await expect(article.locator("mark[data-highlight]")).toHaveCount(0);
   await page.getByRole("button", { name: "结果列表" }).click();
@@ -389,7 +389,7 @@ test("searches titles and text and jumps to the highlighted match", async ({ pag
   await page.getByRole("searchbox", { name: "搜索章节标题和正文" }).fill("灯塔");
   await page.getByRole("button", { name: "搜索", exact: true }).click();
   await results.getByRole("button", { name: /远处有一座旧灯塔/ }).click();
-  await expect(page.getByText("第 2 / 2 处")).toBeVisible();
+  await expect(page.getByText("第 2 / 2 处").filter({ visible: true })).toBeVisible();
   await expect(article.locator("mark[data-highlight]")).toBeInViewport();
   await expect(results.getByRole("listitem")).toHaveCount(0);
 });
@@ -1140,6 +1140,16 @@ test("edit mode edits, splits and deletes paragraphs, blocks on orphaned edits, 
   expect((await popover.boundingBox())!.y).toBeGreaterThanOrEqual(replaceBox.y + replaceBox.height);
   await page.getByRole("button", { name: "收起搜索结果" }).click();
   expect((await page.getByRole("textbox", { name: "替换为" }).boundingBox())!.width).toBeGreaterThan(300);
+  // 选中一处后，逐处替换的小栏浮在屏幕底部，章节翻页栏停在它上方（#278）。
+  await page.getByRole("button", { name: "下一处" }).filter({ visible: true }).click();
+  const floatBar = page.getByRole("group", { name: "逐处替换" });
+  await expect(floatBar).toContainText("第 1 /");
+  // 行内那一排在手机上收起，焦点跟到浮动栏里的「下一处」（#278）。
+  await expect(floatBar.getByRole("button", { name: "下一处" })).toBeFocused();
+  await expect(floatBar.getByRole("button", { name: "替换并查找下一个" })).toBeInViewport({ ratio: 1 });
+  const floatTop = (await floatBar.boundingBox())!.y;
+  const footer = (await page.getByText(/^本章 .* 字$/).filter({ visible: true }).boundingBox())!;
+  expect(footer.y + footer.height).toBeLessThanOrEqual(floatTop + 1);
   await page.getByRole("searchbox", { name: "搜索章节标题和正文" }).fill("");
   await page.setViewportSize(desktop);
   // 重新进入编辑时整理选项收起了，展开它接着测。
@@ -1491,14 +1501,14 @@ test("find and replace: one hit becomes a text edit, replace-all edits every hit
   const results = page.getByRole("search").locator("..");
   await page.getByRole("textbox", { name: "替换为" }).fill("柴门");
   await page.getByRole("button", { name: "替换并查找下一个" }).click();
-  await expect(page.getByText("第 1 / 2 处")).toBeVisible();
+  await expect(page.getByText("第 1 / 2 处").filter({ visible: true })).toBeVisible();
   await expect(article.locator("mark[data-highlight]")).toHaveText("木门");
   await expect(replaceOne).toBeEnabled();
   await page.getByRole("button", { name: "结果列表" }).click();
   await results.getByRole("button", { name: /他推开木门/ }).click();
   await expect(article.locator("mark[data-highlight]")).toHaveText("木门");
   await page.getByRole("button", { name: "替换并查找下一个" }).click();
-  await expect(page.getByText("第 1 / 1 处")).toBeVisible({ timeout: 30_000 });
+  await expect(page.getByText("第 1 / 1 处").filter({ visible: true })).toBeVisible({ timeout: 30_000 });
   await settled();
   await expect(article.getByRole("heading", { name: "第二章 结尾" })).toBeVisible();
   await expect(article.getByRole("button", { name: /他关上木门/ }).locator("mark[data-highlight]")).toHaveText("木门");

@@ -404,7 +404,7 @@ export function ChapterText({
   const footer = (
     <div
       data-chapter-footer
-      className="sticky bottom-[var(--phone-bar-h,0px)] -mx-4 flex flex-wrap items-center justify-between gap-2 border-t bg-background/95 px-4 py-2 text-sm text-muted-foreground backdrop-blur md:-mx-6 md:px-6"
+      className="sticky bottom-[calc(var(--phone-bar-h,0px)+var(--replace-bar-h,0px))] -mx-4 flex flex-wrap items-center justify-between gap-2 border-t bg-background/95 px-4 py-2 text-sm text-muted-foreground backdrop-blur md:-mx-6 md:px-6"
     >
       <div className="flex items-center gap-2">
         {backToList && (
@@ -865,7 +865,7 @@ function EditableText({
               data-edited={edited?.has(line.trim()) || undefined}
               // 读屏也知道改过；不放进名字，名字仍是这一段的文字（#268）。
               aria-description={edited?.has(line.trim()) ? "已修改" : undefined}
-              className="-mx-2 mb-1 block cursor-text rounded-md bg-muted/35 px-2 text-left whitespace-pre-wrap outline-none hover:bg-muted/70 focus-visible:ring-2 focus-visible:ring-ring aria-disabled:cursor-wait data-edited:bg-primary/10 data-edited:hover:bg-primary/15"
+              className="-mx-2 mb-1 block cursor-text rounded-md bg-muted/35 px-2 text-left whitespace-pre-wrap outline-none hover:bg-muted/70 focus-visible:ring-2 focus-visible:ring-ring aria-disabled:cursor-wait data-edited:shadow-[inset_3px_0_0_var(--color-primary)]"
             >
               {disabled && saved?.index === i && saved.pageStart === pageStart ? (
                 <span className="text-muted-foreground">
