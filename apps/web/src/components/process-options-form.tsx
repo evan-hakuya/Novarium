@@ -15,7 +15,7 @@ type StepKey =
 
 export const STEPS: { key: StepKey; label: string; hint: string }[] = [
   { key: "smartLineBreak", label: "智能分段", hint: "按中文标点合并错误断开的段落。" },
-  { key: "indent", label: "段首缩进", hint: "段首加两个全角空格。需要开启智能分段。" },
+  { key: "indent", label: "段首缩进", hint: "段首加两个全角空格。只在智能分段时生效，关掉智能分段时不可选。" },
   { key: "trimLines", label: "去除行首尾空白", hint: "删除每行开头和结尾的空白。" },
   { key: "splitInlineChapterTitles", label: "拆分行内章节标题", hint: "把与正文挤在同一行的章节标题拆到独立一行。" },
   { key: "mergeDuplicateChapterTitles", label: "合并重复章节标题", hint: "合并相邻或隔一行重复出现的同章标题。" },
@@ -37,21 +37,25 @@ export function CleaningStepsForm({
   return (
     <div className="flex flex-col gap-4">
       <div className="grid gap-3 sm:grid-cols-2">
-        {STEPS.map((step) => (
-          <div key={step.key} className="flex items-start gap-2">
-            <Checkbox
-              id={`step-${step.key}`}
-              checked={value[step.key]}
-              disabled={disabled}
-              onCheckedChange={(checked) => onChange({ ...value, [step.key]: checked === true })}
-              className="mt-0.5"
-            />
-            <div className="flex flex-col gap-0.5">
-              <Label htmlFor={`step-${step.key}`}>{step.label}</Label>
-              <span className="text-xs text-muted-foreground">{step.hint}</span>
+        {STEPS.map((step) => {
+          // 段首缩进只在智能分段里加：关掉智能分段时显示未勾、不可选，保留原值，重新打开时恢复（#298）。
+          const off = step.key === "indent" && !value.smartLineBreak;
+          return (
+            <div key={step.key} className="flex items-start gap-2">
+              <Checkbox
+                id={`step-${step.key}`}
+                checked={off ? false : value[step.key]}
+                disabled={disabled || off}
+                onCheckedChange={(checked) => onChange({ ...value, [step.key]: checked === true })}
+                className="mt-0.5"
+              />
+              <div className="flex flex-col gap-0.5">
+                <Label htmlFor={`step-${step.key}`}>{step.label}</Label>
+                <span className="text-xs text-muted-foreground">{step.hint}</span>
+              </div>
             </div>
-          </div>
-        ))}
+          );
+        })}
       </div>
       <div className="flex flex-col gap-2">
         <Label htmlFor="special-start">强制分段的行首文本</Label>

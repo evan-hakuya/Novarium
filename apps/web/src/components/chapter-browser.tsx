@@ -748,9 +748,8 @@ function EditableText({
       {lines.map((line, i) => (
         <Fragment key={i}>
           {autoNote(i, "before")}
-          {!line.trim() ? (
-            <div className="h-8" aria-hidden />
-          ) : editing?.index === i ? (
+          {/* 空行是段落分隔（智能分段插的，或关掉智能分段时原稿自带的）；编辑模式的段落本来就分成一块块，不再多画一段空白（#298）。 */}
+          {!line.trim() ? null : editing?.index === i ? (
             <div
               key={i}
               data-edit-line={i}

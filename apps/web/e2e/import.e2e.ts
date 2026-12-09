@@ -1087,13 +1087,27 @@ test("edit mode edits, splits and deletes paragraphs, blocks on orphaned edits, 
   await field.fill("他答应了。");
   await field.press("Enter");
   await expect(article.getByRole("button", { name: /他答应了。/ })).toBeVisible({ timeout: 30_000 });
+  // 编辑模式不画智能分段插的空行，段与段之间不再多一段空白（#298）。
+  const gaps = () =>
+    article.locator("[data-line]").evaluateAll((els) => els.slice(1).map((el, i) => el.getBoundingClientRect().top - els[i]!.getBoundingClientRect().bottom));
+  const smartGaps = await gaps();
+  expect(smartGaps.length).toBeGreaterThan(0);
+  expect(Math.max(...smartGaps)).toBeLessThan(16);
   await page.getByText("整理选项", { exact: true }).click();
+  const indent = page.getByRole("checkbox", { name: "段首缩进" });
+  // 默认值可能被前面的设置测试改过，记下来，重新打开智能分段后对比。
+  const indentWas = await indent.isChecked();
   await page.getByRole("checkbox", { name: "智能分段" }).click();
+  // 段首缩进只在智能分段里生效：关掉时显示未勾、不可选（#298）。
+  await expect(indent).not.toBeChecked();
+  await expect(indent).toBeDisabled();
   const orphans = page.getByRole("region", { name: /^失效的手动修改/ });
   await expect(orphans.getByRole("heading", { name: "失效的手动修改 1 处" })).toBeVisible({ timeout: 30_000 });
   await expect(orphans.getByText("把 「他说，好的。」 改为 「他答应了。」")).toBeVisible();
   // 写明是哪项整理选项造成的（#263）。
   await expect(orphans).toContainText("改了「智能分段」后");
+  // 关掉智能分段后段距和打开时一样（#298）。
+  expect(Math.max(...(await gaps()))).toBe(Math.max(...smartGaps));
   // 工具栏里也提醒，点「查看」回到失效说明；修改记录里标出失效的那条（#254）。
   const staleAlert = page.getByRole("alert").filter({ hasText: "1 处失效" }).filter({ visible: true });
   // 宽屏提醒紧挨着变灰的导入按钮，一眼看出为什么不能导入（#286）。
@@ -1192,6 +1206,9 @@ test("edit mode edits, splits and deletes paragraphs, blocks on orphaned edits, 
   await orphans.getByRole("button", { name: "恢复刚才的整理选项" }).click();
   await expect(orphans).toHaveCount(0, { timeout: 30_000 });
   await expect(page.getByRole("checkbox", { name: "智能分段" })).toBeChecked();
+  // 重新打开智能分段，段首缩进回到原来的值（#298）。
+  await expect(indent).toBeChecked({ checked: indentWas });
+  await expect(indent).toBeEnabled();
   await expect(article.getByRole("button", { name: /他答应了。/ })).toBeVisible({ timeout: 30_000 });
   await expect(importButton).toBeEnabled();
   await page.getByRole("checkbox", { name: "智能分段" }).click();
