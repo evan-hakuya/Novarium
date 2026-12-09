@@ -1017,6 +1017,8 @@ test("edit mode edits, splits and deletes paragraphs, blocks on orphaned edits, 
 
   const article = page.locator("article[data-chapter-scroll]");
   const toggle = page.locator("[data-edit-toggle]").filter({ visible: true });
+  // 其他测试都用 data-edit-toggle 找开关；读屏名字只在这里断言（#294）。
+  await expect(toggle).toHaveAccessibleName("编辑");
   await toggle.click();
   await expect(toggle).toHaveAttribute("aria-pressed", "true");
   // 编辑时按钮写动作「退出编辑」，读屏名字跟着看得见的文字（#260、#268、#285）。
@@ -1210,8 +1212,8 @@ test("edit mode edits, splits and deletes paragraphs, blocks on orphaned edits, 
   await expect(page).toHaveURL(/\/reprocess\?edit=true$/);
   // 从「编辑」进来：整理选项收起，编辑区在首屏（#241）。
   await expect(page.getByRole("checkbox", { name: "智能分段" })).toBeHidden();
-  await expect(page.getByRole("button", { name: "退出编辑", exact: true })).toBeInViewport({ timeout: 60_000 });
-  await expect(page.getByRole("button", { name: "退出编辑", exact: true })).toHaveAttribute("aria-pressed", "true", { timeout: 60_000 });
+  await expect(page.locator("[data-edit-toggle]").filter({ visible: true })).toBeInViewport({ timeout: 60_000 });
+  await expect(page.locator("[data-edit-toggle]").filter({ visible: true })).toHaveAttribute("aria-pressed", "true", { timeout: 60_000 });
   await expect(page.locator("article[data-chapter-scroll]").getByRole("button", { name: /拆出的一段。/ })).toBeVisible();
 
   // 没有改动时直接离开；改过以后离开或刷新要先确认，取消留在本页（#240）。
@@ -1289,7 +1291,7 @@ test("edit menus rename, cancel and set kinds from the chapter list, and the sel
   // 「⋯」的名字也含标题，按开头区分行本身。
   const row = (title: string) => list.getByRole("button", { name: new RegExp(`^${title}`) });
   const article = page.locator("article[data-chapter-scroll]");
-  await page.getByRole("button", { name: "编辑", exact: true }).click();
+  await page.locator("[data-edit-toggle]").filter({ visible: true }).click();
   const settled = () => expect(article.getByText("整理中…")).toHaveCount(0, { timeout: 30_000 });
   const menuItem = (name: string) => page.getByRole("menuitem", { name, exact: true });
 
@@ -1366,14 +1368,14 @@ test("a long press on a chapter row opens its menu on a phone", async ({ browser
   await expect(bar).toContainText("3 / 4");
   // 先展开整理选项，进入编辑时它会收起（#243）。
   await page.getByText("整理选项", { exact: true }).click();
-  await page.getByRole("button", { name: "编辑", exact: true }).click();
+  await page.locator("[data-edit-toggle]").filter({ visible: true }).click();
   await expect(page.getByText("整理选项", { exact: true }).locator("xpath=ancestor::details")).not.toHaveAttribute("open");
   // 触屏上的提示只写点「⋯」，不写右键和快捷键（#242、#256）。
   await expect(page.getByText("点一段修改 · 选中文字可设为标题 · 点章节旁的「⋯」打开菜单")).toBeVisible();
   await expect(page.getByText("右键", { exact: false })).toHaveCount(0);
   // 编辑开关、修改记录、撤销并在一条吸顶小栏里，章节列表从屏幕上半部开始（#256）。
   // 量到吸顶小栏顶部的距离：进入编辑时页面滚到小栏，短页面滚不动时用相对距离。
-  const barTop = (await page.getByRole("button", { name: "退出编辑", exact: true }).boundingBox())!.y;
+  const barTop = (await page.locator("[data-edit-toggle]").filter({ visible: true }).boundingBox())!.y;
   expect((await page.locator("ol").getByRole("button", { name: /^第一章 开端/ }).boundingBox())!.y - barTop).toBeLessThan(844 / 2);
   // 编辑时步骤栏收起；触屏上搜索框与搜索按钮够 44px（#264）。
   await expect(bar).toBeHidden();
@@ -1438,7 +1440,7 @@ test("a long press on a chapter row opens its menu on a phone", async ({ browser
   const article = page.locator("article[data-chapter-scroll]");
   await expect(article.getByRole("button", { name: /他们沿着河岸往前走。/ })).toBeVisible();
   // 打开一章后正文第一段离吸顶小栏不到半屏（#256）；测试页面短、滚不动，量相对距离。
-  const editBarTop = (await page.getByRole("button", { name: "退出编辑", exact: true }).boundingBox())!.y;
+  const editBarTop = (await page.locator("[data-edit-toggle]").filter({ visible: true }).boundingBox())!.y;
   expect((await article.getByRole("button", { name: /他们沿着河岸往前走。/ }).boundingBox())!.y - editBarTop).toBeLessThan(844 / 2);
   await page.evaluate(() => {
     const el = [...document.querySelectorAll("article [data-line]")].find((e) => e.textContent!.includes("往前走"))!;
@@ -1491,10 +1493,10 @@ test("a long press on a chapter row opens its menu on a phone", async ({ browser
   await input.press("Enter");
   await expect(article.getByRole("button", { name: /^走。$/ })).toBeVisible({ timeout: 30_000 });
   // 退出编辑后步骤栏回来，焦点落在下一步；再进编辑时吸顶小栏提示先退出编辑再导入（#285）。
-  await page.getByRole("button", { name: "退出编辑", exact: true }).filter({ visible: true }).tap();
+  await page.locator("[data-edit-toggle]").filter({ visible: true }).tap();
   await expect(bar).toBeVisible();
   await expect(bar.getByRole("button", { name: "下一步", exact: true })).toBeFocused();
-  await page.getByRole("button", { name: "编辑", exact: true }).filter({ visible: true }).tap();
+  await page.locator("[data-edit-toggle]").filter({ visible: true }).tap();
   await expect(page.locator("[data-exit-hint]").filter({ visible: true })).toHaveText("退出编辑后导入这本书");
   await context.close();
 });
@@ -1507,7 +1509,7 @@ test("find and replace: one hit becomes a text edit, replace-all edits every hit
   await expect(page.getByText("2 章 · 整理后")).toBeVisible({ timeout: 60_000 });
   // 只读时没有替换。
   await expect(page.getByRole("textbox", { name: "替换为" })).toHaveCount(0);
-  await page.getByRole("button", { name: "编辑", exact: true }).click();
+  await page.locator("[data-edit-toggle]").filter({ visible: true }).click();
   const article = page.locator("article[data-chapter-scroll]");
   const settled = () => expect(article.getByText("整理中…")).toHaveCount(0, { timeout: 30_000 });
   // 没有搜索结果时不显示替换栏；机制说明在「?」里（#242）。
@@ -1627,7 +1629,7 @@ test("keyboard only: set a paragraph, or the part selected in the edit box, as a
   await page.goto("/import");
   await page.locator("#file").setInputFiles({ name: "键盘测试.txt", mimeType: "text/plain", buffer: Buffer.from(text) });
   await expect(page.getByText("1 章 · 整理后")).toBeVisible({ timeout: 60_000 });
-  await page.getByRole("button", { name: "编辑", exact: true }).click();
+  await page.locator("[data-edit-toggle]").filter({ visible: true }).click();
   const article = page.locator("article[data-chapter-scroll]");
   const settled = () => expect(article.getByText("整理中…")).toHaveCount(0, { timeout: 30_000 });
   // 整段设为章节：Enter 打开，Tab 到按钮（不保存、不关），Enter 按下。
@@ -1698,7 +1700,7 @@ test("the edit limit error opens the usage in the history drawer (#269)", async 
   await page.goto("/import");
   await page.locator("#file").setInputFiles({ name: "上限测试.txt", mimeType: "text/plain", buffer: Buffer.from(text) });
   await expect(page.getByText("1 章 · 整理后")).toBeVisible({ timeout: 60_000 });
-  await page.getByRole("button", { name: "编辑", exact: true }).click();
+  await page.locator("[data-edit-toggle]").filter({ visible: true }).click();
   await page.getByRole("searchbox", { name: "搜索章节标题和正文" }).fill("广告");
   await page.getByRole("searchbox", { name: "搜索章节标题和正文" }).press("Enter");
   await page.getByRole("button", { name: "收起搜索结果" }).click();
@@ -1717,7 +1719,7 @@ test("undo/redo manual edits, and the edit history drawer lists, jumps, restores
   await page.goto("/import");
   await page.locator("#file").setInputFiles({ name: "撤销测试.txt", mimeType: "text/plain", buffer: Buffer.from(MENU_BOOK) });
   await expect(page.getByText("4 章 · 2 卷 · 整理后")).toBeVisible({ timeout: 60_000 });
-  await page.getByRole("button", { name: "编辑", exact: true }).click();
+  await page.locator("[data-edit-toggle]").filter({ visible: true }).click();
   await expect(page.getByText("整理选项", { exact: true }).locator("xpath=ancestor::details")).not.toHaveAttribute("open");
   const list = page.locator("ol").filter({ hasText: "第一章 开端" });
   const article = page.locator("article[data-chapter-scroll]");
@@ -1841,7 +1843,7 @@ test("undo/redo manual edits, and the edit history drawer lists, jumps, restores
   await page.keyboard.press("Escape");
   await expect(page.getByRole("button", { name: "修改记录 (1)" })).toBeVisible();
   // 退出编辑后写明修改还没生效（#268）。
-  await page.getByRole("button", { name: "退出编辑", exact: true }).click();
+  await page.locator("[data-edit-toggle]").filter({ visible: true }).click();
   await expect(page.getByText("1 条修改，导入这本书后生效")).toBeVisible();
   // 一行写完，不折成窄列（#274）。
   expect((await page.getByText("1 条修改，导入这本书后生效").boundingBox())!.height).toBeLessThan(24);
@@ -1868,7 +1870,7 @@ test("restores unsaved edits after a reload, clears them on import, and confirms
   const file = { name: "草稿测试.txt", mimeType: "text/plain", buffer: Buffer.from(text) };
   await page.locator("#file").setInputFiles(file);
   await expect(page.getByText("1 章 · 整理后")).toBeVisible({ timeout: 60_000 });
-  await page.getByRole("button", { name: "编辑", exact: true }).click();
+  await page.locator("[data-edit-toggle]").filter({ visible: true }).click();
   const article = page.locator("article[data-chapter-scroll]");
   await article.getByRole("button", { name: /他走了第 1 步。/ }).click();
   await article.getByRole("textbox", { name: "修改这一段" }).fill("他停下了。");
@@ -1887,7 +1889,7 @@ test("restores unsaved edits after a reload, clears them on import, and confirms
   await expect(page.getByRole("button", { name: "修改记录 (1)" })).toBeVisible({ timeout: 30_000 });
 
   // 超过 50 处的全部替换先确认，写明处数与章数；取消就不替换。
-  await page.getByRole("button", { name: "编辑", exact: true }).click();
+  await page.locator("[data-edit-toggle]").filter({ visible: true }).click();
   await page.getByRole("searchbox", { name: "搜索章节标题和正文" }).fill("走了");
   await page.getByRole("searchbox", { name: "搜索章节标题和正文" }).press("Enter");
   await page.getByRole("textbox", { name: "替换为" }).fill("跑了");
@@ -1901,7 +1903,7 @@ test("restores unsaved edits after a reload, clears them on import, and confirms
   await expect(page.getByRole("status", { name: "编辑状态" }).filter({ visible: true })).toHaveText("已全部替换「走了」为「跑了」", { timeout: 30_000 });
 
   // 导入后草稿删掉：再选同一份原稿不再提示。
-  await page.getByRole("button", { name: "退出编辑", exact: true }).click();
+  await page.locator("[data-edit-toggle]").filter({ visible: true }).click();
   await page.locator("#title").fill("草稿测试");
   await page.getByRole("button", { name: "导入这本书", exact: true }).click();
   await expect(page).toHaveURL(/\/books\/[^/]+$/, { timeout: 60_000 });
@@ -1912,7 +1914,7 @@ test("restores unsaved edits after a reload, clears them on import, and confirms
 
   // 提示挂着时动手改：提示收起，存的是新修改；点「放弃」后不再提示。
   const editFirst = async (to: string) => {
-    await page.getByRole("button", { name: "编辑", exact: true }).click();
+    await page.locator("[data-edit-toggle]").filter({ visible: true }).click();
     await article.getByRole("button", { name: /他走了第 2 步。/ }).click();
     await article.getByRole("textbox", { name: "修改这一段" }).fill(to);
     await article.getByRole("textbox", { name: "修改这一段" }).press("Enter");
