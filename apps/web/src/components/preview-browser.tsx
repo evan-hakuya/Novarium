@@ -315,10 +315,8 @@ export function PreviewBrowser({
   const statusText = !disabled && orphans.length > 0 && !status?.error ? (
     <span role="alert" className="flex min-w-0 items-center gap-1 text-xs text-amber-700 dark:text-amber-400">
       <TriangleAlertIcon aria-hidden className="size-3.5 shrink-0" />
-      {/* 手机吸顶小栏里只写一短行，完整说明在上方的失效区（#263）。 */}
-      <span className="whitespace-nowrap">
-        {orphans.length} 处<span className="max-md:hidden">手动修改</span>失效<span className="max-md:hidden">，处理后才能保存</span>
-      </span>
+      {/* 工具栏里只写一短行，完整说明在上方的失效区；长了会把宽屏工具栏撑乱（#263、#277）。 */}
+      <span className="whitespace-nowrap">{orphans.length} 处手动修改失效</span>
       <Button
         size="xs"
         variant="outline"
@@ -479,7 +477,7 @@ export function PreviewBrowser({
       {editing && (
         // 手机上编辑开关、修改记录、状态、撤销、重做与保存并成一条吸顶小栏：看章节列表和看正文时都在眼前，
         // 正文前面少占一行（#249、#256）。进入编辑时滚到这里。
-        <div ref={phoneBarRef} className="sticky top-0 z-20 -mx-6 -my-2 flex min-h-12 items-center gap-1 border-b bg-background/95 px-6 py-1.5 backdrop-blur md:hidden">
+        <div ref={phoneBarRef} className="sticky top-0 z-20 -mx-6 -my-2 flex min-h-12 flex-wrap items-center gap-1 border-b bg-background/95 px-6 py-1.5 backdrop-blur md:hidden">
           {editToggle()}
           <Button variant="outline" size="icon" className="w-auto gap-1 px-2 pointer-coarse:h-11" aria-label={`修改记录 (${entries.length})`} onClick={() => setHistoryOpen(true)}>
             <HistoryIcon aria-hidden />
@@ -487,7 +485,8 @@ export function PreviewBrowser({
             记录 {entries.length}
           </Button>
           {/* 普通状态最多两行；错误和失效提醒不截断，「查看」按钮要够得着。 */}
-          <div className={cn("min-w-0 flex-1", !(status?.error || orphans.length) && "line-clamp-2")}>{statusText}</div>
+          {/* 失效提醒放不进一行，换到第二行整行显示，不把「查看」和撤销挤出屏幕（#277）。 */}
+          <div className={cn("min-w-0 flex-1", !(status?.error || orphans.length) && "line-clamp-2", orphans.length > 0 && !disabled && "order-last basis-full")}>{statusText}</div>
           {statusFind}
           {statusLimit}
           {undoRedo("icon")}
