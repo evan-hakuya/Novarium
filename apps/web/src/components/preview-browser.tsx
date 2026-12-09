@@ -413,8 +413,8 @@ export function PreviewBrowser({
           </h3>
           <p className="text-xs text-muted-foreground">
             {culprits.length > 0
-              ? `改了「${culprits.map((k) => OPTION_LABELS[k]).join("」「")}」后，找不到这些修改原来指向的那一行。改回去，修改就会恢复；也可以还原这些修改（会丢掉它们）。`
-              : "找不到这些修改原来指向的那一行（整理选项、替换规则或原稿改过）。还原后才能保存，需要时在正文中重新修改。"}
+              ? `改了「${culprits.map((k) => OPTION_LABELS[k]).join("」「")}」后，找不到这些修改原来指向的那一行。改回去，修改就会恢复；也可以放弃这些修改（可以撤销）。`
+              : "找不到这些修改原来指向的那一行（整理选项、替换规则或原稿改过）。放弃后才能保存（可以撤销），需要时在正文中重新修改。"}
           </p>
           <div className="flex flex-wrap gap-2">
             {culprits.length > 0 && (
@@ -423,8 +423,8 @@ export function PreviewBrowser({
               </Button>
             )}
             {orphans.length > 1 && (
-              <Button size="sm" variant="outline" className="pointer-coarse:h-11" disabled={disabled} onClick={() => onChangeOptions(removeOrphans(options, orphans))}>
-                全部还原
+              <Button size="sm" variant="outline" className="pointer-coarse:h-11" disabled={disabled} onClick={() => apply(removeOrphans(options, orphans), `已放弃 ${orphans.length} 处失效的修改，可撤销`)}>
+                全部放弃
               </Button>
             )}
           </div>
@@ -432,8 +432,8 @@ export function PreviewBrowser({
             {orphans.map((o) => (
               <li key={o.key} className="flex items-center justify-between gap-3">
                 <span className="min-w-0 break-all">{o.text}</span>
-                <Button size="xs" variant="outline" className="pointer-coarse:h-11" disabled={disabled} onClick={() => onChangeOptions(o.remove(options))}>
-                  还原
+                <Button size="xs" variant="outline" className="pointer-coarse:h-11" disabled={disabled} onClick={() => apply(o.remove(options), "已放弃一处失效的修改，可撤销")}>
+                  放弃这条修改
                 </Button>
               </li>
             ))}
@@ -691,7 +691,7 @@ export function PreviewBrowser({
                   <span className="text-xs text-muted-foreground">
                     {e.kind}
                     {entryChapters[i] != null && ` · ${version.chapters[entryChapters[i]!]?.title ?? ""}`}
-                    {staleKeys.has(e.key) && <span className="ml-2 font-medium text-amber-700 dark:text-amber-400">失效：找不到这一行，还原后才能保存</span>}
+                    {staleKeys.has(e.key) && <span className="ml-2 font-medium text-amber-700 dark:text-amber-400">失效：找不到这一行，在失效说明中处理</span>}
                   </span>
                   {e.diff ? (
                     // 只显示改动处和前后几个字：删去的划线，加上的高亮；读屏读完整的修改说明。
@@ -708,7 +708,24 @@ export function PreviewBrowser({
                     <span className="break-all">{e.text}</span>
                   )}
                   <div className="flex gap-1">
-                    {e.line && (
+                    {/* 失效的修改找不到那一行，「跳转」没有去处；改为回到失效说明（#276）。 */}
+                    {staleKeys.has(e.key) ? (
+                      <Button
+                        size="xs"
+                        variant="ghost"
+                        className="pointer-coarse:h-11"
+                        onClick={() => {
+                          jumpingFromHistory.current = true;
+                          setHistoryOpen(false);
+                          requestAnimationFrame(() => {
+                            orphansRef.current?.scrollIntoView({ block: "start" });
+                            orphansRef.current?.focus();
+                          });
+                        }}
+                      >
+                        查看失效说明
+                      </Button>
+                    ) : e.line && (
                       <Button
                         size="xs"
                         variant="ghost"
