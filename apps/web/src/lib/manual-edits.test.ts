@@ -164,6 +164,18 @@ describe("editParagraph", () => {
   });
 });
 
+describe("manualStep other options", () => {
+  it("records changed non-edit options and puts them back on undo and redo (#276)", () => {
+    const before = { ...DEFAULT_PROCESS_OPTIONS, smartLineBreak: false };
+    const after = { ...before, smartLineBreak: true };
+    const step = manualStep(before, after);
+    expect(step.other).toEqual({ before: { smartLineBreak: false }, after: { smartLineBreak: true } });
+    expect(undoStep(after, step).smartLineBreak).toBe(false);
+    expect(redoStep(before, step).smartLineBreak).toBe(true);
+    expect(manualStep(before, { ...before, textEdits: [] }).other).toBeUndefined();
+  });
+});
+
 describe("orphanEdits", () => {
   it("列出失效的正文修改与手动修正，删除后不再失效", async () => {
     const options = {

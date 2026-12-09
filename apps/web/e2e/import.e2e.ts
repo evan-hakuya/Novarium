@@ -1099,6 +1099,11 @@ test("edit mode edits, splits and deletes paragraphs, blocks on orphaned edits, 
   await page.setViewportSize({ width: 390, height: 844 });
   const stepBar = page.getByRole("navigation", { name: "导入步骤" });
   await stepBar.getByRole("button", { name: "下一步" }).click();
+  // 步骤栏里的失效提示是琥珀色的按钮，点了回到失效说明（#276）。
+  const stepStale = stepBar.getByRole("button", { name: "还有 1 处失效的手动修改" });
+  await expect(stepStale).toHaveClass(/text-amber-700/);
+  await stepStale.click();
+  await expect(orphans.getByRole("heading", { name: "失效的手动修改 1 处" })).toBeFocused();
   await toggle.click();
   // 压在正文上的只剩吸顶编辑栏（#264）。
   await expect(stepBar).toBeHidden();
@@ -1125,13 +1130,22 @@ test("edit mode edits, splits and deletes paragraphs, blocks on orphaned edits, 
   // 重新进入编辑时整理选项收起了，展开它接着测。
   await page.getByText("整理选项", { exact: true }).click();
   await page.getByRole("button", { name: /修改记录/ }).click();
-  await expect(page.getByRole("dialog", { name: "修改记录" }).getByRole("listitem").filter({ hasText: "他答应了" })).toContainText("失效");
-  await page.keyboard.press("Escape");
+  const staleEntry = page.getByRole("dialog", { name: "修改记录" }).getByRole("listitem").filter({ hasText: "他答应了" });
+  await expect(staleEntry).toContainText("失效");
+  // 失效的那条没有去处，不给「跳转」，给「查看失效说明」（#276）。
+  await expect(staleEntry.getByRole("button", { name: "跳转" })).toHaveCount(0);
+  await staleEntry.getByRole("button", { name: "查看失效说明" }).click();
+  await expect(orphans.getByRole("heading", { name: "失效的手动修改 1 处" })).toBeFocused();
   // 宽屏编辑时只有编辑工具栏里一个「导入这本书」（#249、#260）。
   const importButton = page.getByRole("button", { name: "导入这本书", exact: true });
   await expect(importButton).toHaveCount(1);
   await expect(importButton).toBeDisabled();
   // 一键改回造成失效的选项：修改恢复，可以保存；再关一次，这回还原修改（#263）。
+  await orphans.getByRole("button", { name: "恢复刚才的整理选项" }).click();
+  await expect(orphans).toHaveCount(0, { timeout: 30_000 });
+  // 恢复选项也能撤销：选项改回去，失效说明重新出现（#276）。
+  await page.getByRole("button", { name: "撤销上一步" }).filter({ visible: true }).click();
+  await expect(orphans.getByRole("heading", { name: "失效的手动修改 1 处" })).toBeVisible({ timeout: 30_000 });
   await orphans.getByRole("button", { name: "恢复刚才的整理选项" }).click();
   await expect(orphans).toHaveCount(0, { timeout: 30_000 });
   await expect(page.getByRole("checkbox", { name: "智能分段" })).toBeChecked();
@@ -1140,8 +1154,14 @@ test("edit mode edits, splits and deletes paragraphs, blocks on orphaned edits, 
   await page.getByRole("checkbox", { name: "智能分段" }).click();
   await expect(orphans.getByRole("heading", { name: "失效的手动修改 1 处" })).toBeVisible({ timeout: 30_000 });
   // 桌面测试模拟不了粗指针，只确认触屏放大的样式在（#264）。
-  await expect(orphans.getByRole("button", { name: "还原", exact: true })).toHaveClass(/pointer-coarse:h-11/);
-  await orphans.getByRole("button", { name: "还原", exact: true }).click();
+  const discard = orphans.getByRole("button", { name: "放弃这条修改" });
+  await expect(discard).toHaveClass(/pointer-coarse:h-11/);
+  // 放弃失效的修改可以撤销（#276）。
+  await discard.click();
+  await expect(orphans).toHaveCount(0, { timeout: 30_000 });
+  await page.getByRole("button", { name: "撤销上一步" }).filter({ visible: true }).click();
+  await expect(orphans.getByRole("heading", { name: "失效的手动修改 1 处" })).toBeVisible({ timeout: 30_000 });
+  await discard.click();
   await expect(orphans).toHaveCount(0, { timeout: 30_000 });
   await expect(importButton).toBeEnabled();
 

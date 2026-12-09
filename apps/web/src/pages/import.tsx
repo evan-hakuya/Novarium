@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useMemo, useRef, useState, type ChangeEvent, type ReactNode } from "react";
+import { Fragment, useCallback, useEffect, useMemo, useRef, useState, type ChangeEvent, type ReactNode } from "react";
 import { ArrowLeftIcon } from "lucide-react";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { manuscriptHead, type ProcessOptions } from "@novarium/core";
@@ -80,6 +80,13 @@ const lateFieldText: Partial<Record<ScrapeField, string>> = {
   mature: "成人向",
   sourceUrl: "源站链接",
   alsoOn: "其他平台",
+};
+
+const orphanText = (n: number) => `还有 ${n} 处失效的手动修改`;
+const showOrphanPanel = () => {
+  const h = document.getElementById("orphan-edits");
+  h?.scrollIntoView({ block: "start" });
+  h?.focus({ preventScroll: true });
 };
 
 export function ImportPage() {
@@ -302,7 +309,7 @@ export function ImportPage() {
     uploading && "导入中",
     !title.trim() && "填写书名后才能导入",
     pending > 0 && `还有 ${pending} 处章节异常待处理`,
-    orphanCount(version) > 0 && `还有 ${orphanCount(version)} 处失效的手动修改`,
+    orphanCount(version) > 0 && orphanText(orphanCount(version)),
     review.progress && "AI 复核进行中",
     duplicates && "先在下方选择导入方式",
   ].filter((b): b is string => !!b);
@@ -320,9 +327,20 @@ export function ImportPage() {
     if (!focusStep.current) return;
     focusStep.current = false;
     if (!window.matchMedia("(max-width: 767.98px)").matches) return;
+    if (focusOrphans.current) {
+      focusOrphans.current = false;
+      return showOrphanPanel();
+    }
     window.scrollTo(0, 0);
     document.getElementById(`import-step-${step}`)?.focus({ preventScroll: true });
   }, [step]);
+  // 手机步骤栏里的失效提示点一下回到第 3 步的失效说明（#276）。
+  const focusOrphans = useRef(false);
+  const showOrphans = () => {
+    if (step === 3) return showOrphanPanel();
+    focusOrphans.current = true;
+    goStep(3);
+  };
   const barRef = useRef<HTMLElement>(null);
   useBarHeight(barRef, !!source);
 
@@ -550,7 +568,19 @@ export function ImportPage() {
         >
           {(step >= 3 || processing) && blockers.length > 0 && (
             <p id="phone-step-blockers" className="text-xs text-destructive">
-              {blockers.join(" · ")}
+              {blockers.map((b, i) => (
+                <Fragment key={b}>
+                  {i > 0 && " · "}
+                  {/* 失效与失效区同色（琥珀），点了去处理（#276）。 */}
+                  {b === orphanText(orphanCount(version)) ? (
+                    <button type="button" className="text-amber-700 underline underline-offset-2 pointer-coarse:py-1 dark:text-amber-400" onClick={showOrphans}>
+                      {b}
+                    </button>
+                  ) : (
+                    b
+                  )}
+                </Fragment>
+              ))}
             </p>
           )}
           <div className="flex items-center gap-2">
