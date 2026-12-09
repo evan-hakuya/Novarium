@@ -10,13 +10,20 @@ cd "$(git rev-parse --show-toplevel)"
 # gh 和 git push 偶尔 TLS 超时，重试几次。
 retry() { for _ in 1 2 3 4 5; do "$@" && return 0; sleep 3; done; return 1; }
 
+branch=$(gh pr view "$pr" --json headRefName -q .headRefName)
+# 合并请求成功、回包却超时时，再次合并会报「已合并」：以 PR 状态为准。
+merged() { [ "$(gh pr view "$pr" --json state -q .state)" = MERGED ]; }
+merge() { gh pr merge "$pr" --squash --delete-branch || merged; }
+retry merge
+# 合并后才勾选，合并失败时 issue 不会被误勾。
 body=$(gh issue view "$issue" --json body -q .body)
 retry gh issue edit "$issue" --body "${body//- \[ \]/- [x]}" >/dev/null
-branch=$(gh pr view "$pr" --json headRefName -q .headRefName)
-retry gh pr merge "$pr" --squash --delete-branch
 git switch -q main && retry git pull -q && retry git fetch -q --prune
 git branch -D "$branch" 2>/dev/null || true
-pnpm deploy:cf 2>&1 | grep -E "Current Version ID|ERROR" || true
+# 部署失败要让脚本失败：否则 health 打到旧版本照样 200。
+log=$(mktemp)
+if ! pnpm deploy:cf >"$log" 2>&1; then tail -20 "$log"; exit 1; fi
+grep -E "Current Version ID" "$log" || true
 echo "health $(curl -s -o /dev/null -w '%{http_code}' https://novarium.lzgshsj.workers.dev/api/health)"
 git log --oneline -1
 echo "verified $(gh api 'repos/evan-hakuya/Novarium/commits?per_page=1' -q '.[0].commit.verification.verified') issue $(gh issue view "$issue" --json state -q .state)"

@@ -14,7 +14,12 @@ const login = async (page: import("@playwright/test").Page) => {
 };
 
 test("critique screenshots", async ({ browser }) => {
-  for (const [name, vp, touch, scheme] of [["desk", { width: 1280, height: 800 }, false, "light"], ["dark", { width: 1280, height: 800 }, false, "dark"], ["phone", { width: 390, height: 844 }, true, "light"]] as const) {
+  const contexts = [
+    ["desk", { width: 1280, height: 800 }, false, "light"],
+    ["dark", { width: 1280, height: 800 }, false, "dark"],
+    ["phone", { width: 390, height: 844 }, true, "light"],
+  ] as const;
+  for (const [name, vp, touch, scheme] of contexts) {
     const context = await browser.newContext({ viewport: vp, hasTouch: touch, isMobile: touch, colorScheme: scheme });
     const page = await context.newPage();
     const shot = (n: string) => page.screenshot({ path: `${OUT}/${name}-${n}.png` });
@@ -47,9 +52,7 @@ test("critique screenshots", async ({ browser }) => {
     await shot("3-hit");
     await page.getByRole("searchbox", { name: "搜索章节标题和正文" }).fill("");
     await toggle.click();
-    if (touch) {
-      await bar.getByRole("button", { name: "上一步", exact: true }).isVisible();
-    }
+    if (touch) await expect(bar).toBeVisible();
     await page.getByText("整理选项", { exact: true }).filter({ visible: true }).click();
     await page.getByRole("checkbox", { name: "智能分段" }).click();
     await page.waitForTimeout(2500);

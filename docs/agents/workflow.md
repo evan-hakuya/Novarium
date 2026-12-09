@@ -22,7 +22,7 @@ GitHub enforces this. A ruleset on `main` requires a PR and requires the `check`
 10. **Deploy.** `pnpm deploy:cf` (deploys the Worker, then applies D1 migrations). Check production: `/api/health` and the changed endpoints or pages.
 11. **Confirm.** `gh api 'repos/evan-hakuya/Novarium/commits?per_page=1' -q '.[0].commit.verification.verified'` prints `true`.
 
-When every acceptance criterion is met and CI is green, `scripts/finish-pr.sh <issue> <pr>` runs steps 6 and 9–11 in one go (ticks every box, merges, deploys, prints health and verified; with `NOVARIUM_SAMPLES` set it also runs the sample eval). Tick by hand when some criterion is unmet.
+When every acceptance criterion is met and CI is green, `scripts/finish-pr.sh <issue> <pr>` runs steps 6 and 9–11 in one go (merges, then ticks every `- [ ]` in the issue body, deploys, prints health and verified; with `NOVARIUM_SAMPLES` set it also runs the sample eval). Tick by hand when some criterion is unmet.
 
 ## Production data
 

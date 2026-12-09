@@ -1,14 +1,14 @@
 # Design critique
 
-How to run `/impeccable critique` on this repo. The skill's own `reference/critique.md` defines the method; this page holds what is specific to Novarium.
+How to run `/impeccable critique` on this repo. The skill's own `reference/critique.md` defines the method; this page holds what is specific to Novarium. `$D` below is the impeccable skill directory.
 
 ## Run a round
 
-1. **Server.** Keep a local server on 8787 (`dev:bg`, or `wrangler dev --ip 0.0.0.0 --port 8787` in a long-lived terminal so it outlives the session).
-2. **Screenshots.** `SHOTS_DIR=/tmp/novarium-tickets/critique<N> pnpm --filter @novarium/web shots` runs `apps/web/e2e/shots/critique.shots.ts` against its own test server: wide light, wide dark and phone 390, each in edit, search results, one hit, stale panel, stale while editing and history. Extend that spec when a round needs another state; it is type-checked with the e2e code, so a renamed control breaks `pnpm typecheck`, not the next round.
+1. **Screenshots.** `SHOTS_DIR=/tmp/novarium-tickets/critique<N> pnpm --filter @novarium/web shots` runs `apps/web/e2e/shots/critique.shots.ts` against its own test server: wide light, wide dark and phone 390, each in edit, search results, one hit, stale panel, stale while editing and history. Extend that spec when a round needs another state; it is type-checked with the e2e code, so a renamed control breaks `pnpm typecheck`, not the next round.
+2. **Server for B.** Assessment B checks the live page on 8787: start it with `dev:bg`, or `wrangler dev --ip 0.0.0.0 --port 8787` in a long-lived terminal so it outlives the session.
 3. **Assessments.** Dispatch A and B in parallel as subagents with `fork_turns: "none"`, using the templates below. They are isolated from each other and from earlier snapshots.
 4. **Report.** Merge both into the chat report the skill describes, starting with `Method: dual-agent (A: <name> · B: <name>)`, in Chinese. Add "since last time" against the previous snapshot in `apps/web/.impeccable/critique/` (local and git-ignored): fixed, partly fixed, still open or unchecked for each old finding.
-5. **Snapshot.** `"$D/scripts/impeccable" critique-storage write <target file> <body.md> --meta <meta.json>`, then `critique-storage trend <target file> 5` for the trend line. `$D` is the impeccable skill directory.
+5. **Snapshot.** `"$D/scripts/impeccable" critique-storage write <target file> <body.md> --meta <meta.json>`, then `critique-storage trend <target file> 5` for the trend line.
 
 ## Assessment A template
 
