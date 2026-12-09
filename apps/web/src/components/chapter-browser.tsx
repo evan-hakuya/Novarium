@@ -827,6 +827,8 @@ function EditableText({
                       const el = textarea.current;
                       if (!el) return;
                       const at = el.selectionStart;
+                      // 程序插入绕过 maxLength：到上限时不插，免得保存时被拒。
+                      if (editing.draft.length - (el.selectionEnd - at) >= MAX_TEXT_EDIT_LENGTH) return;
                       setEditing({ index: i, draft: `${editing.draft.slice(0, at)}\n${editing.draft.slice(el.selectionEnd)}` });
                       requestAnimationFrame(() => {
                         el.focus();

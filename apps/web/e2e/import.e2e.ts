@@ -1407,6 +1407,8 @@ test("a long press on a chapter row opens its menu on a phone", async ({ browser
   const phoneStatus = page.getByRole("status", { name: "编辑状态" }).filter({ visible: true });
   // 状态写明改了哪一行（#260）。
   await expect(phoneStatus).toHaveText("已把「第二章 继续」设为卷名");
+  // 改完后也提示先退出编辑再导入（#285）。
+  await expect(page.locator("[data-exit-hint]").filter({ visible: true })).toHaveText(" · 退出编辑后导入这本书");
   await expect(phoneStatus).toBeInViewport();
   await expect(page.getByRole("button", { name: "撤销上一步" }).filter({ visible: true })).toBeInViewport();
   await expect(page.locator("article[data-chapter-scroll]")).toBeHidden();
@@ -1488,7 +1490,7 @@ test("a long press on a chapter row opens its menu on a phone", async ({ browser
   await expect(bar).toBeVisible();
   await expect(bar.getByRole("button", { name: "下一步", exact: true })).toBeFocused();
   await page.getByRole("button", { name: "编辑", exact: true }).filter({ visible: true }).tap();
-  await expect(phoneStatus).toHaveText("退出编辑后导入这本书");
+  await expect(page.locator("[data-exit-hint]").filter({ visible: true })).toHaveText("退出编辑后导入这本书");
   await context.close();
 });
 
