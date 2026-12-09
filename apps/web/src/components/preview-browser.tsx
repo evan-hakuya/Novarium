@@ -335,7 +335,9 @@ export function PreviewBrowser({
     return () => cancelAnimationFrame(frame);
   }, [editing]);
   // 操作失败（如达到上限）优先显示，不被失效提醒盖掉。
-  const statusText = !disabled && orphans.length > 0 && !status?.error ? (
+  // 失效挡住保存：宽屏把提醒放在变灰的保存按钮旁边，不放到状态行（#286）。
+  const staleNotice = !disabled && orphans.length > 0 && !status?.error;
+  const statusText = staleNotice ? (
     <span role="alert" className="flex min-w-0 items-center gap-1 text-xs text-amber-700 dark:text-amber-400">
       <TriangleAlertIcon aria-hidden className="size-3.5 shrink-0" />
       {/* 工具栏里只写一短行，完整说明在上方的失效区；长了会把宽屏工具栏撑乱（#263、#277）。 */}
@@ -612,13 +614,14 @@ export function PreviewBrowser({
           <div className="flex shrink-0 items-center gap-2 max-md:hidden">
             <div aria-hidden className="h-6 w-px bg-border" />
             {undoRedo("default")}
+            {staleNotice && statusText}
             {saveAction}
           </div>
         )}
         {editing && (
           // 状态单独一行放在最下（替换栏之后），固定高度，出现和消失时工具栏不跳（#284）。
           <div className="order-last flex min-h-6 basis-full items-center gap-2 max-md:hidden">
-            {statusText}
+            {!staleNotice && statusText}
             {statusFind}
             {statusLimit}
           </div>
@@ -757,7 +760,7 @@ export function PreviewBrowser({
                       <span className="sr-only">{e.text}</span>
                       <span aria-hidden>
                         {e.diff.head}
-                        {e.diff.removed && <del className="bg-destructive/10 text-destructive decoration-destructive/60">{e.diff.removed}</del>}
+                        {e.diff.removed && <del className="bg-destructive/10 text-red-800 decoration-destructive/60 dark:text-red-300">{e.diff.removed}</del>}
                         {e.diff.added && <ins className="bg-emerald-500/15 text-emerald-800 no-underline dark:text-emerald-300">{e.diff.added}</ins>}
                         {e.diff.tail}
                       </span>
