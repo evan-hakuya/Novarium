@@ -229,8 +229,8 @@ export function BooksPage() {
                 params={{ bookId: book.id }}
                 className="flex items-center gap-3 px-3 py-2 transition-colors hover:bg-muted/50"
               >
-                {/* 没有封面时占位框里的书名太挤，书名已在旁边显示。 */}
-                <BookCover book={book} className="h-12 w-9 [&>span]:hidden" />
+                {/* 没有封面时占位框里写书名，小字最多三行（#301）。 */}
+                <BookCover book={book} className="h-16 w-12 [&>span]:px-1 [&>span]:text-[10px] [&>span]:leading-tight" />
                 <div className="flex min-w-0 flex-1 flex-col gap-0.5">
                   <p className="flex flex-wrap items-baseline gap-x-2">
                     <span className="font-medium">{book.title}</span>

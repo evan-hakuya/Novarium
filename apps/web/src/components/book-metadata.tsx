@@ -35,7 +35,8 @@ export function BookCover({ book, className }: { book: { id: string; title: stri
       {src ? (
         <img src={src} alt={`${book.title} 封面`} className="h-full w-full object-cover" />
       ) : (
-        <span className="line-clamp-3 px-2 text-center text-xs text-muted-foreground">{book.title}</span>
+        // 书名在旁边或页面标题里已有，读屏不再读一遍。
+        <span aria-hidden className="line-clamp-3 px-2 text-center text-xs text-muted-foreground">{book.title}</span>
       )}
     </div>
   );

@@ -162,6 +162,11 @@ test("imports a large manuscript", async ({ page }) => {
   const card = page.getByRole("listitem").filter({ hasText: "E2E 测试书" });
   await expect(card).toContainText("供参考：1 处缺号");
   await expect(card).not.toContainText("整理正常");
+  // 没有封面时占位框里写书名，封面约 48×64（#301）。
+  const coverTitle = card.locator("span[aria-hidden]", { hasText: "E2E 测试书" });
+  await expect(coverTitle).toBeVisible();
+  const coverBox = (await coverTitle.locator("..").boundingBox())!;
+  expect([coverBox.width, coverBox.height]).toEqual([48, 64]);
 
   // 搜索与排序：按书名搜索（不区分大小写），没有结果时说明原因；排序在本次会话中保留。
   const search = page.getByRole("searchbox", { name: "搜索书库" });
