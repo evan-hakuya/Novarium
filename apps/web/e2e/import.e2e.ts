@@ -1087,6 +1087,11 @@ test("edit mode edits, splits and deletes paragraphs, blocks on orphaned edits, 
   await field.fill("他答应了。");
   await field.press("Enter");
   await expect(article.getByRole("button", { name: /他答应了。/ })).toBeVisible({ timeout: 30_000 });
+  // 编辑模式保留空行间距，去掉后段落太挤（所有者决定）。
+  const gaps = await article.locator("[data-line]").evaluateAll((els) =>
+    els.slice(1).map((el, i) => el.getBoundingClientRect().top - els[i]!.getBoundingClientRect().bottom),
+  );
+  expect(Math.max(...gaps)).toBeGreaterThanOrEqual(24);
   await page.getByText("整理选项", { exact: true }).click();
   const indent = page.getByRole("checkbox", { name: "段首缩进" });
   // 默认值可能被前面的设置测试改过，记下来，重新打开智能分段后对比。
