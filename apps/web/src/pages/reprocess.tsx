@@ -7,7 +7,7 @@ import { booksQueryKey, describeError, fetchBook, fetchOriginal, formatBytes, sa
 import { fetchDefaultProcessOptions, processOptionsQueryKey } from "@/api/settings";
 import { AiReviewToolbar } from "@/components/ai-review-toolbar";
 import { OptionsPanel } from "@/components/options-panel";
-import { PreviewBrowser } from "@/components/preview-browser";
+import { PreviewBrowser, StaleLink } from "@/components/preview-browser";
 import { useBarHeight } from "@/lib/phone-bar";
 import { cn } from "@/lib/utils";
 import { Button } from "@/components/ui/button";
@@ -164,7 +164,12 @@ export function ReprocessPage() {
               {volumeChange.renamed && "（卷名有变化）"} · 整理后{" "}
               {formatBytes(version.text.byteLength)}
               {pending > 0 && <span className="text-destructive"> · 还有 {pending} 处章节异常待处理</span>}
-              {orphans > 0 && <span className="text-destructive"> · 还有 {orphans} 处失效的手动修改</span>}
+              {orphans > 0 && (
+                <span>
+                  {" · "}
+                  <StaleLink count={orphans} />
+                </span>
+              )}
             </span>
             {/* 宽屏编辑时保存按钮在编辑工具栏里，这里不再放第二个（#260）。 */}
             <span className={editing ? "md:hidden" : undefined}>{saveButton}</span>

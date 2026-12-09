@@ -56,6 +56,22 @@ const OPTION_LABELS: Partial<Record<keyof ProcessOptions, string>> = {
   replaceRules: "替换规则",
 };
 
+/** 失效说明（#orphan-edits）滚到眼前并聚焦。 */
+export const showOrphanPanel = () => {
+  const h = document.getElementById("orphan-edits");
+  h?.scrollIntoView({ block: "start" });
+  h?.focus({ preventScroll: true });
+};
+
+/** 页面底部与步骤栏里的「还有 N 处失效的手动修改」：和失效区同色（琥珀），点了去失效说明（#276、#282）。 */
+export function StaleLink({ count, onClick = showOrphanPanel }: { count: number; onClick?: () => void }) {
+  return (
+    <button type="button" className="text-amber-700 underline underline-offset-2 pointer-coarse:py-1 dark:text-amber-400" onClick={onClick}>
+      还有 {count} 处失效的手动修改
+    </button>
+  );
+}
+
 const NO_AI_ITEMS: AiReviewItem[] = [];
 
 /** 撤销栈最多保留的步数（ADR 0008）。 */
@@ -288,6 +304,8 @@ export function PreviewBrowser({
   const undoHint = editing ? "，可撤销" : "";
   // 失效说明在工具栏上方，宽屏吸顶时可能已滚出视野；工具栏里的提醒点「查看」滚回去（#254）。
   const orphansRef = useRef<HTMLHeadingElement>(null);
+  // 「编辑说明」弹层：关掉时焦点已在弹层外别处，就不还给「?」。
+  const helpRef = useRef<HTMLDivElement>(null);
   const leaveNoteCount = useMemo(
     () =>
       aiAvailable
@@ -594,6 +612,12 @@ export function PreviewBrowser({
             </Popover.Trigger>
             <Popover.Portal>
               <Popover.Content
+                // 关掉后焦点已经去了别处（如刚按 Ctrl+F 到搜索框）就不抢回「?」。
+                ref={helpRef}
+                onCloseAutoFocus={(e) => {
+                  const el = document.activeElement;
+                  if (el && el !== document.body && !helpRef.current?.contains(el)) e.preventDefault();
+                }}
                 align="start"
                 sideOffset={4}
                 collisionPadding={8}
@@ -745,8 +769,9 @@ export function PreviewBrowser({
                         跳转
                       </Button>
                     )}
-                    <Button size="xs" variant="outline" className="pointer-coarse:h-11" disabled={disabled} onClick={() => apply(e.remove(options), "已还原一条修改")}>
-                      还原
+                    {/* 失效的那条和失效区说法一致：放弃（#282）。 */}
+                    <Button size="xs" variant="outline" className="pointer-coarse:h-11" disabled={disabled} onClick={() => apply(e.remove(options), staleKeys.has(e.key) ? "已放弃一处失效的修改" : "已还原一条修改")}>
+                      {staleKeys.has(e.key) ? "放弃" : "还原"}
                     </Button>
                   </div>
                 </li>
