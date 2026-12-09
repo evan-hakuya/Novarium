@@ -1088,11 +1088,11 @@ test("edit mode edits, splits and deletes paragraphs, blocks on orphaned edits, 
   await field.press("Enter");
   await expect(article.getByRole("button", { name: /他答应了。/ })).toBeVisible({ timeout: 30_000 });
   // 编辑模式不画智能分段插的空行，段与段之间不再多一段空白（#298）。
-  const gaps = await article.locator("[data-line]").evaluateAll((els) =>
-    els.slice(1).map((el, i) => el.getBoundingClientRect().top - els[i]!.getBoundingClientRect().bottom),
-  );
-  expect(gaps.length).toBeGreaterThan(0);
-  expect(Math.max(...gaps)).toBeLessThan(16);
+  const gaps = () =>
+    article.locator("[data-line]").evaluateAll((els) => els.slice(1).map((el, i) => el.getBoundingClientRect().top - els[i]!.getBoundingClientRect().bottom));
+  const smartGaps = await gaps();
+  expect(smartGaps.length).toBeGreaterThan(0);
+  expect(Math.max(...smartGaps)).toBeLessThan(16);
   await page.getByText("整理选项", { exact: true }).click();
   const indent = page.getByRole("checkbox", { name: "段首缩进" });
   // 默认值可能被前面的设置测试改过，记下来，重新打开智能分段后对比。
@@ -1106,6 +1106,8 @@ test("edit mode edits, splits and deletes paragraphs, blocks on orphaned edits, 
   await expect(orphans.getByText("把 「他说，好的。」 改为 「他答应了。」")).toBeVisible();
   // 写明是哪项整理选项造成的（#263）。
   await expect(orphans).toContainText("改了「智能分段」后");
+  // 关掉智能分段后段距和打开时一样（#298）。
+  expect(Math.max(...(await gaps()))).toBe(Math.max(...smartGaps));
   // 工具栏里也提醒，点「查看」回到失效说明；修改记录里标出失效的那条（#254）。
   const staleAlert = page.getByRole("alert").filter({ hasText: "1 处失效" }).filter({ visible: true });
   // 宽屏提醒紧挨着变灰的导入按钮，一眼看出为什么不能导入（#286）。
