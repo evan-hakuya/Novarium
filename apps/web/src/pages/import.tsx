@@ -513,9 +513,9 @@ export function ImportPage() {
                 {volumeCount > 0 && ` · ${volumeCount} 卷`} · 整理后{" "}
                 {formatBytes(version.text.byteLength)} · 原稿原样保留
                 {blockers.map((b) => (
-                  <span key={b} className="text-destructive max-md:hidden">
+                  <span key={b} className="max-md:hidden">
                     {" · "}
-                    {b === orphanText(orphanCount(version)) ? <StaleLink count={orphanCount(version)} /> : b}
+                    {b === orphanText(orphanCount(version)) ? <StaleLink count={orphanCount(version)} /> : <span className="text-destructive">{b}</span>}
                   </span>
                 ))}
               </p>
