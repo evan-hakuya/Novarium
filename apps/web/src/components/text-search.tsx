@@ -74,8 +74,8 @@ export function TextSearch({
     setReplacedAll(submitted);
     setReplacedPair(pair);
   };
-  // 只数列出的结果；超过列出上限时写「以上」。
-  const chapterCount = confirmAll && result ? new Set(result.hits.map((h) => h.order)).size : 0;
+  // 只数列出的、会被替换的结果；超过列出上限时写「以上」。
+  const chapterCount = confirmAll && result ? new Set(result.hits.filter((_, i) => !own.has(i)).map((h) => h.order)).size : 0;
   // 重新整理后自动重新搜索，原来选中的行号指向别的结果。
   const [shownResult, setShownResult] = useState(result);
   if (shownResult !== result) {

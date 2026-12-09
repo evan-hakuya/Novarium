@@ -1849,6 +1849,20 @@ test("undo/redo manual edits, and the edit history drawer lists, jumps, restores
 
 test("restores unsaved edits after a reload, clears them on import, and confirms a large replace-all (#287)", async ({ page }) => {
   await login(page);
+  // 草稿条数。刷新会中断还没提交的 IndexedDB 事务，刷新前先等它写进去。
+  const drafts = () =>
+    page.evaluate(
+      () =>
+        new Promise<number>((resolve) => {
+          const req = indexedDB.open("novarium-drafts");
+          req.onsuccess = () => {
+            const db = req.result;
+            if (!db.objectStoreNames.contains("drafts")) return resolve(0);
+            const count = db.transaction("drafts").objectStore("drafts").count();
+            count.onsuccess = () => resolve(count.result);
+          };
+        }),
+    );
   await page.goto("/import");
   const text = ["第一章 开端", ...Array.from({ length: 60 }, (_, i) => `　　他走了第 ${i + 1} 步。`)].join("\n");
   const file = { name: "草稿测试.txt", mimeType: "text/plain", buffer: Buffer.from(text) };
@@ -1860,6 +1874,7 @@ test("restores unsaved edits after a reload, clears them on import, and confirms
   await article.getByRole("textbox", { name: "修改这一段" }).fill("他停下了。");
   await article.getByRole("textbox", { name: "修改这一段" }).press("Enter");
   await expect(article.getByRole("button", { name: /^他停下了。$/ })).toBeVisible({ timeout: 30_000 });
+  await expect.poll(drafts).toBe(1);
 
   // 刷新后再选同一份原稿：提示恢复，恢复后修改回来。
   page.on("dialog", (d) => void d.accept());
@@ -1893,5 +1908,45 @@ test("restores unsaved edits after a reload, clears them on import, and confirms
   await page.goto("/import");
   await page.locator("#file").setInputFiles(file);
   await expect(page.getByText("1 章 · 整理后")).toBeVisible({ timeout: 60_000 });
-  await expect(page.getByRole("region", { name: "未导入的修改" })).toHaveCount(0);
+  await expect(offer).toHaveCount(0);
+
+  // 提示挂着时动手改：提示收起，存的是新修改；点「放弃」后不再提示。
+  const editFirst = async (to: string) => {
+    await page.getByRole("button", { name: "编辑", exact: true }).click();
+    await article.getByRole("button", { name: /他走了第 2 步。/ }).click();
+    await article.getByRole("textbox", { name: "修改这一段" }).fill(to);
+    await article.getByRole("textbox", { name: "修改这一段" }).press("Enter");
+    await expect(article.getByRole("button", { name: new RegExp(`^${to}$`) })).toBeVisible({ timeout: 30_000 });
+  };
+  await editFirst("第一次。");
+  await expect.poll(drafts).toBe(1);
+  await page.reload();
+  await page.locator("#file").setInputFiles(file);
+  await expect(offer).toBeVisible({ timeout: 60_000 });
+  await expect(page.getByText("1 章 · 整理后")).toBeVisible({ timeout: 60_000 });
+  await editFirst("第二次。");
+  await expect(offer).toHaveCount(0);
+  // 新修改存进来，盖掉旧草稿。
+  await expect.poll(() => page.evaluate(() => new Promise<string>((resolve) => {
+    const req = indexedDB.open("novarium-drafts");
+    req.onsuccess = () => {
+      const all = req.result.transaction("drafts").objectStore("drafts").getAll();
+      all.onsuccess = () => resolve(JSON.stringify(all.result));
+    };
+  }))).toContain("第二次。");
+  await page.reload();
+  await page.locator("#file").setInputFiles(file);
+  await expect(offer).toBeVisible({ timeout: 60_000 });
+  await offer.getByRole("button", { name: "恢复修改" }).click();
+  await expect(article).toContainText("第二次。", { timeout: 30_000 });
+  await expect(article).not.toContainText("第一次。");
+  await expect.poll(drafts).toBe(1);
+  await page.reload();
+  await page.locator("#file").setInputFiles(file);
+  await offer.getByRole("button", { name: "放弃" }).click();
+  await expect.poll(drafts).toBe(0);
+  await page.reload();
+  await page.locator("#file").setInputFiles(file);
+  await expect(page.getByText("1 章 · 整理后")).toBeVisible({ timeout: 60_000 });
+  await expect(offer).toHaveCount(0);
 });

@@ -9,7 +9,11 @@ const DB_NAME = "novarium-drafts";
 const STORE = "drafts";
 export const DRAFT_TTL_MS = 7 * 24 * 60 * 60 * 1000;
 
+/** 草稿结构版本：整理选项的结构变了就加一，旧草稿不再提示。 */
+export const DRAFT_VERSION = 1;
+
 export interface ImportDraft {
+  v: number;
   hash: string;
   options: ProcessOptions;
   at: number;
@@ -17,7 +21,7 @@ export interface ImportDraft {
 
 /** 能拿来恢复的草稿：没过期，而且确实有手动修改。 */
 export function usableDraft(draft: ImportDraft | undefined, now: number): ImportDraft | undefined {
-  if (!draft || now - draft.at >= DRAFT_TTL_MS) return undefined;
+  if (!draft || draft.v !== DRAFT_VERSION || now - draft.at >= DRAFT_TTL_MS) return undefined;
   return manualEntries(draft.options).length > 0 ? draft : undefined;
 }
 
@@ -52,9 +56,13 @@ export const loadDraft = (hash: string) => inStore<ImportDraft>("readonly", (s) 
 export const saveDraft = (draft: ImportDraft) =>
   inStore("readwrite", (s) => {
     s.put(draft);
-    const all = s.getAll();
-    all.onsuccess = () => {
-      for (const d of all.result as ImportDraft[]) if (draft.at - d.at >= DRAFT_TTL_MS) s.delete(d.hash);
+    // shortcut: 逐条读出全部草稿判断过期（通常只有一两份）；草稿多起来再加 at 索引。
+    const cursor = s.openCursor();
+    cursor.onsuccess = () => {
+      const c = cursor.result;
+      if (!c) return;
+      if (draft.at - (c.value as ImportDraft).at >= DRAFT_TTL_MS) c.delete();
+      c.continue();
     };
   });
 
