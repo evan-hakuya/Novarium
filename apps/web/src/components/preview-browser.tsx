@@ -282,7 +282,10 @@ export function PreviewBrowser({
   const [lastGood, setLastGood] = useState(options);
   if (orphans.length === 0 && !disabled && lastGood !== options) setLastGood(options);
   const culprits = orphans.length > 0 ? (Object.keys(OPTION_LABELS) as (keyof ProcessOptions)[]).filter((k) => JSON.stringify(lastGood[k]) !== JSON.stringify(options[k])) : [];
-  const restoreOptions = () => onChangeOptions({ ...options, ...Object.fromEntries(culprits.map((k) => [k, lastGood[k]])) });
+  // 走撤销栈：改回的选项记在这一步里，撤销时一起改回去（#276）。
+  const restoreOptions = () => apply({ ...options, ...Object.fromEntries(culprits.map((k) => [k, lastGood[k]])) }, `已恢复整理选项${undoHint}`);
+  // 撤销只在编辑模式下有入口；不在编辑时不说「可撤销」。
+  const undoHint = editing ? "，可撤销" : "";
   // 失效说明在工具栏上方，宽屏吸顶时可能已滚出视野；工具栏里的提醒点「查看」滚回去（#254）。
   const orphansRef = useRef<HTMLHeadingElement>(null);
   const leaveNoteCount = useMemo(
@@ -314,7 +317,7 @@ export function PreviewBrowser({
       <TriangleAlertIcon aria-hidden className="size-3.5 shrink-0" />
       {/* 手机吸顶小栏里只写一短行，完整说明在上方的失效区（#263）。 */}
       <span className="whitespace-nowrap">
-        {orphans.length} 处<span className="max-md:hidden">手动修改</span>失效<span className="max-md:hidden">，还原后才能保存</span>
+        {orphans.length} 处<span className="max-md:hidden">手动修改</span>失效<span className="max-md:hidden">，处理后才能保存</span>
       </span>
       <Button
         size="xs"
@@ -413,8 +416,8 @@ export function PreviewBrowser({
           </h3>
           <p className="text-xs text-muted-foreground">
             {culprits.length > 0
-              ? `改了「${culprits.map((k) => OPTION_LABELS[k]).join("」「")}」后，找不到这些修改原来指向的那一行。改回去，修改就会恢复；也可以放弃这些修改（可以撤销）。`
-              : "找不到这些修改原来指向的那一行（整理选项、替换规则或原稿改过）。放弃后才能保存（可以撤销），需要时在正文中重新修改。"}
+              ? `改了「${culprits.map((k) => OPTION_LABELS[k]).join("」「")}」后，找不到这些修改原来指向的那一行。改回去，修改就会恢复；也可以放弃这些修改${editing ? "（可以撤销）" : ""}。`
+              : `找不到这些修改原来指向的那一行（整理选项、替换规则或原稿改过）。放弃后才能保存${editing ? "（可以撤销）" : ""}，需要时在正文中重新修改。`}
           </p>
           <div className="flex flex-wrap gap-2">
             {culprits.length > 0 && (
@@ -423,7 +426,7 @@ export function PreviewBrowser({
               </Button>
             )}
             {orphans.length > 1 && (
-              <Button size="sm" variant="outline" className="pointer-coarse:h-11" disabled={disabled} onClick={() => apply(removeOrphans(options, orphans), `已放弃 ${orphans.length} 处失效的修改，可撤销`)}>
+              <Button size="sm" variant="outline" className="pointer-coarse:h-11" disabled={disabled} onClick={() => apply(removeOrphans(options, orphans), `已放弃 ${orphans.length} 处失效的修改${undoHint}`)}>
                 全部放弃
               </Button>
             )}
@@ -432,7 +435,7 @@ export function PreviewBrowser({
             {orphans.map((o) => (
               <li key={o.key} className="flex items-center justify-between gap-3">
                 <span className="min-w-0 break-all">{o.text}</span>
-                <Button size="xs" variant="outline" className="pointer-coarse:h-11" disabled={disabled} onClick={() => apply(o.remove(options), "已放弃一处失效的修改，可撤销")}>
+                <Button size="xs" variant="outline" className="pointer-coarse:h-11" disabled={disabled} onClick={() => apply(o.remove(options), `已放弃一处失效的修改${undoHint}`)}>
                   放弃这条修改
                 </Button>
               </li>

@@ -1143,6 +1143,11 @@ test("edit mode edits, splits and deletes paragraphs, blocks on orphaned edits, 
   // 一键改回造成失效的选项：修改恢复，可以保存；再关一次，这回还原修改（#263）。
   await orphans.getByRole("button", { name: "恢复刚才的整理选项" }).click();
   await expect(orphans).toHaveCount(0, { timeout: 30_000 });
+  // 恢复选项也能撤销：选项改回去，失效说明重新出现（#276）。
+  await page.getByRole("button", { name: "撤销上一步" }).filter({ visible: true }).click();
+  await expect(orphans.getByRole("heading", { name: "失效的手动修改 1 处" })).toBeVisible({ timeout: 30_000 });
+  await orphans.getByRole("button", { name: "恢复刚才的整理选项" }).click();
+  await expect(orphans).toHaveCount(0, { timeout: 30_000 });
   await expect(page.getByRole("checkbox", { name: "智能分段" })).toBeChecked();
   await expect(article.getByRole("button", { name: /他答应了。/ })).toBeVisible({ timeout: 30_000 });
   await expect(importButton).toBeEnabled();

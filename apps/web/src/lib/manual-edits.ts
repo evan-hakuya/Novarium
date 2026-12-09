@@ -278,10 +278,17 @@ const STEP_KEYS = ["textEdits", "replaceRules", "lineOverrides", "lineIgnores"] 
 type StepKey = (typeof STEP_KEYS)[number];
 
 /** 一步手动修改：这几项改动前后的值。正文修改与替换规则按对象引用比较，两步之间不会复制它们。 */
-export type ManualStep = { [K in StepKey]: { before: ProcessOptions[K]; after: ProcessOptions[K] } };
+/** other：这一步顺带改的其他整理选项（如「恢复刚才的整理选项」，#276），撤销、重做时整项改回。 */
+export type ManualStep = { [K in StepKey]: { before: ProcessOptions[K]; after: ProcessOptions[K] } } & {
+  other?: { before: Partial<ProcessOptions>; after: Partial<ProcessOptions> };
+};
 
-export const manualStep = (before: ProcessOptions, after: ProcessOptions): ManualStep =>
-  Object.fromEntries(STEP_KEYS.map((k) => [k, { before: before[k], after: after[k] }])) as ManualStep;
+export const manualStep = (before: ProcessOptions, after: ProcessOptions): ManualStep => {
+  const step = Object.fromEntries(STEP_KEYS.map((k) => [k, { before: before[k], after: after[k] }])) as unknown as ManualStep;
+  const changed = (Object.keys(after) as (keyof ProcessOptions)[]).filter((k) => !(STEP_KEYS as readonly string[]).includes(k) && before[k] !== after[k]);
+  if (changed.length) step.other = { before: Object.fromEntries(changed.map((k) => [k, before[k]])), after: Object.fromEntries(changed.map((k) => [k, after[k]])) };
+  return step;
+};
 
 /**
  * 把一步手动修改从 from 改回 to，套在当前的整理选项上：只去掉这一步加的、补回这一步删的，
@@ -312,7 +319,7 @@ function shift(options: ProcessOptions, step: ManualStep, dir: "before" | "after
     });
     (next as Record<StepKey, unknown[]>)[k] = out;
   }
-  return next;
+  return step.other ? { ...next, ...step.other[dir] } : next;
 }
 
 export const undoStep = (options: ProcessOptions, step: ManualStep) => shift(options, step, "before");
