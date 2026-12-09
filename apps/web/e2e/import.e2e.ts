@@ -1087,8 +1087,19 @@ test("edit mode edits, splits and deletes paragraphs, blocks on orphaned edits, 
   await field.fill("他答应了。");
   await field.press("Enter");
   await expect(article.getByRole("button", { name: /他答应了。/ })).toBeVisible({ timeout: 30_000 });
+  // 编辑模式不画智能分段插的空行，段与段之间不再多一段空白（#298）。
+  const gaps = await article.locator("[data-line]").evaluateAll((els) =>
+    els.slice(1).map((el, i) => el.getBoundingClientRect().top - els[i]!.getBoundingClientRect().bottom),
+  );
+  expect(gaps.length).toBeGreaterThan(0);
+  expect(Math.max(...gaps)).toBeLessThan(16);
   await page.getByText("整理选项", { exact: true }).click();
+  const indent = page.getByRole("checkbox", { name: "段首缩进" });
+  await expect(indent).toBeChecked();
   await page.getByRole("checkbox", { name: "智能分段" }).click();
+  // 段首缩进只在智能分段里生效：关掉时显示未勾、不可选（#298）。
+  await expect(indent).not.toBeChecked();
+  await expect(indent).toBeDisabled();
   const orphans = page.getByRole("region", { name: /^失效的手动修改/ });
   await expect(orphans.getByRole("heading", { name: "失效的手动修改 1 处" })).toBeVisible({ timeout: 30_000 });
   await expect(orphans.getByText("把 「他说，好的。」 改为 「他答应了。」")).toBeVisible();
@@ -1192,6 +1203,9 @@ test("edit mode edits, splits and deletes paragraphs, blocks on orphaned edits, 
   await orphans.getByRole("button", { name: "恢复刚才的整理选项" }).click();
   await expect(orphans).toHaveCount(0, { timeout: 30_000 });
   await expect(page.getByRole("checkbox", { name: "智能分段" })).toBeChecked();
+  // 重新打开智能分段，段首缩进回到原来的值（#298）。
+  await expect(indent).toBeChecked();
+  await expect(indent).toBeEnabled();
   await expect(article.getByRole("button", { name: /他答应了。/ })).toBeVisible({ timeout: 30_000 });
   await expect(importButton).toBeEnabled();
   await page.getByRole("checkbox", { name: "智能分段" }).click();
