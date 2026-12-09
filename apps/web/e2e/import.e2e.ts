@@ -1089,7 +1089,19 @@ test("edit mode edits, splits and deletes paragraphs, blocks on orphaned edits, 
   // 写明是哪项整理选项造成的（#263）。
   await expect(orphans).toContainText("改了「智能分段」后");
   // 工具栏里也提醒，点「查看」回到失效说明；修改记录里标出失效的那条（#254）。
-  const staleAlert = page.getByRole("alert").filter({ hasText: "1 处手动修改失效" }).filter({ visible: true });
+  const staleAlert = page.getByRole("alert").filter({ hasText: "1 处失效" }).filter({ visible: true });
+  // 宽屏工具栏在失效时也不叠：撤销不压在「搜索」上（#277）。
+  // 量整组（撤销、状态、查看、导入）和搜索框的外框，宽屏刚过断点时也量一次。
+  const apart = async () => {
+    const a = (await page.getByRole("button", { name: "撤销上一步" }).filter({ visible: true }).locator("..").boundingBox())!;
+    const b = (await page.getByRole("search").boundingBox())!;
+    return a.x >= b.x + b.width || a.y >= b.y + b.height || b.y >= a.y + a.height;
+  };
+  expect(await apart()).toBe(true);
+  const wide = page.viewportSize()!;
+  await page.setViewportSize({ width: 800, height: 800 });
+  expect(await apart()).toBe(true);
+  await page.setViewportSize(wide);
   await staleAlert.getByRole("button", { name: "查看" }).click();
   await expect(orphans.getByRole("heading", { name: "失效的手动修改 1 处" })).toBeFocused();
   // 手机吸顶栏里只写一短行，不撑宽页面（#263）。
@@ -1109,6 +1121,9 @@ test("edit mode edits, splits and deletes paragraphs, blocks on orphaned edits, 
   await expect(stepBar).toBeHidden();
   const phoneAlert = page.getByRole("alert").filter({ hasText: "失效" }).filter({ visible: true });
   await expect(phoneAlert).toHaveText(/^1 处失效\s*查看$/, { useInnerText: true });
+  // 吸顶小栏不横向溢出，「查看」在屏幕内（#277）。
+  await expect(phoneAlert.getByRole("button", { name: "查看" })).toBeInViewport({ ratio: 1 });
+  for (const name of ["撤销上一步", "重做上一步"]) await expect(page.getByRole("button", { name }).filter({ visible: true })).toBeInViewport({ ratio: 1 });
   // 手机上修改记录按钮写出「记录」（#268）。
   await expect(page.getByRole("button", { name: /^修改记录 \(/ }).filter({ visible: true })).toHaveText(/^记录 \d+$/);
   expect((await phoneAlert.boundingBox())!.height).toBeLessThanOrEqual(48);
