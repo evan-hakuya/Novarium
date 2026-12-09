@@ -1144,6 +1144,8 @@ test("edit mode edits, splits and deletes paragraphs, blocks on orphaned edits, 
   await page.getByRole("button", { name: "下一处" }).filter({ visible: true }).click();
   const floatBar = page.getByRole("group", { name: "逐处替换" });
   await expect(floatBar).toContainText("第 1 /");
+  // 行内那一排在手机上收起，焦点跟到浮动栏里的「下一处」（#278）。
+  await expect(floatBar.getByRole("button", { name: "下一处" })).toBeFocused();
   await expect(floatBar.getByRole("button", { name: "替换并查找下一个" })).toBeInViewport({ ratio: 1 });
   const floatTop = (await floatBar.boundingBox())!.y;
   const footer = (await page.getByText(/^本章 .* 字$/).filter({ visible: true }).boundingBox())!;

@@ -498,35 +498,38 @@ export function PreviewBrowser({
         className={cn("flex scroll-mt-2 flex-wrap items-start gap-2", editing && "md:sticky md:top-0 md:z-20 md:-mx-2 md:bg-background md:px-2 md:py-2")}
       >
         {editable && editToggle(editing && "max-md:hidden")}
-        {editable && (editing || entries.length > 0) && (
-          <Button variant="outline" className={cn("pointer-coarse:h-11", editing && "max-md:hidden", editing && editStops.length > 0 && "md:rounded-r-none")} onClick={() => setHistoryOpen(true)}>
-            <HistoryIcon aria-hidden />
-            修改记录 ({entries.length})
-          </Button>
-        )}
-        {editing && editStops.length > 0 && (
-          // 和「修改记录」拼成一个分段按钮，看得出是逐处看修改，不和搜索的上一处/下一处混（#278）。
-          <div role="group" aria-label="逐处查看修改" className="-ml-2 flex max-md:hidden">
-            {([["前一处修改", -1, ChevronUpIcon], ["后一处修改", 1, ChevronDownIcon]] as const).map(([label, step, Icon]) => (
-              <Button
-                key={label}
-                variant="outline"
-                size="icon"
-                aria-label={label}
-                title={label}
-                className={step < 0 ? "-ml-px rounded-none" : "-ml-px rounded-l-none"}
-                onClick={() => {
-                  const n = editStops.length;
-                  const i = editStop < 0 ? (step > 0 ? 0 : n - 1) : (((editStop + step) % n) + n) % n;
-                  setEditStop(i);
-                  jumpToLine(editStops[i]!.line);
-                }}
-              >
-                <Icon aria-hidden />
-              </Button>
-            ))}
-          </div>
-        )}
+        {/* 「修改记录」和逐处看修改的上一处/下一处是一个分段按钮，不和搜索的上一处/下一处混（#278）。 */}
+        {/* 手机上拆开排（编辑时这两个都不在这里），不多出一个空的弹性项。 */}
+        <div className="flex max-md:contents">
+          {editable && (editing || entries.length > 0) && (
+            <Button variant="outline" className={cn("pointer-coarse:h-11", editing && "max-md:hidden", editing && editStops.length > 0 && "md:rounded-r-none")} onClick={() => setHistoryOpen(true)}>
+              <HistoryIcon aria-hidden />
+              修改记录 ({entries.length})
+            </Button>
+          )}
+          {editing && editStops.length > 0 && (
+            <div role="group" aria-label="逐处查看修改" className="flex max-md:hidden">
+              {([["前一处修改", -1, ChevronUpIcon], ["后一处修改", 1, ChevronDownIcon]] as const).map(([label, step, Icon]) => (
+                <Button
+                  key={label}
+                  variant="outline"
+                  size="icon"
+                  aria-label={label}
+                  title={label}
+                  className={step < 0 ? "-ml-px rounded-none" : "-ml-px rounded-l-none"}
+                  onClick={() => {
+                    const n = editStops.length;
+                    const i = editStop < 0 ? (step > 0 ? 0 : n - 1) : (((editStop + step) % n) + n) % n;
+                    setEditStop(i);
+                    jumpToLine(editStops[i]!.line);
+                  }}
+                >
+                  <Icon aria-hidden />
+                </Button>
+              ))}
+            </div>
+          )}
+        </div>
         {!editing && editable && entries.length > 0 && (
           <p className="self-center text-xs whitespace-nowrap text-muted-foreground">{entries.length} 条修改，{applyLabel}后生效</p>
         )}

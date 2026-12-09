@@ -113,6 +113,7 @@ export function TextSearch({
   const pickFirst = !!replace && !replace.disabled && firstReplaceable >= 0;
   const replaceNextDisabled = !replace || replace.disabled || (pickFirst ? false : !hit || blocked || ownHit || replacement === submitted);
   const replaceNext = () => {
+    floatFocus.current = "replace";
     if (pickFirst) return go(firstReplaceable, true);
     if (!replace!.onReplace(hit!, submitted, replacement)) return;
     // 换完这一处就从结果中消失，下一处顶到同一个序号；替换词里还含查找词时，这一处仍在但已不可替换，会被跳过。
@@ -124,11 +125,27 @@ export function TextSearch({
   const floating = !!replace && (active !== undefined || !!next?.jump) && !open;
   const floatRef = useRef<HTMLDivElement>(null);
   useBarHeight(floatRef, floating, "--replace-bar-h");
+  // 在行内点了「下一处」等，浮动栏出现、行内这一排在手机上隐藏：焦点跟到浮动栏里同一个按钮，不掉到 body。
+  const floatFocus = useRef<string | null>(null);
+  useEffect(() => {
+    const want = floatFocus.current;
+    floatFocus.current = null;
+    if (!floating || !want) return;
+    const el = document.activeElement as HTMLElement | null;
+    if (el && el !== document.body && el.offsetParent) return;
+    floatRef.current?.querySelector<HTMLElement>(`[data-float="${want}"]`)?.focus();
+  }, [floating]);
   const position = result && active !== undefined
     ? `第 ${(active + 1).toLocaleString()} / ${result.hits.length.toLocaleString()} 处${result.total > result.hits.length ? `（共 ${result.total.toLocaleString()} 处）` : ""}`
     : "";
-  const prev = () => go((active ?? resume ?? 0) - 1, true);
-  const next_ = () => go(active === undefined ? (resume ?? 0) : active + 1, true);
+  const goPrev = () => {
+    floatFocus.current = "prev";
+    go((active ?? resume ?? 0) - 1, true);
+  };
+  const goNext = () => {
+    floatFocus.current = "next";
+    go(active === undefined ? (resume ?? 0) : active + 1, true);
+  };
   const mark = (s: string) => <mark className="rounded-sm bg-amber-200 px-0.5 text-foreground dark:bg-amber-500/40">{s}</mark>;
 
   return (
@@ -291,10 +308,10 @@ export function TextSearch({
                 </p>
                 {result.hits.length > 0 && (
                   <>
-                    <Button size="icon-sm" variant="ghost" className="pointer-coarse:size-11" aria-label="上一处" onClick={prev}>
+                    <Button size="icon-sm" variant="ghost" className="pointer-coarse:size-11" aria-label="上一处" onClick={goPrev}>
                       <ChevronUpIcon aria-hidden />
                     </Button>
-                    <Button size="icon-sm" variant="ghost" className="pointer-coarse:size-11" aria-label="下一处" onClick={next_}>
+                    <Button size="icon-sm" variant="ghost" className="pointer-coarse:size-11" aria-label="下一处" onClick={goNext}>
                       <ChevronDownIcon aria-hidden />
                     </Button>
                     <Button size="sm" variant="ghost" className="pointer-coarse:h-11" onClick={() => setOpen(true)}>
@@ -324,16 +341,16 @@ export function TextSearch({
           ref={floatRef}
           role="group"
           aria-label="逐处替换"
-          className="fixed inset-x-0 bottom-[var(--phone-bar-h,0px)] z-20 flex items-center gap-1 border-t bg-background px-4 pt-2 pb-[max(0.5rem,env(safe-area-inset-bottom))] text-sm text-muted-foreground md:hidden"
+          className="fixed inset-x-0 bottom-[var(--phone-bar-h,0px)] z-20 flex items-center gap-1 border-t bg-background px-4 pt-2 pb-[max(0.5rem,calc(env(safe-area-inset-bottom)-var(--phone-bar-h,0px)))] text-sm text-muted-foreground md:hidden"
         >
           <span className="mr-auto tabular-nums">{position}</span>
-          <Button size="icon" variant="ghost" className="size-11" aria-label="上一处" onClick={prev}>
+          <Button size="icon" variant="ghost" className="size-11" aria-label="上一处" data-float="prev" onClick={goPrev}>
             <ChevronUpIcon aria-hidden />
           </Button>
-          <Button size="icon" variant="ghost" className="size-11" aria-label="下一处" onClick={next_}>
+          <Button size="icon" variant="ghost" className="size-11" aria-label="下一处" data-float="next" onClick={goNext}>
             <ChevronDownIcon aria-hidden />
           </Button>
-          <Button className="h-11" disabled={replaceNextDisabled} onClick={replaceNext}>
+          <Button className="h-11" data-float="replace" disabled={replaceNextDisabled} onClick={replaceNext}>
             替换并查找下一个
           </Button>
         </div>
