@@ -1704,6 +1704,8 @@ test("the edit limit error opens the usage in the history drawer (#269)", async 
   await page.getByRole("button", { name: "收起搜索结果" }).click();
   await page.getByRole("textbox", { name: "替换为" }).fill("");
   await page.getByRole("button", { name: /^全部替换/ }).click();
+  // 处数多时先确认（#287）。
+  await page.getByRole("dialog", { name: "删除全部「广告」？" }).getByRole("button", { name: /^全部替换/ }).click();
   const error = page.getByRole("alert").filter({ hasText: "手动修改已达上限" }).filter({ visible: true });
   await expect(error).toBeVisible({ timeout: 60_000 });
   await page.getByRole("button", { name: "查看用量" }).filter({ visible: true }).click();
@@ -1843,4 +1845,53 @@ test("undo/redo manual edits, and the edit history drawer lists, jumps, restores
   await expect(page.getByText("1 条修改，导入这本书后生效")).toBeVisible();
   // 一行写完，不折成窄列（#274）。
   expect((await page.getByText("1 条修改，导入这本书后生效").boundingBox())!.height).toBeLessThan(24);
+});
+
+test("restores unsaved edits after a reload, clears them on import, and confirms a large replace-all (#287)", async ({ page }) => {
+  await login(page);
+  await page.goto("/import");
+  const text = ["第一章 开端", ...Array.from({ length: 60 }, (_, i) => `　　他走了第 ${i + 1} 步。`)].join("\n");
+  const file = { name: "草稿测试.txt", mimeType: "text/plain", buffer: Buffer.from(text) };
+  await page.locator("#file").setInputFiles(file);
+  await expect(page.getByText("1 章 · 整理后")).toBeVisible({ timeout: 60_000 });
+  await page.getByRole("button", { name: "编辑", exact: true }).click();
+  const article = page.locator("article[data-chapter-scroll]");
+  await article.getByRole("button", { name: /他走了第 1 步。/ }).click();
+  await article.getByRole("textbox", { name: "修改这一段" }).fill("他停下了。");
+  await article.getByRole("textbox", { name: "修改这一段" }).press("Enter");
+  await expect(article.getByRole("button", { name: /^他停下了。$/ })).toBeVisible({ timeout: 30_000 });
+
+  // 刷新后再选同一份原稿：提示恢复，恢复后修改回来。
+  page.on("dialog", (d) => void d.accept());
+  await page.reload();
+  await page.locator("#file").setInputFiles(file);
+  const offer = page.getByRole("region", { name: "未导入的修改" });
+  await expect(offer).toContainText("上次打开这份原稿时有 1 条手动修改没有导入", { timeout: 60_000 });
+  await offer.getByRole("button", { name: "恢复修改" }).click();
+  await expect(offer).toHaveCount(0);
+  await expect(page.getByRole("button", { name: "修改记录 (1)" })).toBeVisible({ timeout: 30_000 });
+
+  // 超过 50 处的全部替换先确认，写明处数与章数；取消就不替换。
+  await page.getByRole("button", { name: "编辑", exact: true }).click();
+  await page.getByRole("searchbox", { name: "搜索章节标题和正文" }).fill("走了");
+  await page.getByRole("searchbox", { name: "搜索章节标题和正文" }).press("Enter");
+  await page.getByRole("textbox", { name: "替换为" }).fill("跑了");
+  await page.getByRole("button", { name: /^全部替换/ }).filter({ visible: true }).click();
+  const confirm = page.getByRole("dialog", { name: "把「走了」全部替换为「跑了」？" });
+  await expect(confirm).toContainText("共 59 处，分布在 1 章");
+  await confirm.getByRole("button", { name: "取消" }).click();
+  await expect(page.getByRole("button", { name: "修改记录 (1)" })).toBeVisible();
+  await page.getByRole("button", { name: /^全部替换/ }).filter({ visible: true }).click();
+  await confirm.getByRole("button", { name: /^全部替换/ }).click();
+  await expect(page.getByRole("status", { name: "编辑状态" }).filter({ visible: true })).toHaveText("已全部替换「走了」为「跑了」", { timeout: 30_000 });
+
+  // 导入后草稿删掉：再选同一份原稿不再提示。
+  await page.getByRole("button", { name: "退出编辑", exact: true }).click();
+  await page.locator("#title").fill("草稿测试");
+  await page.getByRole("button", { name: "导入这本书", exact: true }).click();
+  await expect(page).toHaveURL(/\/books\/[^/]+$/, { timeout: 60_000 });
+  await page.goto("/import");
+  await page.locator("#file").setInputFiles(file);
+  await expect(page.getByText("1 章 · 整理后")).toBeVisible({ timeout: 60_000 });
+  await expect(page.getByRole("region", { name: "未导入的修改" })).toHaveCount(0);
 });

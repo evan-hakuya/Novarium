@@ -1,6 +1,7 @@
 import { Fragment, useEffect, useId, useMemo, useRef, useState } from "react";
 import { ChevronDownIcon, ChevronUpIcon, ListIcon, SearchIcon, XIcon } from "lucide-react";
 import { Button } from "@/components/ui/button";
+import { ConfirmDialog } from "@/components/ui/dialog";
 import { Input } from "@/components/ui/input";
 import { searchChapters, type SearchHit } from "@/lib/search";
 import { useBarHeight } from "@/lib/phone-bar";
@@ -13,6 +14,9 @@ import { cn } from "@/lib/utils";
  * （吸顶的编辑工具栏），结果浮层挂在它底下；替换栏与结果导航用 order-last 占它的最后一行（#255）。
  * 传入 replace 时可以替换：「替换」只换选中的那一处，「全部替换」把每一处各记成一条正文修改（#254）。
  */
+/** 「全部替换」超过这么多处先确认（#287）。 */
+const REPLACE_ALL_CONFIRM = 50;
+
 export function TextSearch({
   chapters,
   textOf,
@@ -51,6 +55,8 @@ export function TextSearch({
   const [replacedAll, setReplacedAll] = useState<string>();
   // 刚「全部替换」过的这一对词：再按没有可换的（剩下的可能是前言这类不能替换的标题），换了词才能再按（#262）。
   const [replacedPair, setReplacedPair] = useState<string>();
+  // 处数多时先确认：改动散在全书，不容易察觉（#287）。
+  const [confirmAll, setConfirmAll] = useState(false);
   const pair = `${submitted}\n${replacement}`;
   const result = useMemo(() => (submitted ? searchChapters(chapters, textOf, submitted) : null), [chapters, textOf, submitted]);
   // 替换词含查找词（如「他」→「他们」）时，已是替换词一部分的命中不再替换，否则会叠成「他们们」（#262）。
@@ -63,6 +69,13 @@ export function TextSearch({
   );
   // 还能替换的处数；结果超过列出的上限时，没列出的按可替换算。
   const replaceable = result ? result.total - own.size : 0;
+  const replaceAll = () => {
+    if (!replace?.onReplaceAll(submitted, replacement)) return;
+    setReplacedAll(submitted);
+    setReplacedPair(pair);
+  };
+  // 只数列出的结果；超过列出上限时写「以上」。
+  const chapterCount = confirmAll && result ? new Set(result.hits.map((h) => h.order)).size : 0;
   // 重新整理后自动重新搜索，原来选中的行号指向别的结果。
   const [shownResult, setShownResult] = useState(result);
   if (shownResult !== result) {
@@ -284,11 +297,7 @@ export function TextSearch({
                   variant="outline"
                   className="pointer-coarse:h-11 max-md:flex-1"
                   disabled={replace.disabled || replacement === submitted || replaceable === 0 || replacedPair === pair}
-                  onClick={() => {
-                    if (!replace.onReplaceAll(submitted, replacement)) return;
-                    setReplacedAll(submitted);
-                    setReplacedPair(pair);
-                  }}
+                  onClick={() => (replaceable > REPLACE_ALL_CONFIRM ? setConfirmAll(true) : replaceAll())}
                 >
                   全部替换（{replaceable.toLocaleString()} 处）
                 </Button>
@@ -354,6 +363,19 @@ export function TextSearch({
             替换并查找下一个
           </Button>
         </div>
+      )}
+      {replace && result && (
+        <ConfirmDialog
+          open={confirmAll}
+          onOpenChange={setConfirmAll}
+          title={replacement ? `把「${submitted}」全部替换为「${replacement}」？` : `删除全部「${submitted}」？`}
+          description={`共 ${replaceable.toLocaleString()} 处，分布在 ${chapterCount.toLocaleString()} 章${result.hits.length < result.total ? "以上" : ""}。每处各记一条正文修改，可以一步撤销。`}
+          confirmLabel={`全部替换（${replaceable.toLocaleString()} 处）`}
+          onConfirm={() => {
+            setConfirmAll(false);
+            replaceAll();
+          }}
+        />
       )}
     </div>
   );
