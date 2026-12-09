@@ -18,6 +18,7 @@ The reviewer reads this file during workflow step 8 (`docs/agents/workflow.md`).
 
 - **Chinese for people, English for machines.** UI text, error messages shown to the owner and code comments are Simplified Chinese. Identifiers, commit messages and PR text are English.
 - **Domain words match `GLOSSARY.md`.** A new UI term or a new identifier for an existing concept uses the glossary word; a new concept gets a glossary entry in the same PR.
+- **Formatting follows the surrounding code.** No formatter is configured; a diff that reformats lines it does not otherwise change is a finding.
 - **Changed meaning updates the docs in the same PR.** When code changes how a glossary term behaves (what it is, how it is handled), the PR updates that `GLOSSARY.md` entry and every ADR that describes the old behaviour. Read the entries for the terms the diff touches, not only the diff.
 
 ## UI
