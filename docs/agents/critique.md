@@ -11,17 +11,17 @@ Run a round after a batch of fixes lands. **Stop re-scoring** when the last roun
 1. **Screenshots.** `SHOTS_DIR=/tmp/novarium-tickets/critique<N> pnpm --filter @novarium/web shots` runs `apps/web/e2e/shots/critique.shots.ts` against its own test server: wide light, wide dark and phone 390, each in edit, search results, one hit, stale panel, stale while editing and history. Extend that spec when a round needs another state; it is type-checked with the e2e code, so a renamed control breaks `pnpm typecheck`, not the next round.
 2. **Server for B.** Assessment B checks the live page on 8787: start it with `dev:bg`, or `wrangler dev --ip 0.0.0.0 --port 8787` in a long-lived terminal so it outlives the session.
 3. **Assessments.** Dispatch A and B in parallel as subagents with `fork_turns: "none"`, using the templates below. They are isolated from each other and from earlier snapshots.
-4. **Report.** Merge both into the chat report the skill describes, starting with `Method: dual-agent (A: <name> · B: <name>)`, in Chinese. Findings A tagged 「与决定冲突」 and detector hits listed under **Decided** go in a short separate list and do not count. Add "since last time" against the previous snapshot in `apps/web/.impeccable/critique/` (local and git-ignored): fixed, partly fixed, still open or unchecked for each old finding.
-   - **Aging.** A finding still open in more than two consecutive rounds moves up one level (P3 → P2 …) and goes into the next batch of issues whatever scope the owner picks.
+4. **Report.** Merge both into the chat report the skill describes, starting with `Method: dual-agent (A: <name> · B: <name>)`, in Chinese. Findings A tagged 「与决定冲突」 and detector hits listed under **Decided** go in a short separate list and do not count toward the score or the stop rule. Add "since last time" against the previous snapshot in `apps/web/.impeccable/critique/` (local and git-ignored): fixed, partly fixed, still open or unchecked for each old finding.
+   - **Aging.** A finding still open in more than two consecutive rounds moves up one level (P3 → P2 …) once per finding (at most to P1) and is proposed for the next batch of issues.
 5. **Snapshot.** `"$D/scripts/impeccable" critique-storage write <target file> <body.md> --meta <meta.json>`, then `critique-storage trend <target file> 5` for the trend line.
 
 ## Decided
 
-Settled choices. A critique finding that argues against one is tagged 「与决定冲突」, not scored; change a line here only when the owner reopens it. Add a line when the owner settles a recurring finding.
+Settled choices. Change a line here only when the owner reopens it. Add a line when the owner settles a recurring finding.
 
 - The edit toggle reads 「编辑 / 退出编辑」, never 「完成」: 完成 reads as saved, and edits apply only on import or save (#268, #285).
 - On phones the import step bar hides while editing; finishing editing returns focus to it (#264, #285).
-- Phone search results open as an overlay on top of the text. Detector `text-occlusion` hits from the results popover and from the search `mark` highlight are false positives (#241).
+- Search results open as a popover over the text at every width; on phones the detector flags it. Detector `text-occlusion` hits from the results popover and from the search `mark` highlight are false positives (#241, #273).
 - An edited paragraph shows a 3px inset rule on its left edge. Detector `side-tab` hits on `[data-edited]` paragraphs are intended (#278).
 - The wide edit toolbar keeps a fixed-height status line below the buttons, empty or not, so the sticky bar does not jump (#284).
 - In the paragraph editor Enter saves on every device; splitting is Shift+Enter or the touch 「拆段」 button (#285).
