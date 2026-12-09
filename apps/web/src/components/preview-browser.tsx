@@ -316,7 +316,7 @@ export function PreviewBrowser({
     <span role="alert" className="flex min-w-0 items-center gap-1 text-xs text-amber-700 dark:text-amber-400">
       <TriangleAlertIcon aria-hidden className="size-3.5 shrink-0" />
       {/* 工具栏里只写一短行，完整说明在上方的失效区；长了会把宽屏工具栏撑乱（#263、#277）。 */}
-      <span className="whitespace-nowrap">{orphans.length} 处手动修改失效</span>
+      <span className="whitespace-nowrap">{orphans.length} 处失效</span>
       <Button
         size="xs"
         variant="outline"
@@ -484,9 +484,8 @@ export function PreviewBrowser({
             {/* 只有图标和数字看不懂，写出「记录」（#268）。 */}
             记录 {entries.length}
           </Button>
-          {/* 普通状态最多两行；错误和失效提醒不截断，「查看」按钮要够得着。 */}
-          {/* 失效提醒放不进一行，换到第二行整行显示，不把「查看」和撤销挤出屏幕（#277）。 */}
-          <div className={cn("min-w-0 flex-1", !(status?.error || orphans.length) && "line-clamp-2", orphans.length > 0 && !disabled && "order-last basis-full")}>{statusText}</div>
+          {/* 普通状态最多两行；错误和失效提醒不截断。失效提醒换到第二行整行显示，不把「查看」和撤销挤出屏幕（#277）。 */}
+          <div className={cn("min-w-0 flex-1", !(status?.error || orphans.length) && "line-clamp-2", orphans.length > 0 && !disabled && !status?.error && "order-last basis-full")}>{statusText}</div>
           {statusFind}
           {statusLimit}
           {undoRedo("icon")}
@@ -564,7 +563,8 @@ export function PreviewBrowser({
           />
         </div>
         {editing && (
-          <div className="flex items-center gap-2 max-md:hidden">
+          // 整组不被压窄：放不下时换到下一行，不压到搜索上（#277）。
+          <div className="flex shrink-0 items-center gap-2 max-md:hidden">
             <div aria-hidden className="h-6 w-px bg-border" />
             {undoRedo("default")}
             {statusText}
