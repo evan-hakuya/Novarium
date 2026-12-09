@@ -361,6 +361,12 @@ export function PreviewBrowser({
     </span>
   );
   // 上限错误给出下一步：打开修改记录看用量、还原用不着的修改（#269）。
+  const stepEdit = (step: 1 | -1) => {
+    const n = editStops.length;
+    const i = editStop < 0 ? (step > 0 ? 0 : n - 1) : (((editStop + step) % n) + n) % n;
+    setEditStop(i);
+    jumpToLine(editStops[i]!.line);
+  };
   const statusLimit = !disabled && status?.limit ? (
     <Button size="xs" variant="outline" className="shrink-0 pointer-coarse:h-11"
       onClick={() => {
@@ -527,30 +533,16 @@ export function PreviewBrowser({
           )}
           {editing && editStops.length > 0 && (
             <div role="group" aria-label="逐处查看修改" className="flex max-md:hidden">
-              {/* 写出「修改 i/N」、用左右箭头，和搜索的上下箭头一眼分开（#284）。 */}
-              {([["前一处修改", -1, ChevronLeftIcon], ["后一处修改", 1, ChevronRightIcon]] as const).map(([label, step, Icon]) => [
-                step > 0 && (
-                  <span key="pos" className="-ml-px inline-flex h-8 items-center border-y border-input px-2 text-xs whitespace-nowrap tabular-nums text-muted-foreground pointer-coarse:h-11">
-                    修改 {editStop >= 0 && editStop < editStops.length ? editStop + 1 : "–"}/{editStops.length}
-                  </span>
-                ),
-                <Button
-                  key={label}
-                  variant="outline"
-                  size="icon"
-                  aria-label={label}
-                  title={label}
-                  className={step < 0 ? "-ml-px rounded-none" : "-ml-px rounded-l-none"}
-                  onClick={() => {
-                    const n = editStops.length;
-                    const i = editStop < 0 ? (step > 0 ? 0 : n - 1) : (((editStop + step) % n) + n) % n;
-                    setEditStop(i);
-                    jumpToLine(editStops[i]!.line);
-                  }}
-                >
-                  <Icon aria-hidden />
-                </Button>,
-              ])}
+              {/* 写出位置、用左右箭头，和搜索的上下箭头一眼分开（#284）。「位置」数的是能跳到的地方，和修改记录的条数口径不同。 */}
+              <Button variant="outline" size="icon" aria-label="前一处修改" title="前一处修改" className="-ml-px rounded-none" onClick={() => stepEdit(-1)}>
+                <ChevronLeftIcon aria-hidden />
+              </Button>
+              <span className="-ml-px inline-flex h-8 items-center border-y border-input px-2 text-xs whitespace-nowrap tabular-nums text-muted-foreground pointer-coarse:h-11">
+                位置 {editStop >= 0 && editStop < editStops.length ? editStop + 1 : "–"}/{editStops.length}
+              </span>
+              <Button variant="outline" size="icon" aria-label="后一处修改" title="后一处修改" className="-ml-px rounded-l-none" onClick={() => stepEdit(1)}>
+                <ChevronRightIcon aria-hidden />
+              </Button>
             </div>
           )}
         </div>
