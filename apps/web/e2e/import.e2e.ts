@@ -1095,7 +1095,8 @@ test("edit mode edits, splits and deletes paragraphs, blocks on orphaned edits, 
   expect(Math.max(...gaps)).toBeLessThan(16);
   await page.getByText("整理选项", { exact: true }).click();
   const indent = page.getByRole("checkbox", { name: "段首缩进" });
-  await expect(indent).toBeChecked();
+  // 默认值可能被前面的设置测试改过，记下来，重新打开智能分段后对比。
+  const indentWas = await indent.isChecked();
   await page.getByRole("checkbox", { name: "智能分段" }).click();
   // 段首缩进只在智能分段里生效：关掉时显示未勾、不可选（#298）。
   await expect(indent).not.toBeChecked();
@@ -1204,7 +1205,7 @@ test("edit mode edits, splits and deletes paragraphs, blocks on orphaned edits, 
   await expect(orphans).toHaveCount(0, { timeout: 30_000 });
   await expect(page.getByRole("checkbox", { name: "智能分段" })).toBeChecked();
   // 重新打开智能分段，段首缩进回到原来的值（#298）。
-  await expect(indent).toBeChecked();
+  await expect(indent).toBeChecked({ checked: indentWas });
   await expect(indent).toBeEnabled();
   await expect(article.getByRole("button", { name: /他答应了。/ })).toBeVisible({ timeout: 30_000 });
   await expect(importButton).toBeEnabled();
