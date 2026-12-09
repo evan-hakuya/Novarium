@@ -1091,6 +1091,11 @@ test("edit mode edits, splits and deletes paragraphs, blocks on orphaned edits, 
   await expect(orphans).toContainText("改了「智能分段」后");
   // 工具栏里也提醒，点「查看」回到失效说明；修改记录里标出失效的那条（#254）。
   const staleAlert = page.getByRole("alert").filter({ hasText: "1 处失效" }).filter({ visible: true });
+  // 宽屏提醒紧挨着变灰的导入按钮，一眼看出为什么不能导入（#286）。
+  const importBox = (await page.getByRole("button", { name: "导入这本书" }).filter({ visible: true }).boundingBox())!;
+  const alertBox = (await staleAlert.boundingBox())!;
+  expect(Math.abs(alertBox.y + alertBox.height / 2 - (importBox.y + importBox.height / 2))).toBeLessThan(4);
+  expect(importBox.x - (alertBox.x + alertBox.width)).toBeLessThan(24);
   // 宽屏工具栏在失效时也不叠：撤销不压在「搜索」上（#277）。
   // 量整组（撤销、状态、查看、导入）和搜索框的外框，宽屏刚过断点时也量一次。
   const apart = async () => {
