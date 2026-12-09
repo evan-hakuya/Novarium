@@ -40,7 +40,9 @@ import { Textarea } from "@/components/ui/textarea";
 import { guessBookName } from "@/lib/book-name";
 import { splitBatchFiles } from "@/lib/batch-import";
 import { markJustImported } from "@/lib/import-notice";
-import { orphanCount } from "@/lib/manual-edits";
+import { hashBytes } from "@/lib/ai-cache";
+import { deleteDraft, DRAFT_VERSION, loadDraft, saveDraft, usableDraft, type ImportDraft } from "@/lib/import-draft";
+import { manualEntries, orphanCount } from "@/lib/manual-edits";
 import { countPending, reviewNumbers } from "@/lib/number-review";
 import { volumeNames } from "@/lib/process";
 import { useAiReview } from "@/lib/use-ai-review";
@@ -119,8 +121,28 @@ export function ImportPage() {
   const [editing, setEditing] = useState(false);
   // 一次选了多个文件时进入批量导入。
   const [batch, setBatch] = useState<ReturnType<typeof splitBatchFiles<File>> | null>(null);
+  // 未导入的手动修改草稿（#287）：原稿哈希，以及打开时找到、等所有者决定的那份草稿。
+  const [draftHash, setDraftHash] = useState<string | null>(null);
+  const [draftOffer, setDraftOffer] = useState<ImportDraft | null>(null);
   // 导入完成后立即置 true，让跳转书详情页不触发离开确认。
   const importedRef = useRef(false);
+  // 已导入或确认离开：这份原稿不再存草稿，免得删了又被写回（#287）。
+  const draftClosed = useRef(false);
+  // 每选一次文件加一；迟到的上一份文件的哈希和草稿不再生效。
+  const fileSeq = useRef(0);
+  const dropDraft = (close = false) => {
+    if (close) draftClosed.current = true;
+    setDraftOffer(null);
+    if (draftHash) void deleteDraft(draftHash).catch(() => undefined);
+  };
+  const hasEdits = !!options && manualEntries(options).length > 0;
+  // 有手动修改就存草稿，没有了就删。提示挂着时不存，免得默认选项盖掉它；
+  // 提示挂着却已经动手改了，当作放弃那份旧草稿，存新的，不让刷新丢掉新修改，也不让「恢复」盖掉它。
+  if (draftOffer && hasEdits) setDraftOffer(null);
+  useEffect(() => {
+    if (!draftHash || draftOffer || !options || draftClosed.current) return;
+    void (hasEdits ? saveDraft({ v: DRAFT_VERSION, hash: draftHash, options, at: Date.now() }) : deleteDraft(draftHash)).catch(() => undefined);
+  }, [draftHash, draftOffer, options, hasEdits]);
   const shouldBlockLeave = useCallback(() => !!preview && !importedRef.current, [preview]);
   const blocker = useBlocker({
     shouldBlockFn: shouldBlockLeave,
@@ -142,6 +164,10 @@ export function ImportPage() {
     importedRef.current = false;
     reset();
     setSource(null);
+    setDraftHash(null);
+    setDraftOffer(null);
+    draftClosed.current = false;
+    const seq = ++fileSeq.current;
     setScrapePick(null);
     setScrapeFailure(null);
     if (file.size > MAX_UPLOAD_BYTES) {
@@ -162,6 +188,12 @@ export function ImportPage() {
       setSource(src);
       focusStep.current = true;
       setPhoneStep(2);
+      // 先找草稿再整理：草稿读出来之前不自动存，免得默认选项盖掉它。浏览器不给用 IndexedDB 时照常导入。
+      const hash = await hashBytes(bytes);
+      const draft = usableDraft(await loadDraft(hash).catch(() => undefined), Date.now());
+      if (seq !== fileSeq.current) return;
+      setDraftOffer(draft ?? null);
+      setDraftHash(hash);
       await run(src.bytes, { ...defaults, chapterPattern: null });
     } catch (e) {
       setError(describeError(e));
@@ -196,6 +228,7 @@ export function ImportPage() {
         (step) => setUploadStep(stepText[step]),
       );
       await review.clearCache();
+      dropDraft(true);
       await queryClient.invalidateQueries({ queryKey: booksQueryKey });
       if (!(await applyPickAfterImport(id))) return;
       importedRef.current = true;
@@ -223,6 +256,7 @@ export function ImportPage() {
         source.file,
       );
       await review.clearCache();
+      dropDraft(true);
       await queryClient.invalidateQueries({ queryKey: ["books"] });
       if (!(await applyPickAfterImport(bookId))) return;
       importedRef.current = true;
@@ -370,6 +404,30 @@ export function ImportPage() {
         </Link>
         <h1 className="font-heading text-3xl font-semibold tracking-tight">导入</h1>
       </div>
+
+      {draftOffer && (
+        // 放在步骤外面：手机上停在哪一步都看得见（#287）。
+        <section aria-label="未导入的修改" className="flex flex-wrap items-center gap-2 rounded-lg border border-amber-500/50 p-3 text-sm">
+          <p className="min-w-0 flex-1">
+            上次打开这份原稿时有 {manualEntries(draftOffer.options).length} 条手动修改没有导入（
+            {new Date(draftOffer.at).toLocaleString("zh-CN", { hour12: false, month: "numeric", day: "numeric", hour: "2-digit", minute: "2-digit" })}）。
+          </p>
+          <Button
+            size="sm"
+            className="pointer-coarse:h-11"
+            disabled={busy}
+            onClick={() => {
+              rerun(draftOffer.options);
+              setDraftOffer(null);
+            }}
+          >
+            恢复修改
+          </Button>
+          <Button size="sm" variant="outline" className="pointer-coarse:h-11" disabled={busy} onClick={() => dropDraft()}>
+            放弃
+          </Button>
+        </section>
+      )}
 
       <Step n={1} current={step}>
         <div className="flex flex-col gap-2">
@@ -621,7 +679,10 @@ export function ImportPage() {
         description="当前整理结果尚未导入，离开后会丢失已做的修改。"
         confirmLabel="离开"
         confirmVariant="destructive"
-        onConfirm={() => blocker.proceed?.()}
+        onConfirm={() => {
+          dropDraft(true);
+          blocker.proceed?.();
+        }}
       />
     </div>
   );
