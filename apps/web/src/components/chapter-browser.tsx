@@ -730,14 +730,14 @@ function EditableText({
     setEditing(null);
     onSetSelection?.(editTitle.raw, kOf(editing.index), editTitle.start, editTitle.end, kind);
   };
-  // 手机软键盘没有 Shift+Enter：触屏上 Enter 换行，点别处保存。
+  // 手机软键盘没有 Shift+Enter：触屏上回车也保存，拆段用「拆段」按钮，不再按回车悄悄拆成两段（#285）。
   const touch = matchMedia("(pointer: coarse)").matches;
   const onKeyDown = (e: KeyboardEvent<HTMLTextAreaElement>) => {
     if (e.key === "Escape") {
       e.preventDefault();
       finish(false);
       // Safari 在输入法上屏后才触发 keydown，此时 isComposing 为 false、keyCode 为 229。
-    } else if (e.key === "Enter" && !e.shiftKey && !touch && !e.nativeEvent.isComposing && e.nativeEvent.keyCode !== 229) {
+    } else if (e.key === "Enter" && !e.shiftKey && !e.nativeEvent.isComposing && e.nativeEvent.keyCode !== 229) {
       e.preventDefault();
       finish(true);
     }
@@ -773,6 +773,7 @@ function EditableText({
                 autoFocus
                 onSelect={() => setSelectTick((n) => n + 1)}
                 aria-label="修改这一段"
+                enterKeyHint="done"
                 aria-describedby="edit-paragraph-hint"
                 maxLength={MAX_TEXT_EDIT_LENGTH}
                 value={editing.draft}
@@ -812,6 +813,30 @@ function EditableText({
                 >
                   取消
                 </Button>
+                {touch && (
+                  // 在光标处插入换行，保存时拆成两段。
+                  <Button
+                    size="sm"
+                    variant="outline"
+                    className="pointer-coarse:h-11"
+                    onPointerDown={pressButton}
+                    onPointerCancel={releaseButton}
+                    onMouseDown={(e) => e.preventDefault()}
+                    onClick={() => {
+                      releaseButton();
+                      const el = textarea.current;
+                      if (!el) return;
+                      const at = el.selectionStart;
+                      setEditing({ index: i, draft: `${editing.draft.slice(0, at)}\n${editing.draft.slice(el.selectionEnd)}` });
+                      requestAnimationFrame(() => {
+                        el.focus();
+                        el.setSelectionRange(at + 1, at + 1);
+                      });
+                    }}
+                  >
+                    拆段
+                  </Button>
+                )}
                 {onSetSelection &&
                   SELECTION_KINDS.map(([kind, label]) => (
                     <Button
@@ -835,7 +860,7 @@ function EditableText({
                     </Button>
                   ))}
                 <span id="edit-paragraph-hint" className="min-w-0 flex-1 text-xs leading-5 text-muted-foreground">
-                  {touch ? "换行拆成多段，点别处也会保存" : "Enter 保存 · Shift+Enter 拆段 · Esc 取消"} · 清空即删除
+                  {touch ? "回车保存 · 「拆段」在光标处分成两段" : "Enter 保存 · Shift+Enter 拆段 · Esc 取消"} · 清空即删除
                   {/* 字数接近上限（80%）时才显示（#260）。 */}
                   {editing.draft.length >= MAX_TEXT_EDIT_LENGTH * 0.8 &&
                     ` · ${editing.draft.length.toLocaleString()}/${MAX_TEXT_EDIT_LENGTH.toLocaleString()} 字`}

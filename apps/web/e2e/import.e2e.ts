@@ -1016,11 +1016,12 @@ test("edit mode edits, splits and deletes paragraphs, blocks on orphaned edits, 
   await expect(page.getByText("2 章 · 整理后")).toBeVisible({ timeout: 60_000 });
 
   const article = page.locator("article[data-chapter-scroll]");
-  const toggle = page.getByRole("button", { name: "编辑", exact: true });
+  const toggle = page.locator("[data-edit-toggle]").filter({ visible: true });
   await toggle.click();
   await expect(toggle).toHaveAttribute("aria-pressed", "true");
-  // 编辑时按钮写动作「退出编辑」，读屏名字仍是「编辑」（#260、#268）。
+  // 编辑时按钮写动作「退出编辑」，读屏名字跟着看得见的文字（#260、#268、#285）。
   await expect(toggle).toHaveText("退出编辑");
+  await expect(toggle).toHaveAccessibleName("退出编辑");
   // 宽屏编辑工具栏一行放得下，搜索框不被挤窄（#274）。
   expect((await page.getByRole("searchbox", { name: "搜索章节标题和正文" }).boundingBox())!.width).toBeGreaterThanOrEqual(160);
   // 进入编辑时页面在滚动：同一时刻量两个按钮的顶边。
@@ -1204,8 +1205,8 @@ test("edit mode edits, splits and deletes paragraphs, blocks on orphaned edits, 
   await expect(page).toHaveURL(/\/reprocess\?edit=true$/);
   // 从「编辑」进来：整理选项收起，编辑区在首屏（#241）。
   await expect(page.getByRole("checkbox", { name: "智能分段" })).toBeHidden();
-  await expect(page.getByRole("button", { name: "编辑", exact: true })).toBeInViewport({ timeout: 60_000 });
-  await expect(page.getByRole("button", { name: "编辑", exact: true })).toHaveAttribute("aria-pressed", "true", { timeout: 60_000 });
+  await expect(page.getByRole("button", { name: "退出编辑", exact: true })).toBeInViewport({ timeout: 60_000 });
+  await expect(page.getByRole("button", { name: "退出编辑", exact: true })).toHaveAttribute("aria-pressed", "true", { timeout: 60_000 });
   await expect(page.locator("article[data-chapter-scroll]").getByRole("button", { name: /拆出的一段。/ })).toBeVisible();
 
   // 没有改动时直接离开；改过以后离开或刷新要先确认，取消留在本页（#240）。
@@ -1367,7 +1368,7 @@ test("a long press on a chapter row opens its menu on a phone", async ({ browser
   await expect(page.getByText("右键", { exact: false })).toHaveCount(0);
   // 编辑开关、修改记录、撤销并在一条吸顶小栏里，章节列表从屏幕上半部开始（#256）。
   // 量到吸顶小栏顶部的距离：进入编辑时页面滚到小栏，短页面滚不动时用相对距离。
-  const barTop = (await page.getByRole("button", { name: "编辑", exact: true }).boundingBox())!.y;
+  const barTop = (await page.getByRole("button", { name: "退出编辑", exact: true }).boundingBox())!.y;
   expect((await page.locator("ol").getByRole("button", { name: /^第一章 开端/ }).boundingBox())!.y - barTop).toBeLessThan(844 / 2);
   // 编辑时步骤栏收起；触屏上搜索框与搜索按钮够 44px（#264）。
   await expect(bar).toBeHidden();
@@ -1430,7 +1431,7 @@ test("a long press on a chapter row opens its menu on a phone", async ({ browser
   const article = page.locator("article[data-chapter-scroll]");
   await expect(article.getByRole("button", { name: /他们沿着河岸往前走。/ })).toBeVisible();
   // 打开一章后正文第一段离吸顶小栏不到半屏（#256）；测试页面短、滚不动，量相对距离。
-  const editBarTop = (await page.getByRole("button", { name: "编辑", exact: true }).boundingBox())!.y;
+  const editBarTop = (await page.getByRole("button", { name: "退出编辑", exact: true }).boundingBox())!.y;
   expect((await article.getByRole("button", { name: /他们沿着河岸往前走。/ }).boundingBox())!.y - editBarTop).toBeLessThan(844 / 2);
   await page.evaluate(() => {
     const el = [...document.querySelectorAll("article [data-line]")].find((e) => e.textContent!.includes("往前走"))!;
@@ -1470,6 +1471,24 @@ test("a long press on a chapter row opens its menu on a phone", async ({ browser
   await expect(input).toHaveCount(0);
   await expect(article.getByRole("button", { name: /他们沿着河岸往前走。/ })).toBeVisible();
   await expect(article.getByRole("button", { name: /不算数/ })).toHaveCount(0);
+  // 触屏上回车也是保存，不悄悄拆段；拆段用「拆段」按钮（#285）。
+  await article.getByRole("button", { name: /他们沿着河岸往前走。/ }).tap();
+  await input.fill("沿河走。");
+  await input.press("Enter");
+  await expect(input).toHaveCount(0);
+  await expect(article.getByRole("button", { name: /^沿河走。$/ })).toBeVisible({ timeout: 30_000 });
+  await article.getByRole("button", { name: /^沿河走。$/ }).tap();
+  await input.evaluate((el: HTMLTextAreaElement) => el.setSelectionRange(2, 2));
+  await article.getByRole("button", { name: "拆段", exact: true }).tap();
+  await expect(input).toHaveValue("沿河\n走。");
+  await input.press("Enter");
+  await expect(article.getByRole("button", { name: /^走。$/ })).toBeVisible({ timeout: 30_000 });
+  // 退出编辑后步骤栏回来，焦点落在下一步；再进编辑时吸顶小栏提示先退出编辑再导入（#285）。
+  await page.getByRole("button", { name: "退出编辑", exact: true }).filter({ visible: true }).tap();
+  await expect(bar).toBeVisible();
+  await expect(bar.getByRole("button", { name: "下一步", exact: true })).toBeFocused();
+  await page.getByRole("button", { name: "编辑", exact: true }).filter({ visible: true }).tap();
+  await expect(phoneStatus).toHaveText("退出编辑后导入这本书");
   await context.close();
 });
 
@@ -1700,7 +1719,7 @@ test("undo/redo manual edits, and the edit history drawer lists, jumps, restores
   await expect(undoButton).toBeDisabled();
   // 撤销、重做与编辑开关同高（#250）。
   const height = async (l: import("@playwright/test").Locator) => (await l.boundingBox())!.height;
-  expect(await height(undoButton)).toBe(await height(page.getByRole("button", { name: "编辑", exact: true })));
+  expect(await height(undoButton)).toBe(await height(page.locator("[data-edit-toggle]").filter({ visible: true })));
 
   // 选中一行的一部分设为章节：拆行与设为章节是一步。
   await list.getByRole("button", { name: /^第二章 继续/ }).click();
@@ -1813,7 +1832,7 @@ test("undo/redo manual edits, and the edit history drawer lists, jumps, restores
   await page.keyboard.press("Escape");
   await expect(page.getByRole("button", { name: "修改记录 (1)" })).toBeVisible();
   // 退出编辑后写明修改还没生效（#268）。
-  await page.getByRole("button", { name: "编辑", exact: true }).click();
+  await page.getByRole("button", { name: "退出编辑", exact: true }).click();
   await expect(page.getByText("1 条修改，导入这本书后生效")).toBeVisible();
   // 一行写完，不折成窄列（#274）。
   expect((await page.getByText("1 条修改，导入这本书后生效").boundingBox())!.height).toBeLessThan(24);
