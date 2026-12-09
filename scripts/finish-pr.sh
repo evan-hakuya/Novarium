@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # 用法：scripts/finish-pr.sh <issue> <pr>
-# 收尾一个 CI 已通过、评审已处理的 PR（docs/agents/workflow.md 第 6、9–11 步）：
+# 收尾一个评审已处理的 PR：等必需检查通过后合并（docs/agents/workflow.md 第 6、9–11 步）：
 # 只在全部验收项都满足时用：它把 issue 的每个 - [ ] 都勾上。
 # 勾选 issue 验收项、squash 合并、切回 main、部署、查 health 与 verified；设了 NOVARIUM_SAMPLES 时再跑样本评估。
 set -euo pipefail
@@ -21,9 +21,11 @@ wait_ci() {
     [ "$ok" = 1 ] && return 0
     sleep 15
   done
-  echo "CI did not finish in 15 minutes"
+  echo "CI did not finish in 15 minutes:"
+  echo "$states"
   return 1
 }
+gh pr view "$pr" --json number >/dev/null # PR 号写错或 gh 未登录时立刻失败，不白等
 wait_ci
 
 branch=$(gh pr view "$pr" --json headRefName -q .headRefName)
