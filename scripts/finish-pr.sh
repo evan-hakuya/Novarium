@@ -10,6 +10,22 @@ cd "$(git rev-parse --show-toplevel)"
 # gh 和 git push 偶尔 TLS 超时，重试几次。
 retry() { for _ in 1 2 3 4 5; do "$@" && return 0; sleep 3; done; return 1; }
 
+# 刚推送时 GitHub 还没建出检查，`gh pr checks --watch` 会立刻返回；轮询到必需检查都出现并通过（通常 2 分钟左右）。
+REQUIRED="check e2e title"
+wait_ci() {
+  for _ in $(seq 1 60); do # 每 15 秒一次，最多 15 分钟
+    states=$(gh pr checks "$pr" --required --json name,bucket -q '.[] | "\(.name)=\(.bucket)"' 2>/dev/null || true)
+    if grep -qE "=(fail|cancel)$" <<<"$states"; then echo "CI failed:"; echo "$states"; return 1; fi
+    ok=1
+    for name in $REQUIRED; do grep -qx "$name=pass" <<<"$states" || ok=0; done
+    [ "$ok" = 1 ] && return 0
+    sleep 15
+  done
+  echo "CI did not finish in 15 minutes"
+  return 1
+}
+wait_ci
+
 branch=$(gh pr view "$pr" --json headRefName -q .headRefName)
 # 合并请求成功、回包却超时时，再次合并会报「已合并」：以 PR 状态为准。
 merged() { [ "$(gh pr view "$pr" --json state -q .state)" = MERGED ]; }
