@@ -1492,8 +1492,15 @@ test("find and replace: one hit becomes a text edit, replace-all edits every hit
   await expect(page.getByRole("dialog")).toHaveCount(0);
 
   // 编辑时 Ctrl+F 跳到搜索框，有结果后 Ctrl+H 跳到「替换为」（#260）。
+  // 关掉「编辑说明」后马上按：焦点不被弹层抢回「?」（#282）。
   await page.keyboard.press("ControlOrMeta+f");
   await expect(page.getByRole("searchbox", { name: "搜索章节标题和正文" })).toBeFocused();
+  await page.waitForTimeout(300);
+  await expect(page.getByRole("searchbox", { name: "搜索章节标题和正文" })).toBeFocused();
+  // 只按 Esc 时焦点仍回到「?」。
+  await page.getByRole("button", { name: "编辑说明" }).click();
+  await page.keyboard.press("Escape");
+  await expect(page.getByRole("button", { name: "编辑说明" })).toBeFocused();
   await page.getByRole("searchbox", { name: "搜索章节标题和正文" }).fill("木门");
   await page.getByRole("button", { name: "搜索", exact: true }).click();
   await expect(page.getByText("找到 2 处")).toBeVisible();

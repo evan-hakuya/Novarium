@@ -304,6 +304,8 @@ export function PreviewBrowser({
   const undoHint = editing ? "，可撤销" : "";
   // 失效说明在工具栏上方，宽屏吸顶时可能已滚出视野；工具栏里的提醒点「查看」滚回去（#254）。
   const orphansRef = useRef<HTMLHeadingElement>(null);
+  // 「编辑说明」弹层：关掉时焦点已在弹层外别处，就不还给「?」。
+  const helpRef = useRef<HTMLDivElement>(null);
   const leaveNoteCount = useMemo(
     () =>
       aiAvailable
@@ -610,6 +612,12 @@ export function PreviewBrowser({
             </Popover.Trigger>
             <Popover.Portal>
               <Popover.Content
+                // 关掉后焦点已经去了别处（如刚按 Ctrl+F 到搜索框）就不抢回「?」。
+                ref={helpRef}
+                onCloseAutoFocus={(e) => {
+                  const el = document.activeElement;
+                  if (el && el !== document.body && !helpRef.current?.contains(el)) e.preventDefault();
+                }}
                 align="start"
                 sideOffset={4}
                 collisionPadding={8}
