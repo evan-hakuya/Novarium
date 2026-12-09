@@ -30,7 +30,7 @@ import { AiReviewToolbar } from "@/components/ai-review-toolbar";
 import { BatchImport } from "@/components/batch-import";
 import { OptionsPanel } from "@/components/options-panel";
 import { useBarHeight } from "@/lib/phone-bar";
-import { PreviewBrowser } from "@/components/preview-browser";
+import { PreviewBrowser, showOrphanPanel, StaleLink } from "@/components/preview-browser";
 import { ScrapeDialog, type ScrapeApply } from "@/components/scrape-dialog";
 import { Button } from "@/components/ui/button";
 import { ConfirmDialog } from "@/components/ui/dialog";
@@ -83,11 +83,6 @@ const lateFieldText: Partial<Record<ScrapeField, string>> = {
 };
 
 const orphanText = (n: number) => `还有 ${n} 处失效的手动修改`;
-const showOrphanPanel = () => {
-  const h = document.getElementById("orphan-edits");
-  h?.scrollIntoView({ block: "start" });
-  h?.focus({ preventScroll: true });
-};
 
 export function ImportPage() {
   const queryClient = useQueryClient();
@@ -517,7 +512,12 @@ export function ImportPage() {
                 {version.chapters.length} 章
                 {volumeCount > 0 && ` · ${volumeCount} 卷`} · 整理后{" "}
                 {formatBytes(version.text.byteLength)} · 原稿原样保留
-                {blockers.length > 0 && <span className="text-destructive max-md:hidden"> · {blockers.join(" · ")}</span>}
+                {blockers.map((b) => (
+                  <span key={b} className="text-destructive max-md:hidden">
+                    {" · "}
+                    {b === orphanText(orphanCount(version)) ? <StaleLink count={orphanCount(version)} /> : b}
+                  </span>
+                ))}
               </p>
               {/* 宽屏编辑时「导入这本书」在编辑工具栏里，这里不再放第二个（#260）。 */}
               {!editing && importButton}
@@ -573,9 +573,7 @@ export function ImportPage() {
                   {i > 0 && " · "}
                   {/* 失效与失效区同色（琥珀），点了去处理（#276）。 */}
                   {b === orphanText(orphanCount(version)) ? (
-                    <button type="button" className="text-amber-700 underline underline-offset-2 pointer-coarse:py-1 dark:text-amber-400" onClick={showOrphans}>
-                      {b}
-                    </button>
+                    <StaleLink count={orphanCount(version)} onClick={showOrphans} />
                   ) : (
                     b
                   )}

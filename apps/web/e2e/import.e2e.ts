@@ -1102,6 +1102,11 @@ test("edit mode edits, splits and deletes paragraphs, blocks on orphaned edits, 
   await page.setViewportSize({ width: 800, height: 800 });
   expect(await apart()).toBe(true);
   await page.setViewportSize(wide);
+  // 宽屏第 4 步里的失效提示也是琥珀色、能点（#282）。
+  const stepStatus = page.locator("#import-status").getByRole("button", { name: "还有 1 处失效的手动修改" });
+  await expect(stepStatus).toHaveClass(/text-amber-700/);
+  await stepStatus.click();
+  await expect(orphans.getByRole("heading", { name: "失效的手动修改 1 处" })).toBeFocused();
   await staleAlert.getByRole("button", { name: "查看" }).click();
   await expect(orphans.getByRole("heading", { name: "失效的手动修改 1 处" })).toBeFocused();
   // 手机吸顶栏里只写一短行，不撑宽页面（#263）。
@@ -1159,6 +1164,8 @@ test("edit mode edits, splits and deletes paragraphs, blocks on orphaned edits, 
   await expect(staleEntry).toContainText("失效");
   // 失效的那条没有去处，不给「跳转」，给「查看失效说明」（#276）。
   await expect(staleEntry.getByRole("button", { name: "跳转" })).toHaveCount(0);
+  // 和失效区一样叫「放弃」（#282）。
+  await expect(staleEntry.getByRole("button", { name: "放弃", exact: true })).toBeVisible();
   await staleEntry.getByRole("button", { name: "查看失效说明" }).click();
   await expect(orphans.getByRole("heading", { name: "失效的手动修改 1 处" })).toBeFocused();
   // 宽屏编辑时只有编辑工具栏里一个「导入这本书」（#249、#260）。
