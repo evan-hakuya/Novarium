@@ -496,6 +496,8 @@ export function ImportPage() {
               disabled={busy}
               editable
               onEditingChange={setEditing}
+              // 手机退出编辑后焦点落到步骤栏最后一个能按的按钮（下一步或导入；被挡住时是上一步）（#285）。
+              exitFocus={() => [...(barRef.current?.querySelectorAll("button") ?? [])].filter((b) => !b.disabled).at(-1)}
               // 宽屏编辑时「导入这本书」也放进编辑工具栏（#249）；手机上编辑时步骤栏收起，退出编辑后在步骤栏里导入（#264）。
               saveAction={importButton}
             />
@@ -563,7 +565,7 @@ export function ImportPage() {
         <nav
           ref={barRef}
           aria-label="导入步骤"
-          // 编辑时收起步骤栏：压在正文上的只剩吸顶编辑栏与章节翻页栏；点「完成编辑」后回来（#264）。
+          // 编辑时收起步骤栏：压在正文上的只剩吸顶编辑栏与章节翻页栏；点「退出编辑」后回来，焦点落在下一步（#264、#285）。
           className={cn("fixed inset-x-0 bottom-0 z-10 flex flex-col gap-1 border-t bg-background px-4 pt-3 pb-[max(0.75rem,env(safe-area-inset-bottom))] md:hidden", editing && "hidden")}
         >
           {(step >= 3 || processing) && blockers.length > 0 && (

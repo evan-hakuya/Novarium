@@ -96,6 +96,7 @@ export function PreviewBrowser({
   editable = false,
   initialEditing = false,
   onEditingChange,
+  exitFocus,
   saveAction,
   applyLabel = "导入这本书",
 }: {
@@ -115,6 +116,10 @@ export function PreviewBrowser({
   initialEditing?: boolean;
   /** 编辑开关变化时通知调用方，用来收起整理选项（#243）。 */
   onEditingChange?: (editing: boolean) => void;
+  /**
+   * 手机上保存不在编辑栏里时传入（导入页）：手机编辑时状态后面提示「退出编辑后…」，退出编辑后焦点落到它返回的按钮（#285）。
+   */
+  exitFocus?: () => HTMLElement | null | undefined;
   /** 页面的保存动作（如「保存为新版本」），编辑时放进编辑工具栏，滚到哪里都够得着（#249）。 */
   saveAction?: ReactNode;
   /** 让修改生效的动作名，写在退出编辑后的提示里（#268）。 */
@@ -357,7 +362,9 @@ export function PreviewBrowser({
       // 宽屏单独占工具栏下方一行，不挤按钮（#284）。
       className={cn("min-w-0 text-xs text-muted-foreground", status?.error ? "text-destructive" : "md:line-clamp-1")}
     >
-      {disabled ? "整理中…" : status?.text}
+      {disabled
+        ? "整理中…"
+        : status?.text}
     </span>
   );
   // 上限错误给出下一步：打开修改记录看用量、还原用不着的修改（#269）。
@@ -406,19 +413,29 @@ export function PreviewBrowser({
       variant={editing ? "default" : "outline"}
       className={cn("pointer-coarse:h-11", className)}
       aria-pressed={editing}
-      // 读屏名字固定为「编辑」，按下状态由 aria-pressed 表达；「完成编辑」只是看得见的文字。
-      aria-label="编辑"
+      // 读屏名字跟着看得见的文字走（WCAG 2.5.3），按下状态由 aria-pressed 表达（#285）。
       data-edit-toggle
       onClick={() => {
         setEditing(!editing);
         setStatus(null);
         // 手机上开关在工具栏与吸顶小栏之间换位置：焦点跟到看得见的那个，键盘和读屏不用从头找（#256）。
         // 只在焦点真的丢了（落在 body 或隐藏的元素上）时才移，不抢走之后已经放到别处的焦点。
-        requestAnimationFrame(() => {
+        // 手机导入页退出编辑：步骤栏要等调用方收到 onEditingChange 后才回来，两帧后把焦点交给下一步（#285）。
+        const refocus = () => {
           const active = document.activeElement as HTMLElement | null;
           if (active && active !== document.body && active.offsetParent) return;
           [...document.querySelectorAll<HTMLElement>("[data-edit-toggle]")].find((el) => el.offsetParent)?.focus({ preventScroll: true });
-        });
+        };
+        const exit = editing && exitFocus;
+        if (exit && phoneBarRef.current?.offsetParent)
+          return void requestAnimationFrame(() =>
+            requestAnimationFrame(() => {
+              const el = exit();
+              if (el?.offsetParent) el.focus();
+              else refocus();
+            }),
+          );
+        requestAnimationFrame(refocus);
       }}
     >
       <PencilIcon aria-hidden />
@@ -509,7 +526,15 @@ export function PreviewBrowser({
             记录 {entries.length}
           </Button>
           {/* 普通状态最多两行；错误和失效提醒不截断。失效提醒换到第二行整行显示，不把「查看」和撤销挤出屏幕（#277）。 */}
-          <div className={cn("min-w-0 flex-1", !(status?.error || orphans.length) && "line-clamp-2", orphans.length > 0 && !disabled && !status?.error && "order-last basis-full")}>{statusText}</div>
+          <div className={cn("min-w-0 flex-1", !(status?.error || orphans.length) && "line-clamp-2", orphans.length > 0 && !disabled && !status?.error && "order-last basis-full")}>
+            {statusText}
+            {/* 改完一段后也一直提示，不被状态盖掉；放在状态外，不进读屏的状态播报（#285）。 */}
+            {!disabled && !status?.error && !orphans.length && exitFocus && entries.length > 0 && (
+              <span data-exit-hint className="text-xs text-muted-foreground">
+                {status?.text && " · "}退出编辑后{applyLabel}
+              </span>
+            )}
+          </div>
           {statusFind}
           {statusLimit}
           {undoRedo("icon")}
