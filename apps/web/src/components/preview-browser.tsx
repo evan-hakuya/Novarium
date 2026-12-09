@@ -337,7 +337,7 @@ export function PreviewBrowser({
       aria-live={status?.error ? undefined : "polite"}
       title={status?.text}
       // 宽屏固定宽度、最多两行（两行小字不高于按钮），长消息不再截成一行，工具栏也不随文字长短换行跳动（#260）。
-      className={cn("min-w-0 text-xs text-muted-foreground", status?.error ? "text-destructive" : "md:line-clamp-2 md:w-40")}
+      className={cn("min-w-0 text-xs text-muted-foreground", status?.error ? "text-destructive" : "md:line-clamp-2 md:w-32")}
     >
       {disabled ? "整理中…" : status?.text}
     </span>
@@ -499,13 +499,14 @@ export function PreviewBrowser({
       >
         {editable && editToggle(editing && "max-md:hidden")}
         {editable && (editing || entries.length > 0) && (
-          <Button variant="outline" className={cn("pointer-coarse:h-11", editing && "max-md:hidden")} onClick={() => setHistoryOpen(true)}>
+          <Button variant="outline" className={cn("pointer-coarse:h-11", editing && "max-md:hidden", editing && editStops.length > 0 && "md:rounded-r-none")} onClick={() => setHistoryOpen(true)}>
             <HistoryIcon aria-hidden />
             修改记录 ({entries.length})
           </Button>
         )}
         {editing && editStops.length > 0 && (
-          <div role="group" aria-label="逐处查看修改" className="flex max-md:hidden">
+          // 和「修改记录」拼成一个分段按钮，看得出是逐处看修改，不和搜索的上一处/下一处混（#278）。
+          <div role="group" aria-label="逐处查看修改" className="-ml-2 flex max-md:hidden">
             {([["前一处修改", -1, ChevronUpIcon], ["后一处修改", 1, ChevronDownIcon]] as const).map(([label, step, Icon]) => (
               <Button
                 key={label}
@@ -513,7 +514,7 @@ export function PreviewBrowser({
                 size="icon"
                 aria-label={label}
                 title={label}
-                className={step < 0 ? "rounded-r-none" : "-ml-px rounded-l-none"}
+                className={step < 0 ? "-ml-px rounded-none" : "-ml-px rounded-l-none"}
                 onClick={() => {
                   const n = editStops.length;
                   const i = editStop < 0 ? (step > 0 ? 0 : n - 1) : (((editStop + step) % n) + n) % n;

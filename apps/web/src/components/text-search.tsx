@@ -1,8 +1,9 @@
-import { Fragment, useEffect, useId, useMemo, useState } from "react";
+import { Fragment, useEffect, useId, useMemo, useRef, useState } from "react";
 import { ChevronDownIcon, ChevronUpIcon, ListIcon, SearchIcon, XIcon } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { searchChapters, type SearchHit } from "@/lib/search";
+import { useBarHeight } from "@/lib/phone-bar";
 import { cn } from "@/lib/utils";
 
 /**
@@ -110,6 +111,24 @@ export function TextSearch({
     return -1;
   })();
   const pickFirst = !!replace && !replace.disabled && firstReplaceable >= 0;
+  const replaceNextDisabled = !replace || replace.disabled || (pickFirst ? false : !hit || blocked || ownHit || replacement === submitted);
+  const replaceNext = () => {
+    if (pickFirst) return go(firstReplaceable, true);
+    if (!replace!.onReplace(hit!, submitted, replacement)) return;
+    // 换完这一处就从结果中消失，下一处顶到同一个序号；替换词里还含查找词时，这一处仍在但已不可替换，会被跳过。
+    setNext({ index: active!, jump: true });
+    setActive(undefined);
+  };
+  // 手机上选中一处后，第几处、上一处/下一处与「替换并查找下一个」浮在屏幕底部：逐处看长章节时不用滚回工具栏（#278）。
+  // 「替换并查找下一个」等结果刷新时 active 暂时为空，栏不卸载，焦点不丢。
+  const floating = !!replace && (active !== undefined || !!next?.jump) && !open;
+  const floatRef = useRef<HTMLDivElement>(null);
+  useBarHeight(floatRef, floating, "--replace-bar-h");
+  const position = result && active !== undefined
+    ? `第 ${(active + 1).toLocaleString()} / ${result.hits.length.toLocaleString()} 处${result.total > result.hits.length ? `（共 ${result.total.toLocaleString()} 处）` : ""}`
+    : "";
+  const prev = () => go((active ?? resume ?? 0) - 1, true);
+  const next_ = () => go(active === undefined ? (resume ?? 0) : active + 1, true);
   const mark = (s: string) => <mark className="rounded-sm bg-amber-200 px-0.5 text-foreground dark:bg-amber-500/40">{s}</mark>;
 
   return (
@@ -126,7 +145,8 @@ export function TextSearch({
     >
       {/* 结果浮层挂在整块搜索的底下，不盖住替换栏；编辑时宽屏整块拆进吸顶工具栏，替换栏和结果导航占第二行，
           浮层挂在工具栏底下（#255）。 */}
-      <div className="min-w-0 flex-1">
+      {/* 宽屏至少放得下最窄的搜索框（160px）和「搜索」：放不下时工具栏换行，不让右边的按钮组压住「搜索」（#278）。 */}
+      <div className="min-w-0 flex-1 md:min-w-60">
         <form
           role="search"
           className="flex gap-2"
@@ -227,6 +247,10 @@ export function TextSearch({
                   // 手机上输入框独占一行，按钮在下一行铺满，不挤在右边窄列里（#270）。
                   className="min-w-40 flex-1 max-md:basis-full md:max-w-64 pointer-coarse:h-11"
                 />
+                {/* 逐处审核靠它，放第一位、做主按钮（#278）。 */}
+                <Button className={cn("pointer-coarse:h-11 max-md:flex-1", floating && "max-md:hidden")} disabled={replaceNextDisabled} onClick={replaceNext}>
+                  替换并查找下一个
+                </Button>
                 <Button
                   variant="outline"
                   className="pointer-coarse:h-11 max-md:flex-1"
@@ -238,20 +262,6 @@ export function TextSearch({
                   }}
                 >
                   替换
-                </Button>
-                <Button
-                  variant="outline"
-                  className="pointer-coarse:h-11 max-md:flex-1"
-                  disabled={replace.disabled || (pickFirst ? false : !hit || blocked || ownHit || replacement === submitted)}
-                  onClick={() => {
-                    if (pickFirst) return go(firstReplaceable, true);
-                    if (!replace.onReplace(hit!, submitted, replacement)) return;
-                    // 换完这一处就从结果中消失，下一处顶到同一个序号；替换词里还含查找词时，这一处仍在但已不可替换，会被跳过。
-                    setNext({ index: active!, jump: true });
-                    setActive(undefined);
-                  }}
-                >
-                  替换并查找下一个
                 </Button>
                 <Button
                   variant="outline"
@@ -270,21 +280,21 @@ export function TextSearch({
             {/* 全部替换后结果为 0 时不再说什么：工具栏状态已写明（#255）。 */}
             {!(open && result.hits.length > 0) && !(result.total === 0 && replacedAll === submitted) && (
               // 结果列表收起时的一行：第几处、上一处/下一处、展开列表；不盖住正文（#248）。
-              <div className="flex min-h-9 flex-wrap items-center gap-1 text-sm text-muted-foreground">
+              <div className={cn("flex min-h-9 flex-wrap items-center gap-1 text-sm text-muted-foreground", floating && "max-md:hidden")}>
                 <p aria-live="polite" className="mr-1">
                   {result.total === 0
                     ? `没有找到「${submitted}」`
                     : active === undefined
                       ? `找到 ${result.total.toLocaleString()} 处`
                       : // 超过列出的上限时只能逐处走前 hits.length 处，分母用它，另写总数。
-                        `第 ${(active + 1).toLocaleString()} / ${result.hits.length.toLocaleString()} 处${result.total > result.hits.length ? `（共 ${result.total.toLocaleString()} 处）` : ""}`}
+                        position}
                 </p>
                 {result.hits.length > 0 && (
                   <>
-                    <Button size="icon-sm" variant="ghost" className="pointer-coarse:size-11" aria-label="上一处" onClick={() => go((active ?? resume ?? 0) - 1, true)}>
+                    <Button size="icon-sm" variant="ghost" className="pointer-coarse:size-11" aria-label="上一处" onClick={prev}>
                       <ChevronUpIcon aria-hidden />
                     </Button>
-                    <Button size="icon-sm" variant="ghost" className="pointer-coarse:size-11" aria-label="下一处" onClick={() => go(active === undefined ? (resume ?? 0) : active + 1, true)}>
+                    <Button size="icon-sm" variant="ghost" className="pointer-coarse:size-11" aria-label="下一处" onClick={next_}>
                       <ChevronDownIcon aria-hidden />
                     </Button>
                     <Button size="sm" variant="ghost" className="pointer-coarse:h-11" onClick={() => setOpen(true)}>
@@ -307,6 +317,25 @@ export function TextSearch({
                     : `这一处已是「${replacement}」的一部分，不再替换。`}
             </p>
           )}
+        </div>
+      )}
+      {floating && (
+        <div
+          ref={floatRef}
+          role="group"
+          aria-label="逐处替换"
+          className="fixed inset-x-0 bottom-[var(--phone-bar-h,0px)] z-20 flex items-center gap-1 border-t bg-background px-4 pt-2 pb-[max(0.5rem,env(safe-area-inset-bottom))] text-sm text-muted-foreground md:hidden"
+        >
+          <span className="mr-auto tabular-nums">{position}</span>
+          <Button size="icon" variant="ghost" className="size-11" aria-label="上一处" onClick={prev}>
+            <ChevronUpIcon aria-hidden />
+          </Button>
+          <Button size="icon" variant="ghost" className="size-11" aria-label="下一处" onClick={next_}>
+            <ChevronDownIcon aria-hidden />
+          </Button>
+          <Button className="h-11" disabled={replaceNextDisabled} onClick={replaceNext}>
+            替换并查找下一个
+          </Button>
         </div>
       )}
     </div>
