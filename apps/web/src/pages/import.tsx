@@ -65,6 +65,8 @@ const stepTitles = ["原稿", "书目信息", "检查章节", "确认导入"] as
 interface ScrapePick {
   selection: ScrapeSelection;
   title: string | null;
+  /** 各源作品的书页，空字符串表示没有书页。 */
+  urls: Partial<Record<ScrapeSourceId, string>>;
   before: { title: string; author: string; intro: string };
 }
 
@@ -319,7 +321,8 @@ export function ImportPage() {
     if (scrapedAuthor) setAuthor(scrapedAuthor);
     if (scrapedIntro) setIntro(scrapedIntro);
     const first = Object.keys(selection.refs)[0] as ScrapeSourceId;
-    setScrapePick({ selection: { ...selection, fields: late }, title: books[first]?.title ?? null, before });
+    const urls = Object.fromEntries(Object.keys(selection.refs).map((s) => [s, books[s as ScrapeSourceId]?.url ?? ""]));
+    setScrapePick({ selection: { ...selection, fields: late }, title: books[first]?.title ?? null, urls, before });
   };
   const scrapeConfigured = activeSources(scrapeStatus.data).length > 0;
   const busy = processing || uploading;
@@ -487,7 +490,18 @@ export function ImportPage() {
             <div className="flex flex-wrap items-center gap-2 rounded-lg border px-3 py-2 text-sm">
               <span>
                 刮削来源：《{scrapePick.title ?? "（无书名）"}》
-                {(Object.keys(scrapePick.selection.refs) as ScrapeSourceId[]).map((s) => sourceNames[s]).join("、")}
+                {(Object.keys(scrapePick.selection.refs) as ScrapeSourceId[]).map((s, i) => (
+                  <span key={s}>
+                    {i > 0 && "、"}
+                    {scrapePick.urls[s] ? (
+                      <a className="underline" href={scrapePick.urls[s]} target="_blank" rel="noreferrer">
+                        {sourceNames[s]}
+                      </a>
+                    ) : (
+                      sourceNames[s]
+                    )}
+                  </span>
+                ))}
                 {lateText(scrapePick.selection) && `。导入后写入${lateText(scrapePick.selection)}`}
               </span>
               <Button size="sm" variant="ghost" disabled={uploading} onClick={cancelScrape}>

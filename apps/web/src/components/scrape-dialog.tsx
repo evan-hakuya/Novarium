@@ -381,8 +381,9 @@ function ScrapeCompare({ target, onApply, onDone, group, first, rescrape, onBack
   const used = new Set<ScrapeSourceId>([...Object.values(picks), ...tags.values()]);
   const apply = useMutation({
     mutationFn: () => {
-      // 什么都没选时只记下优先级最高的源。
-      const sources = used.size > 0 ? group.filter((c) => used.has(c.source)) : [top];
+      // 记下用到的源；读过 DaoSearch 时也记下它，这次读到的快照与来源才会存下（#43）。什么都没选时只记下优先级最高的源。
+      const sources = group.filter((c) => used.has(c.source) || (c.source === "daosearch" && !!books.daosearch));
+      if (sources.length === 0) sources.push(top);
       return onApply(
         {
           refs: Object.fromEntries(sources.map((c) => [c.source, c.ref])),

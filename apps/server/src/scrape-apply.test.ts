@@ -209,6 +209,13 @@ describe("刮削接口", () => {
       const after = await detail();
       expect(after).toMatchObject({ title: "书2", sourceWordCount: 10, scrapeSource: "daosearch", scrapeRef: "qidian/2" });
       expect([...after.tags].sort()).toEqual(["悬疑", "新标签", "自己加的", "西幻"].sort());
+      // 免密钥源的只读字段为空时不清空：阅评说没有平台标记，选了它也保留 DaoSearch 写入的值。
+      await call("POST", `/api/admin/books/${BOOK_ID}/scrape`, pick("daosearch", "qidian/2", ["facets"]));
+      await call("POST", `/api/admin/books/${BOOK_ID}/scrape`, pick("ypshuo", "47", ["facets"]));
+      expect((await detail()).facets).toHaveLength(1);
+      // 来源要明确给出作品 ID：原型链上的键不算。
+      const proto = await call("POST", `/api/admin/books/${BOOK_ID}/scrape`, { refs: { ypshuo: "47" }, fields: { title: "constructor" }, tags: [] });
+      expect(proto.status).toBe(400);
       expect((after.scrapes as { source: string; ref: string }[]).map((s) => [s.source, s.ref]).sort()).toEqual([
         ["daosearch", "qidian/2"],
         ["ypshuo", "47"],

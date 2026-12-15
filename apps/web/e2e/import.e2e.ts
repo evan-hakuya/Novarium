@@ -546,6 +546,20 @@ test("the scrape detail switches sources, keeps per-field picks and picks tags o
   await expect(dialog).toBeHidden();
   await expect(page.locator("#intro")).toHaveValue("阅的简介");
   await expect(page.getByText(/刮削来源：《归藏》DaoSearch、阅评说。导入后写入标签、分类/)).toBeVisible();
+
+  // 导入后写入的请求：分类取 DaoSearch，标签逐个带着来源，取消选择的不在里面。
+  let sent: { refs: object; fields: Record<string, string>; tags: { source: string; tag: string }[] } | null = null;
+  await page.route("**/api/admin/books/*/scrape", (route) => {
+    sent = route.request().postDataJSON();
+    return route.fulfill({ json: { ok: true } });
+  });
+  await page.locator("#title").fill("混选刮削测试");
+  await page.getByRole("button", { name: "导入这本书", exact: true }).click();
+  await expect(page).toHaveURL(/\/books\/[^/]+$/, { timeout: 60_000 });
+  expect(sent).toMatchObject({ refs: { daosearch: "qidian/1", ypshuo: "47" }, fields: { genre: "daosearch" } });
+  expect(sent!.fields).not.toHaveProperty("intro");
+  expect(sent!.tags).toEqual(expect.arrayContaining([{ source: "ypshuo", tag: "群像" }, { source: "daosearch", tag: "仙侠" }]));
+  expect(sent!.tags.map((t) => t.tag)).not.toContain("悬疑");
 });
 
 test("the header stays on one line on phones", async ({ page }) => {

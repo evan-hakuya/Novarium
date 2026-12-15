@@ -356,7 +356,6 @@ export function createScrapeRoutes() {
     }
   });
 
-  // 写入所有者勾选的字段，并记下刮削来源。服务端按作品 ID 重新读取，不信任浏览器传来的值。
   // 写入所有者选定的字段与标签，并记下每个用到的刮削源（ADR 0009）。
   // body：refs 是每个刮削源的作品 ID；fields 是每个字段取自哪个源；tags 是逐个选定的标签及其来源。
   // 服务端按作品 ID 重新读取各源（通常命中缓存），只写读到的值，不信任浏览器传来的值；不在该源标签里的标签忽略。
@@ -374,8 +373,8 @@ export function createScrapeRoutes() {
       tags &&
       Object.keys(refs).length > 0 &&
       Object.entries(refs).every(([id, ref]) => SOURCE_IDS.includes(id as ScrapeSourceId) && typeof ref === "string" && ref.length <= 200) &&
-      Object.entries(fields).every(([f, id]) => FIELDS.includes(f as Field) && typeof id === "string" && id in refs) &&
-      tags.every((t) => typeof t?.source === "string" && t.source in refs && typeof t.tag === "string");
+      Object.entries(fields).every(([f, id]) => FIELDS.includes(f as Field) && typeof id === "string" && Object.hasOwn(refs, id)) &&
+      tags.every((t) => typeof t?.source === "string" && Object.hasOwn(refs, t.source) && typeof t.tag === "string");
     if (!valid) return c.json({ error: "invalid_body" }, 400);
     const current = await db
       .select({ title: books.title, coverKey: books.coverKey, aliases: books.aliases })
@@ -390,7 +389,8 @@ export function createScrapeRoutes() {
 
     const read = new Map<ScrapeSourceId, ScrapedBook>();
     try {
-      for (const source of used as ScrapeSource[]) read.set(source.id, await source.getBook(refs[source.id] as string));
+      const got = await Promise.all((used as ScrapeSource[]).map((s) => s.getBook(refs[s.id] as string)));
+      (used as ScrapeSource[]).forEach((s, i) => read.set(s.id, got[i]!));
     } catch (error) {
       return scrapeErrorResponse(c, error);
     }
