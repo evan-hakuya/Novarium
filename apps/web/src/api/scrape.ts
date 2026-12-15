@@ -130,11 +130,21 @@ export const fetchSearchStatus = (q: string) =>
 export const fetchScrapedBook = (source: ScrapeSourceId, ref: string) =>
   request<{ book: ScrapedBook }>(`/api/admin/scrape/books?${new URLSearchParams({ source, ref })}`).then((r) => r.book);
 
-export const applyScrape = (bookId: string, source: ScrapeSourceId, ref: string, fields: ScrapeField[]) =>
+/**
+ * 所有者在对比页的选择（ADR 0009）。refs：用到的每个刮削源的作品 ID；fields：每个字段取自哪个源（不含标签）；
+ * tags：逐个选定的标签及其来源。服务端按作品 ID 重新读取各源，只写读到的值。
+ */
+export interface ScrapeSelection {
+  refs: Partial<Record<ScrapeSourceId, string>>;
+  fields: Partial<Record<Exclude<ScrapeField, "tags">, ScrapeSourceId>>;
+  tags: { source: ScrapeSourceId; tag: string }[];
+}
+
+export const applyScrape = (bookId: string, selection: ScrapeSelection) =>
   request<{ ok: true }>(`/api/admin/books/${bookId}/scrape`, {
     method: "POST",
     headers: { "content-type": "application/json" },
-    body: JSON.stringify({ source, ref, fields }),
+    body: JSON.stringify(selection),
   });
 
 const platformNames: Record<string, string> = {

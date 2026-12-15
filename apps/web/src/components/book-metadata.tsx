@@ -378,9 +378,9 @@ export function BookMetadataPanel({
       />
       <ScrapeDialog
         target={{ ...book, coverUrl: coverUrl(book) }}
-        onApply={async (scraped, fields) => {
+        onApply={async (selection) => {
           setCoverError(null);
-          await applyScrape(book.id, scraped.source, scraped.ref, fields);
+          await applyScrape(book.id, selection);
           await refresh();
         }}
         open={scraping}

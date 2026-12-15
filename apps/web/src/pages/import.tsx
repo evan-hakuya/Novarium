@@ -20,11 +20,12 @@ import {
   activeSources,
   applyScrape,
   fetchScrapeStatus,
-  platformName,
   scrapeFailureReason,
   scrapeStatusQueryKey,
-  type ScrapedBook,
+  sourceNames,
   type ScrapeField,
+  type ScrapeSelection,
+  type ScrapeSourceId,
 } from "@/api/scrape";
 import { SuggestionLine, useAiMetadata } from "@/components/ai-metadata";
 import { AiReviewToolbar } from "@/components/ai-review-toolbar";
@@ -60,12 +61,18 @@ const stepText = { original: "上传原稿", text: "上传整理后的正文", i
 /** 导入的四步。手机上一屏只显示一步。 */
 const stepTitles = ["原稿", "书目信息", "检查章节", "确认导入"] as const;
 
-/** 导入页选定的刮削结果。fields 只含导入成功后才写入的字段（表单以外的）；before 是填入前的表单值，取消时恢复。 */
+/** 导入页选定的刮削结果。selection 只含导入成功后才写入的字段（表单以外的）与标签；title 是刮削到的书名；before 是填入前的表单值，取消时恢复。 */
 interface ScrapePick {
-  scraped: ScrapedBook;
-  fields: ScrapeField[];
+  selection: ScrapeSelection;
+  title: string | null;
+  /** 各源作品的书页，空字符串表示没有书页。 */
+  urls: Partial<Record<ScrapeSourceId, string>>;
   before: { title: string; author: string; intro: string };
 }
+
+/** 导入后要写入的项的文字，例如「标签、封面」。 */
+const lateText = (s: ScrapeSelection) =>
+  [...(s.tags.length > 0 ? ["标签"] : []), ...Object.keys(s.fields).map((f) => lateFieldText[f as ScrapeField])].join("、");
 
 /** 导入成功后才写入的字段。书名、作者、简介直接填进表单。 */
 const lateFieldText: Partial<Record<ScrapeField, string>> = {
@@ -277,12 +284,12 @@ export function ImportPage() {
   async function applyPickAfterImport(bookId: string): Promise<boolean> {
     if (!scrapePick) return true;
     try {
-      await applyScrape(bookId, scrapePick.scraped.source, scrapePick.scraped.ref, scrapePick.fields);
+      await applyScrape(bookId, scrapePick.selection);
       await queryClient.invalidateQueries({ queryKey: booksQueryKey });
       return true;
     } catch (e) {
-      const what =
-        scrapePick.fields.length > 0 ? `写入刮削的${scrapePick.fields.map((f) => lateFieldText[f]).join("、")}` : "记下刮削来源";
+      const late = lateText(scrapePick.selection);
+      const what = late ? `写入刮削的${late}` : "记下刮削来源";
       reset();
       setSource(null);
       setScrapePick(null);
@@ -303,14 +310,19 @@ export function ImportPage() {
   const uploading = uploadStep !== null;
 
   /** 对比页确认后：书名、作者、简介写进表单；标签与封面记下，导入成功后写入。 */
-  const onScrapeApply: ScrapeApply = async (scraped, fields) => {
-    const chosen = new Set(fields);
+  const onScrapeApply: ScrapeApply = async (selection, books) => {
+    const { title: t, author: a, intro: i, ...late } = selection.fields;
     // 再次刮削时保留最初的表单值，取消时恢复到刮削前。
     const before = scrapePick?.before ?? { title, author, intro };
-    if (chosen.has("title") && scraped.title?.trim()) setTitle(scraped.title.trim());
-    if (chosen.has("author") && scraped.author?.trim()) setAuthor(scraped.author.trim());
-    if (chosen.has("intro") && scraped.intro?.trim()) setIntro(scraped.intro.trim());
-    setScrapePick({ scraped, fields: fields.filter((f) => f in lateFieldText), before });
+    const scrapedTitle = t && books[t]?.title?.trim();
+    const scrapedAuthor = a && books[a]?.author?.trim();
+    const scrapedIntro = i && books[i]?.intro?.trim();
+    if (scrapedTitle) setTitle(scrapedTitle);
+    if (scrapedAuthor) setAuthor(scrapedAuthor);
+    if (scrapedIntro) setIntro(scrapedIntro);
+    const first = Object.keys(selection.refs)[0] as ScrapeSourceId;
+    const urls = Object.fromEntries(Object.keys(selection.refs).map((s) => [s, books[s as ScrapeSourceId]?.url ?? ""]));
+    setScrapePick({ selection: { ...selection, fields: late }, title: books[first]?.title ?? null, urls, before });
   };
   const scrapeConfigured = activeSources(scrapeStatus.data).length > 0;
   const busy = processing || uploading;
@@ -477,11 +489,20 @@ export function ImportPage() {
           {scrapePick && (
             <div className="flex flex-wrap items-center gap-2 rounded-lg border px-3 py-2 text-sm">
               <span>
-                刮削来源：
-                <a className="underline" href={scrapePick.scraped.url} target="_blank" rel="noreferrer">
-                  《{scrapePick.scraped.title ?? "（无书名）"}》{platformName(scrapePick.scraped.platform)} · DaoSearch
-                </a>
-                {scrapePick.fields.length > 0 && `。导入后写入${scrapePick.fields.map((f) => lateFieldText[f]).join("、")}`}
+                刮削来源：《{scrapePick.title ?? "（无书名）"}》
+                {(Object.keys(scrapePick.selection.refs) as ScrapeSourceId[]).map((s, i) => (
+                  <span key={s}>
+                    {i > 0 && "、"}
+                    {scrapePick.urls[s] ? (
+                      <a className="underline" href={scrapePick.urls[s]} target="_blank" rel="noreferrer">
+                        {sourceNames[s]}
+                      </a>
+                    ) : (
+                      sourceNames[s]
+                    )}
+                  </span>
+                ))}
+                {lateText(scrapePick.selection) && `。导入后写入${lateText(scrapePick.selection)}`}
               </span>
               <Button size="sm" variant="ghost" disabled={uploading} onClick={cancelScrape}>
                 取消刮削

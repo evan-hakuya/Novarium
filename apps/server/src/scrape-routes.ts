@@ -231,7 +231,6 @@ const FIELDS = [
   "title",
   "author",
   "intro",
-  "tags",
   "cover",
   "genre",
   "subgenre",
@@ -357,17 +356,26 @@ export function createScrapeRoutes() {
     }
   });
 
-  // 写入所有者勾选的字段，并记下刮削来源。服务端按作品 ID 重新读取，不信任浏览器传来的值。
+  // 写入所有者选定的字段与标签，并记下每个用到的刮削源（ADR 0009）。
+  // body：refs 是每个刮削源的作品 ID；fields 是每个字段取自哪个源；tags 是逐个选定的标签及其来源。
+  // 服务端按作品 ID 重新读取各源（通常命中缓存），只写读到的值，不信任浏览器传来的值；不在该源标签里的标签忽略。
   app.post("/books/:bookId/scrape", async (c) => {
     const deps = c.get("deps");
     const { db, batch } = deps;
     const bookId = c.req.param("bookId");
-    const body = (await c.req.json().catch(() => null)) as { source?: unknown; ref?: unknown; fields?: unknown } | null;
-    const fields = Array.isArray(body?.fields) ? body.fields : null;
-    if (typeof body?.ref !== "string" || !fields || !fields.every((f) => FIELDS.includes(f as Field))) {
-      return c.json({ error: "invalid_body" }, 400);
-    }
-    const chosen = new Set(fields as Field[]);
+    const body = (await c.req.json().catch(() => null)) as { refs?: unknown; fields?: unknown; tags?: unknown } | null;
+    const refs = body?.refs && typeof body.refs === "object" ? (body.refs as Record<string, unknown>) : null;
+    const fields = body?.fields && typeof body.fields === "object" ? (body.fields as Record<string, unknown>) : null;
+    const tags = Array.isArray(body?.tags) ? (body.tags as { source?: unknown; tag?: unknown }[]) : null;
+    const valid =
+      refs &&
+      fields &&
+      tags &&
+      Object.keys(refs).length > 0 &&
+      Object.entries(refs).every(([id, ref]) => SOURCE_IDS.includes(id as ScrapeSourceId) && typeof ref === "string" && ref.length <= 200) &&
+      Object.entries(fields).every(([f, id]) => FIELDS.includes(f as Field) && typeof id === "string" && Object.hasOwn(refs, id)) &&
+      tags.every((t) => typeof t?.source === "string" && Object.hasOwn(refs, t.source) && typeof t.tag === "string");
+    if (!valid) return c.json({ error: "invalid_body" }, 400);
     const current = await db
       .select({ title: books.title, coverKey: books.coverKey, aliases: books.aliases })
       .from(books)
@@ -376,52 +384,73 @@ export function createScrapeRoutes() {
     if (!current) return c.json({ error: "not_found" }, 404);
     const sources = await getScrapeSources(deps);
     if (sources.length === 0) return c.json({ error: "scrape_not_configured" }, 409);
-    const source = sources.find((s) => s.id === body.source);
-    if (!source) return c.json({ error: "invalid_source" }, 400);
+    const used = Object.keys(refs).map((id) => sources.find((s) => s.id === id));
+    if (used.some((s) => !s)) return c.json({ error: "invalid_source" }, 400);
 
-    let scraped: ScrapedBook;
+    const read = new Map<ScrapeSourceId, ScrapedBook>();
     try {
-      scraped = await source.getBook(body.ref);
+      const got = await Promise.all((used as ScrapeSource[]).map((s) => s.getBook(refs[s.id] as string)));
+      (used as ScrapeSource[]).forEach((s, i) => read.set(s.id, got[i]!));
     } catch (error) {
       return scrapeErrorResponse(c, error);
     }
+    /** 字段 f 选定的刮削源读到的作品；没选时为 undefined。 */
+    const from = (f: Field) => read.get(fields[f] as ScrapeSourceId);
+    const value = <T,>(f: Field, get: (b: ScrapedBook) => T) => {
+      const b = from(f);
+      return b ? { v: get(b), daosearch: fields[f] === "daosearch" } : null;
+    };
 
     const now = new Date();
     // books 的 scrape_* 列与快照只记 DaoSearch（ADR 0009）：书源简介的 DaoSearch 署名、书库的平台筛选都靠它们。
     // 快照不逐项对比，每次从 DaoSearch 刮削都整体替换（#43）。
-    const set: Partial<typeof books.$inferInsert> =
-      source.id === "daosearch"
-        ? { scrapeSource: source.id, scrapeRef: scraped.ref, scrapeUrl: scraped.url, scrapedAt: now, updatedAt: now, snapshot: scraped.snapshot }
-        : { updatedAt: now };
-    const title = scraped.title?.trim();
-    if (chosen.has("title") && title) set.title = clip(title, MAX_TITLE_LENGTH);
-    if (chosen.has("author") && scraped.author?.trim()) set.author = clip(scraped.author.trim(), MAX_AUTHOR_LENGTH);
-    if (chosen.has("intro") && scraped.intro?.trim()) set.intro = clip(scraped.intro.trim(), MAX_INTRO_LENGTH);
-    if (chosen.has("genre") && scraped.genre?.trim()) set.genre = clip(scraped.genre.trim(), MAX_GENRE_LENGTH);
-    if (chosen.has("subgenre") && scraped.subgenre?.trim()) set.subgenre = clip(scraped.subgenre.trim(), MAX_GENRE_LENGTH);
-    if (chosen.has("status") && scraped.status) set.serialStatus = scraped.status;
-    if (chosen.has("aliases") && scraped.aliases.length > 0) {
+    const dao = read.get("daosearch");
+    const set: Partial<typeof books.$inferInsert> = dao
+      ? { scrapeSource: "daosearch", scrapeRef: dao.ref, scrapeUrl: dao.url, scrapedAt: now, updatedAt: now, snapshot: dao.snapshot }
+      : { updatedAt: now };
+    const text = (f: Field, get: (b: ScrapedBook) => string | null) => value(f, get)?.v?.trim() || null;
+    const title = text("title", (b) => b.title);
+    if (title) set.title = clip(title, MAX_TITLE_LENGTH);
+    const author = text("author", (b) => b.author);
+    if (author) set.author = clip(author, MAX_AUTHOR_LENGTH);
+    const intro = text("intro", (b) => b.intro);
+    if (intro) set.intro = clip(intro, MAX_INTRO_LENGTH);
+    const genre = text("genre", (b) => b.genre);
+    if (genre) set.genre = clip(genre, MAX_GENRE_LENGTH);
+    const subgenre = text("subgenre", (b) => b.subgenre);
+    if (subgenre) set.subgenre = clip(subgenre, MAX_GENRE_LENGTH);
+    const status = value("status", (b) => b.status)?.v;
+    if (status) set.serialStatus = status;
+    const aliases = value("aliases", (b) => b.aliases)?.v ?? [];
+    if (aliases.length > 0) {
       // 别名不含书名：既排除现在的书名，也排除这次写入的书名。
       const titles = new Set([current.title, set.title]);
-      set.aliases = mergeAliases(current.aliases, scraped.aliases.filter((alias) => !titles.has(alias.trim())));
+      set.aliases = mergeAliases(current.aliases, aliases.filter((alias) => !titles.has(alias.trim())));
     }
-    // 以下是只读字段：所有者不能编辑，勾选后按刮削结果整体替换；刮削结果为空时清空，避免留下源站已删除的旧值。
-    if (chosen.has("authorEn")) set.authorEn = scraped.authorEn?.trim() ? clip(scraped.authorEn.trim(), MAX_AUTHOR_LENGTH) : null;
-    if (chosen.has("wordCount")) set.sourceWordCount = scraped.wordCount;
-    if (chosen.has("released")) set.released = scraped.released;
-    if (chosen.has("sourceUpdatedAt")) {
-      const updatedAt = scraped.sourceUpdatedAt ? new Date(scraped.sourceUpdatedAt) : null;
+    // 以下是只读字段：所有者不能编辑，选定后按刮削结果整体替换。
+    // 结果为空时只有 DaoSearch 会清空（源站删了的旧值）；免密钥源本来就没有这些字段，空值不说明源站删了。
+    const readOnly = <T,>(f: Field, get: (b: ScrapedBook) => T | null, write: (v: T | null) => void) => {
+      const r = value(f, get);
+      const empty = r === null || r.v === null || (Array.isArray(r.v) && r.v.length === 0);
+      if (r && (!empty || r.daosearch)) write(empty ? null : r.v);
+    };
+    readOnly("authorEn", (b) => b.authorEn?.trim() || null, (v) => (set.authorEn = v ? clip(v, MAX_AUTHOR_LENGTH) : null));
+    readOnly("wordCount", (b) => b.wordCount, (v) => (set.sourceWordCount = v));
+    readOnly("released", (b) => b.released, (v) => (set.released = v));
+    readOnly("sourceUpdatedAt", (b) => b.sourceUpdatedAt, (v) => {
+      const updatedAt = v ? new Date(v) : null;
       set.sourceUpdatedAt = updatedAt && !Number.isNaN(updatedAt.getTime()) ? updatedAt : null;
-    }
-    if (chosen.has("facets")) set.facets = scraped.facets.length > 0 ? scraped.facets.slice(0, MAX_LIST_ITEMS) : null;
-    if (chosen.has("mature")) set.mature = scraped.mature;
-    if (chosen.has("sourceUrl")) set.sourceUrl = scraped.sourceUrl;
-    if (chosen.has("alsoOn")) set.alsoOn = scraped.alsoOn.length > 0 ? scraped.alsoOn.slice(0, MAX_LIST_ITEMS) : null;
+    });
+    readOnly("facets", (b) => b.facets, (v) => (set.facets = v ? v.slice(0, MAX_LIST_ITEMS) : null));
+    readOnly("mature", (b) => b.mature, (v) => (set.mature = v));
+    readOnly("sourceUrl", (b) => b.sourceUrl, (v) => (set.sourceUrl = v));
+    readOnly("alsoOn", (b) => b.alsoOn, (v) => (set.alsoOn = v ? v.slice(0, MAX_LIST_ITEMS) : null));
 
     const queries: BatchQuery[] = [];
     let stale: string[] = [];
-    if (chosen.has("cover") && scraped.coverUrl) {
-      const cover = await downloadCover(deps.fetch ?? fetch, scraped.coverUrl);
+    const coverUrl = value("cover", (b) => b.coverUrl)?.v;
+    if (coverUrl) {
+      const cover = await downloadCover(deps.fetch ?? fetch, coverUrl);
       if (!cover) return c.json({ error: "cover_download_failed" }, 502);
       const key = coverKey(bookId, crypto.randomUUID());
       await deps.storage.put(key, cover.bytes);
@@ -430,18 +459,21 @@ export function createScrapeRoutes() {
       stale = current.coverKey ? [current.coverKey] : [];
       queries.push(...staleFileEntries(db, stale));
     }
-    if (chosen.has("tags") && scraped.tags.length > 0) {
+    const picked = tags.filter((t) => read.get(t.source as ScrapeSourceId)?.tags.includes(t.tag as string)).map((t) => t.tag as string);
+    if (picked.length > 0) {
       const existing = await getTags(db, bookId);
-      const added = mergeTags(existing, scraped.tags).slice(existing.length);
+      const added = mergeTags(existing, picked).slice(existing.length);
       if (added.length > 0) queries.push(db.insert(bookTags).values(added.map((tag) => ({ bookId, tag }))));
     }
-    const record = { ref: scraped.ref, url: scraped.url, scrapedAt: now };
-    queries.push(
-      db
-        .insert(bookScrapeSources)
-        .values({ bookId, source: source.id, ...record })
-        .onConflictDoUpdate({ target: [bookScrapeSources.bookId, bookScrapeSources.source], set: record }),
-    );
+    for (const [source, scraped] of read) {
+      const record = { ref: scraped.ref, url: scraped.url, scrapedAt: now };
+      queries.push(
+        db
+          .insert(bookScrapeSources)
+          .values({ bookId, source, ...record })
+          .onConflictDoUpdate({ target: [bookScrapeSources.bookId, bookScrapeSources.source], set: record }),
+      );
+    }
     await batch([db.update(books).set(set).where(eq(books.id, bookId)), ...queries]);
     await deleteStaleFiles(deps, stale);
     return c.json({ ok: true });
