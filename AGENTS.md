@@ -22,7 +22,7 @@ Debug and accept Legado book sources against the local reader container. Verify 
 
 ### Scraping
 
-DaoSearch is the first scraping source (ADR 0006). Endpoints, costs, fields and terms are in `docs/agents/daosearch.md`.
+DaoSearch is the first scraping source (ADR 0006). Endpoints, costs, fields and terms are in `docs/agents/daosearch.md`; the keyless sources 阅评说 and 推书君 (ADR 0009) are in `docs/agents/scrape-sources.md`.
 
 ### AI review
 

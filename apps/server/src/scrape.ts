@@ -1,14 +1,14 @@
 // 刮削源接口（ADR 0006，GLOSSARY「刮削」「刮削源」）。
 // 调用方只依赖这里的类型；新增刮削源时新增一个实现，不改调用方。
 
-/** 已实现的刮削源。 */
-export type ScrapeSourceId = "daosearch";
+/** 已实现的刮削源：DaoSearch（ADR 0006）、阅评说与推书君（ADR 0009）。 */
+export type ScrapeSourceId = "daosearch" | "ypshuo" | "tuishujun";
 
 /** 搜索得到的候选作品。 */
 export interface ScrapeCandidate {
   /** 作品在刮削源中的 ID，交给 getBook 读取。对调用方是不透明的字符串。 */
   ref: string;
-  /** 作品在刮削源的页面，展示数据时附上（DaoSearch 条款要求）。 */
+  /** 作品在刮削源的页面，展示数据时附上（DaoSearch 条款要求）。推书君没有书页，源站链接也缺失时为空字符串。 */
   url: string;
   title: string | null;
   author: string | null;
@@ -97,8 +97,8 @@ export interface ScrapeSource {
   /** 只查本地缓存，不请求刮削源。 */
   searchStatus(query: string): Promise<CacheStatus>;
   bookStatus(ref: string): Promise<CacheStatus>;
-  /** 测试连接：确认密钥有效并返回当天用量，不消耗点数。 */
-  check(): Promise<ScrapeQuota>;
+  /** 测试连接：确认密钥有效并返回当天用量，不消耗点数。只有需要密钥的刮削源（DaoSearch）有。 */
+  check?(): Promise<ScrapeQuota>;
 }
 
 /** 刮削源响应的缓存。key 由刮削源决定；fetchedAt 是最近一次从刮削源取得或验证的时间（毫秒）。 */
