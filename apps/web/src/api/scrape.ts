@@ -1,10 +1,16 @@
 import { ApiError, describeError, request, type Released, type ScrapeSnapshot } from "./books";
 
-/** 刮削的状态（ADR 0006）。configured：已填写 DaoSearch 密钥；keyHint：密钥的前后几位。 */
+export type ScrapeSourceId = "daosearch" | "ypshuo" | "tuishujun";
+
+/** 刮削源的显示名（ADR 0006、0009）。 */
+export const sourceNames: Record<ScrapeSourceId, string> = { daosearch: "DaoSearch", ypshuo: "阅评说", tuishujun: "推书君" };
+
+/** 刮削的状态。configured：已填写 DaoSearch 密钥；keyHint：密钥的前后几位；sources：全部刮削源，按优先级排列，available 为 false 表示还不能启用。 */
 export interface ScrapeStatus {
   configured: boolean;
   source: "daosearch";
   keyHint: string | null;
+  sources: { id: ScrapeSourceId; enabled: boolean; available: boolean }[];
 }
 
 /** 刮削源当天的用量。 */
@@ -23,6 +29,13 @@ export const saveScrapeKey = (key: string) =>
     method: "PUT",
     headers: { "content-type": "application/json" },
     body: JSON.stringify({ key }),
+  });
+
+export const saveScrapeSources = (sources: { id: ScrapeSourceId; enabled: boolean }[]) =>
+  request<ScrapeStatus>("/api/admin/settings/scrape/sources", {
+    method: "PUT",
+    headers: { "content-type": "application/json" },
+    body: JSON.stringify({ sources: sources.map(({ id, enabled }) => ({ id, enabled })) }),
   });
 
 export const clearScrapeKey = () => request<ScrapeStatus>("/api/admin/settings/scrape", { method: "DELETE" });

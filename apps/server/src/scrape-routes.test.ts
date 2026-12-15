@@ -1,8 +1,14 @@
 import { beforeEach, describe, expect, it, vi } from "vitest";
-import { maskKey } from "./scrape-routes";
+import { maskKey, parseSourceOrder } from "./scrape-routes";
 import { createTestApp, ownerCookieHeader } from "./test-app";
 
 const KEY = "ds_test_0123456789abcdef";
+/** 默认的刮削源列表；DaoSearch 有密钥才可用。 */
+const sources = (key: boolean) => [
+  { id: "daosearch", enabled: true, available: key },
+  { id: "ypshuo", enabled: true, available: true },
+  { id: "tuishujun", enabled: true, available: true },
+];
 
 describe("刮削设置", () => {
   let responses: Response[];
@@ -32,7 +38,7 @@ describe("刮削设置", () => {
   });
 
   it("未填写密钥时为未配置，测试连接返回 409", async () => {
-    expect(await (await call("GET", "")).json()).toEqual({ configured: false, source: "daosearch", keyHint: null });
+    expect(await (await call("GET", "")).json()).toEqual({ configured: false, source: "daosearch", keyHint: null, sources: sources(false) });
     expect((await call("POST", "/check")).status).toBe(409);
     expect(sent).toHaveLength(0);
   });
@@ -42,13 +48,13 @@ describe("刮削设置", () => {
     expect(res.status).toBe(200);
     const text = await res.text();
     expect(text).not.toContain(KEY);
-    expect(JSON.parse(text)).toEqual({ configured: true, source: "daosearch", keyHint: "ds_t…cdef" });
+    expect(JSON.parse(text)).toEqual({ configured: true, source: "daosearch", keyHint: "ds_t…cdef", sources: sources(true) });
 
     res = await call("PUT", "", { key: "ds_other_key_9999" });
     expect(((await res.json()) as { keyHint: string }).keyHint).toBe("ds_o…9999");
 
     res = await call("DELETE", "");
-    expect(await res.json()).toEqual({ configured: false, source: "daosearch", keyHint: null });
+    expect(await res.json()).toEqual({ configured: false, source: "daosearch", keyHint: null, sources: sources(false) });
   });
 
   it("拒绝空密钥与含空白的密钥", async () => {
@@ -85,8 +91,32 @@ describe("刮削设置", () => {
     warn.mockRestore();
   });
 
+  it("保存刮削源的顺序与启用状态，拒绝不完整或重复的列表", async () => {
+    const order = [
+      { id: "tuishujun", enabled: true },
+      { id: "daosearch", enabled: false },
+      { id: "ypshuo", enabled: true },
+    ];
+    let res = await call("PUT", "/sources", { sources: order });
+    expect(res.status).toBe(200);
+    expect(((await res.json()) as { sources: unknown }).sources).toEqual(order.map((s) => ({ ...s, available: s.id !== "daosearch" })));
+    expect(((await (await call("GET", "")).json()) as { sources: { id: string }[] }).sources.map((s) => s.id)).toEqual(["tuishujun", "daosearch", "ypshuo"]);
+    for (const bad of [order.slice(0, 2), [order[0], order[0], order[2]], [...order.slice(0, 2), { id: "x", enabled: true }], [{ id: "ypshuo", enabled: "yes" }, ...order.slice(0, 2)]]) {
+      expect((await call("PUT", "/sources", { sources: bad })).status).toBe(400);
+    }
+    expect((await call("PUT", "/sources", {})).status).toBe(400);
+  });
+
   it("需要所有者登录", async () => {
     expect((await app.fetchApi("/api/admin/settings/scrape")).status).toBe(401);
+  });
+
+  it("保存的列表缺项时按默认值补在最后", () => {
+    expect(parseSourceOrder([{ id: "tuishujun", enabled: false }, { id: "old", enabled: true }]).map((s) => `${s.id}:${s.enabled}`)).toEqual([
+      "tuishujun:false",
+      "daosearch:true",
+      "ypshuo:true",
+    ]);
   });
 
   it("太短的密钥全部隐藏", () => {

@@ -1974,3 +1974,30 @@ test("restores unsaved edits after a reload, clears them on import, and confirms
   await expect(page.getByText("1 章 · 整理后")).toBeVisible({ timeout: 60_000 });
   await expect(offer).toHaveCount(0);
 });
+
+test("settings enable and order the scrape sources (#306)", async ({ page }) => {
+  await login(page);
+  await page.goto("/settings");
+  const list = page.getByRole("list", { name: "刮削源（按优先级）" });
+  const names = async () => (await list.getByRole("listitem").allInnerTexts()).map((t) => t.split("\n")[0]!.replace("填写密钥后可启用", ""));
+  await expect(list.getByRole("listitem")).toHaveCount(3);
+  await expect.poll(names).toEqual(["DaoSearch", "阅评说", "推书君"]);
+  await expect(list).toContainText("填写密钥后可启用");
+  // 没有密钥时 DaoSearch 不能勾选；另外两个默认启用。
+  await expect(page.getByRole("checkbox", { name: /DaoSearch/ })).toBeDisabled();
+  await expect(page.getByRole("checkbox", { name: "阅评说" })).toBeChecked();
+  // 按钮排序：焦点留在按钮上；拖动排序；停用；刷新后保留。
+  const down = page.getByRole("button", { name: "下移 阅评说" });
+  await down.click();
+  await expect(down).toBeFocused();
+  await expect(down).toHaveAttribute("aria-disabled", "true");
+  await list.getByRole("listitem").filter({ hasText: "阅评说" }).locator("[draggable]").dragTo(list.getByRole("listitem").first());
+  await page.getByRole("checkbox", { name: "推书君" }).click();
+  await page.reload();
+  await expect.poll(names).toEqual(["阅评说", "DaoSearch", "推书君"]);
+  await expect(page.getByRole("checkbox", { name: "推书君" })).not.toBeChecked();
+  // 恢复默认，不影响其他测试。
+  await page.getByRole("checkbox", { name: "推书君" }).click();
+  await page.getByRole("button", { name: "下移 阅评说" }).click();
+  await expect(page.getByRole("button", { name: "上移 DaoSearch" })).toHaveAttribute("aria-disabled", "true");
+});
