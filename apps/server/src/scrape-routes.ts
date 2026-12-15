@@ -65,7 +65,12 @@ export function parseSourceOrder(value: unknown): { id: ScrapeSourceId; enabled:
     ? value.filter((s): s is { id: ScrapeSourceId; enabled: boolean } => SOURCE_IDS.includes(s?.id) && typeof s?.enabled === "boolean")
     : [];
   const seen = new Set<ScrapeSourceId>();
-  const order = saved.filter((s) => !seen.has(s.id) && seen.add(s.id)).map(({ id, enabled }) => ({ id, enabled }));
+  const order: { id: ScrapeSourceId; enabled: boolean }[] = [];
+  for (const { id, enabled } of saved) {
+    if (seen.has(id)) continue;
+    seen.add(id);
+    order.push({ id, enabled });
+  }
   return [...order, ...DEFAULT_SCRAPE_SOURCES.filter((s) => !seen.has(s.id))];
 }
 
@@ -79,7 +84,6 @@ async function getScrapeStatus(db: AppDeps["db"]): Promise<ScrapeStatus> {
   const sources = (await readSourceOrder(db)).map((s) => ({ ...s, available: s.id !== "daosearch" || !!key }));
   return { configured: !!key, source: "daosearch", keyHint: key ? maskKey(key) : null, sources };
 }
-
 
 /** 当前的刮削源；没有密钥时为 null。 */
 export async function getScrapeSource(deps: AppDeps) {

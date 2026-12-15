@@ -60,7 +60,7 @@ export function ScrapeSettingsCard() {
       <CardHeader>
         <CardTitle>刮削</CardTitle>
         <CardDescription>
-          从外部数据站读取书名、作者、简介、标签与封面。刮削时同时搜索所有启用的刮削源，排在前面的优先。阅评说与推书君不需要密钥；DaoSearch 需要在它的开发者页生成 API 密钥，按次消耗点数。
+          从外部数据站读取书名、作者、简介、标签与封面。下面可以设置刮削源的启用与优先级。DaoSearch 需要在它的开发者页生成 API 密钥，按次消耗点数；目前刮削只使用 DaoSearch，没有密钥时不显示刮削功能。
         </CardDescription>
       </CardHeader>
       <CardContent className="flex flex-col gap-4">
@@ -155,9 +155,17 @@ function SourceOrder({ sources }: { sources: Sources }) {
   const queryClient = useQueryClient();
   const [dragging, setDragging] = useState<number | null>(null);
   const save = useMutation({
+    mutationKey: ["scrape-sources"],
     mutationFn: saveScrapeSources,
-    onMutate: (next) => queryClient.setQueryData<ScrapeStatus>(scrapeStatusQueryKey, (old) => old && { ...old, sources: next as Sources }),
-    onSuccess: (next) => queryClient.setQueryData(scrapeStatusQueryKey, next),
+    onMutate: async (next) => {
+      // 先取消在途的读取，免得旧响应把刚排好的顺序盖回去。
+      await queryClient.cancelQueries({ queryKey: scrapeStatusQueryKey });
+      queryClient.setQueryData<ScrapeStatus>(scrapeStatusQueryKey, (old) => old && { ...old, sources: next as Sources });
+    },
+    // 连续点击时只认最后一次保存的结果。
+    onSuccess: (next) => {
+      if (queryClient.isMutating({ mutationKey: ["scrape-sources"] }) <= 1) queryClient.setQueryData(scrapeStatusQueryKey, next);
+    },
     // 保存失败时重新读取，界面回到服务端的顺序。
     onError: () => queryClient.invalidateQueries({ queryKey: scrapeStatusQueryKey }),
   });
