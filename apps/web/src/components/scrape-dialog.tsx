@@ -110,13 +110,20 @@ function ScrapeFlow({ target, onApply, onDone }: FlowProps) {
   });
   // 只有 DaoSearch 消耗点数；没有启用它时不提示。
   const searchCost = active.includes("daosearch") ? (inBrowser ? "fresh" : searchStatus.data) : null;
-  /** 候选详情的缓存状态：浏览器已读过的详情不再请求。 */
   /** 候选详情的缓存状态：浏览器已读过的详情不再请求。只有 DaoSearch 消耗点数。 */
   const detailCost = (c: ScrapeCandidate) =>
     c.source !== "daosearch" ? undefined : queryClient.getQueryData(scrapeBookQueryKey(c.source, c.ref)) ? "fresh" : c.cached;
 
   // 刮削源状态读到之前不知道该不该直接读取保存的作品。
-  if (!status.data && target.scrapes?.length) return <DialogTitle>刮削</DialogTitle>;
+  if (status.isPending && target.scrapes?.length) return <DialogTitle>刮削</DialogTitle>;
+  if (status.isError) {
+    return (
+      <>
+        <DialogTitle>刮削</DialogTitle>
+        <DialogDescription>{scrapeFailureReason(status.error)}</DialogDescription>
+      </>
+    );
+  }
   if (rescrape && saved) {
     const candidate: ScrapeCandidate = {
       source: saved.source,
@@ -184,37 +191,37 @@ function ScrapeFlow({ target, onApply, onDone }: FlowProps) {
             // 打开一组时读取优先级最高的源（组内第一个）。
             const result = hits[0]!;
             return (
-            <li key={`${result.source}:${result.ref}`}>
-              <button type="button" className="flex w-full gap-3 p-3 text-left hover:bg-muted" onClick={() => setPicked(result)}>
-                <RemoteCover url={hits.find((h) => h.coverUrl)?.coverUrl ?? null} title={result.title} />
-                <div className="flex min-w-0 flex-col gap-1">
-                  <span className="font-medium">{result.title ?? "（无书名）"}</span>
-                  <span className="text-sm text-muted-foreground">
-                    {result.author ?? "佚名"}
-                    {target.author.trim() && result.author?.trim() === target.author.trim() && (
-                      <Badge variant="secondary" className="ml-2">
-                        作者一致
-                      </Badge>
-                    )}
-                  </span>
-                  <span className="text-xs text-muted-foreground">
-                    {platformName(hits.find((h) => h.platform)?.platform ?? "")}
-                    {detailCost(result) && detailCost(result) !== "none" && (
-                      <Badge variant="outline" className="ml-2">
-                        详情{costText(detailCost(result)!, DETAIL_POINTS)}
-                      </Badge>
-                    )}
-                  </span>
-                  <span className="flex flex-wrap gap-1" aria-label="刮削源">
-                    {hits.map((h) => (
-                      <Badge key={h.source} variant="outline">
-                        {sourceNames[h.source]}
-                      </Badge>
-                    ))}
-                  </span>
-                </div>
-              </button>
-            </li>
+              <li key={`${result.source}:${result.ref}`}>
+                <button type="button" className="flex w-full gap-3 p-3 text-left hover:bg-muted" onClick={() => setPicked(result)}>
+                  <RemoteCover url={hits.find((h) => h.coverUrl)?.coverUrl ?? null} title={result.title} />
+                  <div className="flex min-w-0 flex-col gap-1">
+                    <span className="font-medium">{result.title ?? "（无书名）"}</span>
+                    <span className="text-sm text-muted-foreground">
+                      {result.author ?? "佚名"}
+                      {target.author.trim() && result.author?.trim() === target.author.trim() && (
+                        <Badge variant="secondary" className="ml-2">
+                          作者一致
+                        </Badge>
+                      )}
+                    </span>
+                    <span className="text-xs text-muted-foreground">
+                      {platformName(hits.find((h) => h.platform)?.platform ?? "")}
+                      {detailCost(result) && detailCost(result) !== "none" && (
+                        <Badge variant="outline" className="ml-2">
+                          详情{costText(detailCost(result)!, DETAIL_POINTS)}
+                        </Badge>
+                      )}
+                    </span>
+                    <span className="flex flex-wrap gap-1" aria-label="刮削源">
+                      {hits.map((h) => (
+                        <Badge key={h.source} variant="outline">
+                          {sourceNames[h.source]}
+                        </Badge>
+                      ))}
+                    </span>
+                  </div>
+                </button>
+              </li>
             );
           })}
         </ul>
@@ -322,7 +329,7 @@ function ScrapeCompare({ target, onApply, onDone, scraped, rescrape, onBack }: D
     alsoOn: !target.alsoOn?.length,
   };
   // 只读字段勾选后按刮削结果替换：刮削结果为空而现有值不为空时，也可以勾选，用来清空源站已删除的值。
-  // 只读字段由 DaoSearch 写入，只有 DaoSearch 的结果能清空它们。
+  // 任何刮削源有值的只读字段都能写入；清空只认 DaoSearch：免密钥源本来就没有这些字段，空值不说明源站删了。
   const fromDaoSearch = scraped.source === "daosearch";
   const available = Object.fromEntries(
     (Object.keys(scrapedHas) as ScrapeField[]).map((f) => [f, scrapedHas[f] || (fromDaoSearch && READ_ONLY_FIELDS.has(f) && !empty[f])]),

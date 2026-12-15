@@ -42,7 +42,7 @@ const refs = (groups: ScrapeHit[][]) => groups.map((g) => g.map((h) => `${h.sour
 
 describe("刮削写入的纯函数", () => {
   it("书名与作者规范化：全角半角、空白、括号、大小写", () => {
-    expect(normalizeName(" 【诡秘】之主 ")).toBe(normalizeName("诡秘之主"));
+    expect(normalizeName(" 【孤灯】集 ")).toBe(normalizeName("孤灯集"));
     expect(normalizeName("ＡＢＣ 书")).toBe("abc书");
     expect(normalizeName(null)).toBe("");
   });

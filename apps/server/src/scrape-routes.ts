@@ -4,7 +4,7 @@ import type { AppDeps } from "./app";
 import type { BatchQuery } from "./books";
 import { createDaoSearchSource, DAOSEARCH_USER_AGENT } from "./daosearch";
 import { books, bookScrapeSources, bookTags, settings } from "./db/schema";
-import { createTuishujunSource, createYpshuoSource } from "./free-sources";
+import { createTuishujunSource, createYpshuoSource, FREE_SOURCE_TIMEOUT_MS } from "./free-sources";
 import {
   deleteStaleFiles,
   getTags,
@@ -92,7 +92,7 @@ export async function getDaoSearchSource(deps: AppDeps) {
   return key ? createDaoSearchSource(key, deps.fetch, { cache: createDbScrapeCache(deps.db) }) : null;
 }
 
-/** 启用且可用的刮削源，按优先级排列。 */
+/** 启用且可用的刮削源，按优先级排列。各源超时一样（8 秒），聚合搜索最多等这么久（ADR 0009）。 */
 export async function getScrapeSources(deps: AppDeps): Promise<ScrapeSource[]> {
   const key = await readKey(deps.db);
   const cache = createDbScrapeCache(deps.db);
@@ -100,15 +100,13 @@ export async function getScrapeSources(deps: AppDeps): Promise<ScrapeSource[]> {
   for (const { id, enabled } of await readSourceOrder(deps.db)) {
     if (!enabled) continue;
     if (id === "daosearch") {
-      if (key) list.push(createDaoSearchSource(key, deps.fetch, { cache }));
+      if (key) list.push(createDaoSearchSource(key, deps.fetch, { cache, timeoutMs: FREE_SOURCE_TIMEOUT_MS }));
     } else if (id === "ypshuo") list.push(createYpshuoSource(deps.fetch, { cache }));
     else list.push(createTuishujunSource(deps.fetch, { cache }));
   }
   return list;
 }
 
-/** 按 ID 取启用且可用的刮削源；没有时为 undefined。 */
-const findSource = async (deps: AppDeps, id: unknown) => (await getScrapeSources(deps)).find((s) => s.id === id);
 
 /** 把 ScrapeError 转成统一的响应：502 scrape_unavailable，带 kind 与 retryAfterSeconds。 */
 export function scrapeErrorResponse(c: Context<Env>, error: unknown) {
@@ -322,9 +320,11 @@ export function createScrapeRoutes() {
             results.map(async (r) => ({ ...r, source: source.id, cached: await source.bookStatus(r.ref).catch(() => "none" as const) })),
           );
         } catch (error) {
-          if (!(error instanceof ScrapeError)) throw error;
-          console.warn(JSON.stringify({ message: "scrape search failed", source: source.id, kind: error.kind, detail: error.message.slice(0, 200) }));
-          failures.push({ source: source.id, kind: error.kind });
+          // 意外的异常（例如解析出错）也只算这个源失败，不拖垮整次搜索。
+          if (error instanceof ScrapeError) {
+            console.warn(JSON.stringify({ message: "scrape search failed", source: source.id, kind: error.kind, detail: error.message.slice(0, 200) }));
+          } else console.error("scrape search crashed", source.id, error);
+          failures.push({ source: source.id, kind: error instanceof ScrapeError ? error.kind : "unavailable" });
           return [];
         }
       }),
@@ -346,9 +346,9 @@ export function createScrapeRoutes() {
   app.get("/scrape/books", async (c) => {
     const ref = (c.req.query("ref") ?? "").trim();
     if (!ref || ref.length > 200) return c.json({ error: "invalid_ref" }, 400);
-    const deps = c.get("deps");
-    if ((await getScrapeSources(deps)).length === 0) return c.json({ error: "scrape_not_configured" }, 409);
-    const source = await findSource(deps, c.req.query("source"));
+    const sources = await getScrapeSources(c.get("deps"));
+    if (sources.length === 0) return c.json({ error: "scrape_not_configured" }, 409);
+    const source = sources.find((s) => s.id === c.req.query("source"));
     if (!source) return c.json({ error: "invalid_source" }, 400);
     try {
       return c.json({ book: { ...(await source.getBook(ref)), source: source.id } });
@@ -374,8 +374,9 @@ export function createScrapeRoutes() {
       .where(eq(books.id, bookId))
       .get();
     if (!current) return c.json({ error: "not_found" }, 404);
-    if ((await getScrapeSources(deps)).length === 0) return c.json({ error: "scrape_not_configured" }, 409);
-    const source = await findSource(deps, body.source);
+    const sources = await getScrapeSources(deps);
+    if (sources.length === 0) return c.json({ error: "scrape_not_configured" }, 409);
+    const source = sources.find((s) => s.id === body.source);
     if (!source) return c.json({ error: "invalid_source" }, 400);
 
     let scraped: ScrapedBook;
