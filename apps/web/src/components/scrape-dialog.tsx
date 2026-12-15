@@ -1,6 +1,6 @@
 import { useEffect, useState, type ReactNode } from "react";
 import { useMutation, useQueries, useQuery, useQueryClient } from "@tanstack/react-query";
-import { Check } from "lucide-react";
+import { Check, LoaderCircle } from "lucide-react";
 import type { BookDescription } from "@/api/books";
 import {
   activeSources,
@@ -155,6 +155,7 @@ function ScrapeFlow({ target, onApply, onDone }: FlowProps) {
       />
     );
   }
+  // 搜索结果不过期（SCRAPE_STALE_MS），不会在后台重新拉取；isFetching 只在主动搜索或失败后重试时为真。
   const searching = search.isFetching;
   const groups = search.data?.groups;
   const failures = search.data?.failures ?? [];
@@ -184,15 +185,16 @@ function ScrapeFlow({ target, onApply, onDone }: FlowProps) {
       </form>
       {pending === query.trim() && searchCost && <p className="-mt-2 text-xs text-muted-foreground">本次搜索：{costText(searchCost, SEARCH_POINTS)}</p>}
       {search.isError && <p className="text-sm text-destructive">{scrapeFailureReason(search.error)}</p>}
-      {failures.length > 0 && (
+      {searching && <Loading>正在搜索{active.map((id) => sourceNames[id]).join("、")}…</Loading>}
+      {!searching && failures.length > 0 && (
         <p className="text-sm text-destructive">
           {failures.map((f) => `${sourceNames[f.source]}：${scrapeKindText(f.kind)}`).join("；")}。其他刮削源的结果照常显示。
         </p>
       )}
-      {groups?.length === 0 && failures.length === 0 && (
+      {!searching && groups?.length === 0 && failures.length === 0 && (
         <p className="text-sm text-muted-foreground">没有找到结果。换个关键词，或粘贴书页链接试试。</p>
       )}
-      {groups && groups.length > 0 && (
+      {!searching && groups && groups.length > 0 && (
         <ul className="flex flex-col divide-y rounded-lg border">
           {groups.map((hits) => {
             // 打开一组时读取优先级最高的源（组内第一个）。
@@ -237,6 +239,16 @@ function ScrapeFlow({ target, onApply, onDone }: FlowProps) {
   );
 }
 
+/** 读取中的提示：转圈图标加文字，读屏会播报（role="status"）。 */
+function Loading({ children }: { children: ReactNode }) {
+  return (
+    <p role="status" className="flex items-center gap-2 py-2 text-sm text-muted-foreground">
+      <LoaderCircle className="size-4 animate-spin motion-reduce:animate-none" aria-hidden />
+      {children}
+    </p>
+  );
+}
+
 /** 刮削源的封面直接从刮削源加载，不发送来源页地址。 */
 function RemoteCover({ url, title, className = "h-20 w-14" }: { url: string | null; title: string | null; className?: string }) {
   return (
@@ -275,12 +287,9 @@ function ScrapeDetail({ group, ...props }: DetailProps & { group: ScrapeCandidat
       <DialogDescription>
         {gone
           ? `${sourceNames[top.source]}上已经没有这部作品。书的现有数据保留不变；可以重新搜索，换成另一部作品。`
-          : detail.isError
-            ? scrapeFailureReason(detail.error)
-            : rescrape
-              ? "按上次刮削的作品读取最新数据…"
-              : "读取详情中…"}
+          : detail.isError && scrapeFailureReason(detail.error)}
       </DialogDescription>
+      {detail.isPending && <Loading>{rescrape ? "按上次刮削的作品读取最新数据…" : `读取${sourceNames[top.source]}的详情中…`}</Loading>}
       <div className="flex justify-end">
         <Button variant="ghost" onClick={onBack}>
           {rescrape ? "重新搜索" : "返回结果"}
@@ -435,9 +444,8 @@ function ScrapeCompare({ target, onApply, onDone, group, first, rescrape, onBack
       <>
         <DialogTitle>对比并写入</DialogTitle>
         {switcher}
-        <DialogDescription>
-          {viewQuery?.isError ? scrapeFailureReason(viewQuery.error) : `读取${sourceNames[view]}的详情中…`}
-        </DialogDescription>
+        <DialogDescription>{viewQuery?.isError && scrapeFailureReason(viewQuery.error)}</DialogDescription>
+        {!viewQuery?.isError && <Loading>读取{sourceNames[view]}的详情中…</Loading>}
         <div className="flex justify-end">
           <Button variant="ghost" onClick={onBack}>
             {rescrape ? "重新搜索" : "返回结果"}

@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { createTuishujunSource, createYpshuoSource, FREE_BOOK_CACHE_MS, plainText, platformCode } from "./free-sources";
+import { createTuishujunSource, createYpshuoSource, FREE_BOOK_CACHE_MS, hedgedFetch, plainText, platformCode } from "./free-sources";
 import { ScrapeError, type ScrapeCache } from "./scrape";
 
 // 假的 fetch 与内存缓存；数据是编的，字段格式照 2026-12-15 实测的响应。
@@ -164,5 +164,71 @@ describe("helpers", () => {
     expect(plainText("  ")).toBeNull();
     expect(platformCode("起点中文网")).toBe("qidian");
     expect(platformCode("某站")).toBe("某站");
+  });
+});
+
+describe("hedgedFetch", () => {
+  /** 第 i 次请求的行为：数字为多少毫秒后回应，"hang" 为一直不回（直到被取消），"fail" 为立即出错。 */
+  function scripted(plan: (number | "hang" | "fail" | "503")[]) {
+    const calls: { aborted: () => boolean }[] = [];
+    const doFetch = ((_url: string, init: RequestInit) => {
+      const step = plan[calls.length] ?? "hang";
+      const signal = init.signal!;
+      const n = calls.length;
+      calls.push({ aborted: () => signal.aborted });
+      return new Promise<Response>((resolve, reject) => {
+        signal.addEventListener("abort", () => reject(signal.reason));
+        if (step === "fail") reject(new TypeError("connect failed"));
+        else if (step === "503") resolve(new Response("down", { status: 503 }));
+        else if (step !== "hang") setTimeout(() => resolve(new Response(String(n))), step);
+      });
+    }) as unknown as typeof fetch;
+    return { calls, doFetch };
+  }
+
+  it("第一个请求迟迟不回时再发一个，先回来的胜出，其余取消", async () => {
+    const { calls, doFetch } = scripted(["hang", 5]);
+    const res = await hedgedFetch(doFetch, "https://x", {}, 1000, [20, 60]);
+    expect(await res.text()).toBe("1");
+    expect(calls).toHaveLength(2);
+    expect(calls[0]!.aborted()).toBe(true);
+  });
+
+  it("第一个请求及时回来时只发一次", async () => {
+    const { calls, doFetch } = scripted([5]);
+    expect(await (await hedgedFetch(doFetch, "https://x", {}, 1000, [50])).text()).toBe("0");
+    await new Promise((r) => setTimeout(r, 80));
+    expect(calls).toHaveLength(1);
+  });
+
+  it("出错时立即发下一个；都失败时抛出最后的错误", async () => {
+    const { calls, doFetch } = scripted(["fail", "fail", "fail"]);
+    await expect(hedgedFetch(doFetch, "https://x", {}, 1000, [500, 900])).rejects.toThrow("connect failed");
+    expect(calls).toHaveLength(3);
+  });
+
+  it("总时长到了就超时", async () => {
+    const { calls, doFetch } = scripted(["hang", "hang"]);
+    await expect(hedgedFetch(doFetch, "https://x", {}, 60, [20])).rejects.toMatchObject({ name: "TimeoutError" });
+    expect(calls.every((c) => c.aborted())).toBe(true);
+  });
+
+  it("第一个出错后，对冲的请求成功", async () => {
+    const { doFetch } = scripted(["fail", 5]);
+    expect(await (await hedgedFetch(doFetch, "https://x", {}, 1000, [500])).text()).toBe("1");
+  });
+
+  it("还有在途请求时，非 2xx 的响应不抢先胜出", async () => {
+    const { doFetch } = scripted([40, "503"]);
+    expect(await (await hedgedFetch(doFetch, "https://x", {}, 1000, [10])).text()).toBe("0");
+  });
+
+  it("不理会取消信号的 doFetch 也按总时长超时；同步抛错按出错处理", async () => {
+    const stuck = (() => new Promise(() => {})) as unknown as typeof fetch;
+    await expect(hedgedFetch(stuck, "https://x", {}, 30, [10])).rejects.toMatchObject({ name: "TimeoutError" });
+    const throws = (() => {
+      throw new TypeError("bad url");
+    }) as unknown as typeof fetch;
+    await expect(hedgedFetch(throws, "https://x", {}, 1000, [500])).rejects.toThrow("bad url");
   });
 });

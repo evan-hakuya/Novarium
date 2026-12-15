@@ -22,8 +22,15 @@ const EMPTY_SNAPSHOT: ScrapeSnapshot = {
   refreshedAt: null,
 };
 
+/**
+ * 对冲重试的发起时间（毫秒）：前面的请求到这时还没回，就再发一个，谁先回来用谁（#313）。
+ * 从 Workers 边缘请求阅评说时，建连接偶尔丢包，按 1、2、4 秒退避重传，单个请求会拖到 8 秒以上。
+ */
+export const FREE_HEDGE_MS = [1_500, 3_500];
+
 export interface FreeSourceOptions {
   timeoutMs?: number;
+  hedgeMs?: number[];
   cache?: ScrapeCache;
   now?: () => number;
 }
@@ -79,7 +86,7 @@ export function plainText(html: unknown): string | null {
  * 两种都不写缓存。HTTP 404 当作接口不可用（两站用响应体表示「不存在」）。
  */
 function cachedJson(name: string, doFetch: typeof fetch, options: FreeSourceOptions) {
-  const { timeoutMs = FREE_SOURCE_TIMEOUT_MS, cache, now = Date.now } = options;
+  const { timeoutMs = FREE_SOURCE_TIMEOUT_MS, hedgeMs = FREE_HEDGE_MS, cache, now = Date.now } = options;
   const key = (url: string) => `${name}:${url}`;
   return {
     async get<T>(url: string, maxAgeMs: number, parse: (body: unknown) => T | undefined): Promise<T> {
@@ -93,10 +100,7 @@ function cachedJson(name: string, doFetch: typeof fetch, options: FreeSourceOpti
       }
       let res: Response;
       try {
-        res = await doFetch(url, {
-          headers: { "user-agent": USER_AGENT, accept: "application/json" },
-          signal: AbortSignal.timeout(timeoutMs),
-        });
+        res = await hedgedFetch(doFetch, url, { headers: { "user-agent": USER_AGENT, accept: "application/json" } }, timeoutMs, hedgeMs);
       } catch (error) {
         throw new ScrapeError("network", isTimeout(error) ? `${name} timed out after ${timeoutMs} ms` : `${name}: ${String(error)}`);
       }
@@ -126,6 +130,80 @@ function cachedJson(name: string, doFetch: typeof fetch, options: FreeSourceOpti
       return !entry ? "none" : now() - entry.fetchedAt < maxAgeMs ? "fresh" : "stale";
     },
   };
+}
+
+/**
+ * 对冲请求：先发一个，到 hedgeMs 的每个时间点还没有回应就再发一个；第一个回应胜出，其余取消。
+ * 总时长不超过 timeoutMs（响应体也在这个时限内读完）。某次请求出错而没有其他在途请求时，立即发下一个；都失败时抛出最后的错误。
+ * 还有其他在途请求时，非 2xx 的响应按出错处理，不抢先胜出。
+ */
+export function hedgedFetch(doFetch: typeof fetch, url: string, init: RequestInit, timeoutMs: number, hedgeMs: number[]): Promise<Response> {
+  const total = AbortSignal.timeout(timeoutMs);
+  return new Promise<Response>((resolve, reject) => {
+    const controllers: AbortController[] = [];
+    const timers: ReturnType<typeof setTimeout>[] = [];
+    let settled = false;
+    let pending = 0;
+    let next = 0;
+    const finish = (winner: AbortController | null) => {
+      settled = true;
+      timers.forEach(clearTimeout);
+      for (const c of controllers) if (c !== winner) c.abort();
+    };
+    total.addEventListener(
+      "abort",
+      () => {
+        if (settled) return;
+        finish(null);
+        reject(total.reason);
+      },
+      { once: true },
+    );
+    const fail = (error: unknown) => {
+      pending--;
+      if (settled || pending > 0) return;
+      if (next < hedgeMs.length && !total.aborted) {
+        clearTimeout(timers[next]!);
+        next++;
+        start();
+        return;
+      }
+      finish(null);
+      reject(error);
+    };
+    const start = () => {
+      if (settled || total.aborted) return;
+      const c = new AbortController();
+      controllers.push(c);
+      pending++;
+      // 包一层 Promise：doFetch 同步抛错也走 fail。
+      Promise.resolve()
+        .then(() => doFetch(url, { ...init, signal: AbortSignal.any([total, c.signal]) }))
+        .then(
+          (res) => {
+            if (settled) return;
+            if (!res.ok && pending > 1) {
+              void res.body?.cancel();
+              fail(new Error(`HTTP ${res.status}`));
+              return;
+            }
+            finish(c);
+            resolve(res);
+          },
+          fail,
+        );
+    };
+    hedgeMs.forEach((ms, i) =>
+      timers.push(
+        setTimeout(() => {
+          if (next > i) return;
+          next = i + 1;
+          start();
+        }, ms),
+      ),
+    );
+    start();
+  });
 }
 
 function book(candidate: ScrapeCandidate, rest: Partial<ScrapedBook>): ScrapedBook {
