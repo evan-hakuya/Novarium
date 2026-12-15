@@ -60,7 +60,7 @@ export function ScrapeSettingsCard() {
       <CardHeader>
         <CardTitle>刮削</CardTitle>
         <CardDescription>
-          从外部数据站读取书名、作者、简介、标签与封面。下面可以设置刮削源的启用与优先级。DaoSearch 需要在它的开发者页生成 API 密钥，按次消耗点数；目前刮削只使用 DaoSearch，没有密钥时不显示刮削功能。
+          从外部数据站读取书名、作者、简介、标签与封面。刮削时同时搜索所有启用的刮削源，同一本书的结果合为一条，排在前面的源优先。阅评说与推书君不需要密钥；DaoSearch 需要在它的开发者页生成 API 密钥，按次消耗点数。没有启用的刮削源时不显示刮削功能。
         </CardDescription>
       </CardHeader>
       <CardContent className="flex flex-col gap-4">

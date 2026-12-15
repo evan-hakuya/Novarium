@@ -43,8 +43,12 @@ export const clearScrapeKey = () => request<ScrapeStatus>("/api/admin/settings/s
 export const checkScrape = () =>
   request<{ ok: true; quota: ScrapeQuota }>("/api/admin/settings/scrape/check", { method: "POST" }).then((r) => r.quota);
 
+/** 已启用且可用的刮削源，按优先级排列。为空时不显示刮削入口。 */
+export const activeSources = (status: ScrapeStatus | undefined) => status?.sources.filter((s) => s.enabled && s.available).map((s) => s.id) ?? [];
+
 /** 搜索得到的候选作品。 */
 export interface ScrapeCandidate {
+  source: ScrapeSourceId;
   ref: string;
   url: string;
   title: string | null;
@@ -108,24 +112,29 @@ export type ScrapeField =
 export const SCRAPE_STALE_MS = Infinity;
 
 export const scrapeSearchQueryKey = (q: string, author: string) => ["scrape", "search", q, author] as const;
-export const scrapeBookQueryKey = (ref: string) => ["scrape", "book", ref] as const;
+export const scrapeBookQueryKey = (source: ScrapeSourceId, ref: string) => ["scrape", "book", source, ref] as const;
 
-/** 搜索候选。author 用于把作者一致的候选排在前面。 */
+/**
+ * 同时搜索所有启用的刮削源（ADR 0009）。groups：书名与作者都相同的候选合为一组，组内按刮削源优先级；
+ * failures：失败的刮削源。author 用于把作者一致的候选排在前面。
+ */
 export const searchScrape = (q: string, author: string) =>
-  request<{ results: ScrapeCandidate[] }>(`/api/admin/scrape/search?${new URLSearchParams({ q, author })}`).then((r) => r.results);
+  request<{ groups: ScrapeCandidate[][]; failures: { source: ScrapeSourceId; kind: string }[] }>(
+    `/api/admin/scrape/search?${new URLSearchParams({ q, author })}`,
+  );
 
-/** 搜索前查这次搜索是否消耗点数。只查服务端缓存，不请求 DaoSearch。 */
+/** 搜索前查这次搜索是否消耗点数。只查服务端缓存，不请求刮削源。没有启用 DaoSearch 时为 null（不消耗点数）。 */
 export const fetchSearchStatus = (q: string) =>
-  request<{ status: CacheStatus }>(`/api/admin/scrape/search/status?${new URLSearchParams({ q })}`).then((r) => r.status);
+  request<{ status: CacheStatus | null }>(`/api/admin/scrape/search/status?${new URLSearchParams({ q })}`).then((r) => r.status);
 
-export const fetchScrapedBook = (ref: string) =>
-  request<{ book: ScrapedBook }>(`/api/admin/scrape/books?${new URLSearchParams({ ref })}`).then((r) => r.book);
+export const fetchScrapedBook = (source: ScrapeSourceId, ref: string) =>
+  request<{ book: ScrapedBook }>(`/api/admin/scrape/books?${new URLSearchParams({ source, ref })}`).then((r) => r.book);
 
-export const applyScrape = (bookId: string, ref: string, fields: ScrapeField[]) =>
+export const applyScrape = (bookId: string, source: ScrapeSourceId, ref: string, fields: ScrapeField[]) =>
   request<{ ok: true }>(`/api/admin/books/${bookId}/scrape`, {
     method: "POST",
     headers: { "content-type": "application/json" },
-    body: JSON.stringify({ ref, fields }),
+    body: JSON.stringify({ source, ref, fields }),
   });
 
 const platformNames: Record<string, string> = {
@@ -223,8 +232,8 @@ const kindText: Record<string, string> = {
   rate_limited: "请求过于频繁",
   quota: "今日点数已用完",
   not_found: "没有找到这本书",
-  unavailable: "DaoSearch 暂时不可用",
-  network: "无法连接 DaoSearch",
+  unavailable: "刮削源暂时不可用",
+  network: "无法连接刮削源",
 };
 
 /** 刮削错误类型的文字。 */
@@ -233,7 +242,7 @@ export const scrapeKindText = (kind: string) => kindText[kind] ?? kindText.unava
 /** 刮削请求失败的原因，例如「请求过于频繁，30 秒后重试」。其他错误（如登录失效）按通用文字显示。 */
 export function scrapeFailureReason(error: unknown): string {
   if (error instanceof ApiError) {
-    if (error.code === "scrape_not_configured") return "还没有填写 DaoSearch 密钥";
+    if (error.code === "scrape_not_configured") return "没有启用的刮削源";
     if (error.code === "scrape_unavailable") {
       const text = kindText[error.kind ?? ""] ?? kindText.unavailable;
       const wait = error.retryAfterSeconds;

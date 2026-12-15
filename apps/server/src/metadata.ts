@@ -2,7 +2,7 @@ import { Hono } from "hono";
 import { eq, inArray } from "drizzle-orm";
 import type { AppDeps } from "./app";
 import type { BatchQuery } from "./books";
-import { books, bookTags, chapters, pendingUploads, versions } from "./db/schema";
+import { books, bookScrapeSources, bookTags, chapters, pendingUploads, versions } from "./db/schema";
 import { coverKey, currentOriginalKey, isUuid, versionTextKey } from "./storage/keys";
 
 type Env = { Variables: { deps: AppDeps } };
@@ -195,6 +195,7 @@ export function createMetadataRoutes() {
     const queries: BatchQuery[] = [
       db.delete(books).where(eq(books.id, bookId)),
       db.delete(bookTags).where(eq(bookTags.bookId, bookId)),
+      db.delete(bookScrapeSources).where(eq(bookScrapeSources.bookId, bookId)),
       db.delete(versions).where(eq(versions.bookId, bookId)),
       ...staleFileEntries(db, stale),
     ];

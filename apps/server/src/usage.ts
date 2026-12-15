@@ -3,7 +3,7 @@ import { eq } from "drizzle-orm";
 import type { AppDeps, Runtime } from "./app";
 import { settings } from "./db/schema";
 import { ScrapeError, type ScrapeErrorKind, type ScrapeQuota } from "./scrape";
-import { getScrapeSource } from "./scrape-routes";
+import { getDaoSearchSource } from "./scrape-routes";
 import { keyKind } from "./storage/keys";
 
 // 设置页的「用量」：本项目占用的存储，加上 Cloudflare 账户分析（GraphQL）中的调用量。
@@ -146,7 +146,7 @@ export function createUsageRoutes() {
     })();
     // 刮削源的当天点数；DaoSearch 的 /limits/me 不消耗点数。没有密钥时为 null。
     const scrapeTask = (async (): Promise<{ quota: ScrapeQuota } | { error: ScrapeErrorKind } | null> => {
-      const source = await getScrapeSource(c.get("deps"));
+      const source = await getDaoSearchSource(c.get("deps"));
       if (!source) return null;
       try {
         return { quota: await source.check() };

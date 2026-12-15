@@ -14,7 +14,7 @@ import {
   type BookDetail,
   type BookMetadata,
 } from "@/api/books";
-import { applyScrape, facetText, fetchScrapeStatus, scrapeStatusQueryKey } from "@/api/scrape";
+import { activeSources, applyScrape, facetText, fetchScrapeStatus, scrapeStatusQueryKey, sourceNames } from "@/api/scrape";
 import { BookDescriptionView } from "@/components/book-description";
 import { ChipInput } from "@/components/chip-input";
 import { ScrapeDialog } from "@/components/scrape-dialog";
@@ -304,13 +304,22 @@ export function BookMetadataPanel({
               <p className="text-sm text-muted-foreground">没有简介。</p>
             )}
             <BookDescriptionView book={book} />
-            {book.scrapeUrl && (
+            {book.scrapes.length > 0 && (
               <p className="text-xs text-muted-foreground">
                 资料来源：
-                <a className="underline" href={book.scrapeUrl} target="_blank" rel="noreferrer">
-                  DaoSearch
-                </a>
-                {book.scrapedAt && `（${new Date(book.scrapedAt).toLocaleDateString("zh-CN")} 刮削）`}
+                {book.scrapes.map((s, i) => (
+                  <span key={s.source}>
+                    {i > 0 && "、"}
+                    {s.url ? (
+                      <a className="underline" href={s.url} target="_blank" rel="noreferrer">
+                        {sourceNames[s.source]}
+                      </a>
+                    ) : (
+                      sourceNames[s.source]
+                    )}
+                    （{new Date(s.scrapedAt).toLocaleDateString("zh-CN")} 刮削）
+                  </span>
+                ))}
               </p>
             )}
             <div className="flex flex-wrap gap-2">
@@ -325,7 +334,7 @@ export function BookMetadataPanel({
               >
                 编辑信息
               </Button>
-              {scrapeStatus.data?.configured && (
+              {activeSources(scrapeStatus.data).length > 0 && (
                 <Button size="sm" variant="outline" disabled={busy} onClick={() => setScraping(true)}>
                   刮削
                 </Button>
@@ -371,7 +380,7 @@ export function BookMetadataPanel({
         target={{ ...book, coverUrl: coverUrl(book) }}
         onApply={async (scraped, fields) => {
           setCoverError(null);
-          await applyScrape(book.id, scraped.ref, fields);
+          await applyScrape(book.id, scraped.source, scraped.ref, fields);
           await refresh();
         }}
         open={scraping}

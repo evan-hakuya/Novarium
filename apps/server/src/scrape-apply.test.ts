@@ -1,6 +1,6 @@
 import { describe, expect, it, beforeEach, vi } from "vitest";
-import { mergeTags, rankByAuthor } from "./scrape-routes";
-import type { ScrapeCandidate, ScrapedBook } from "./scrape";
+import { groupHits, mergeTags, normalizeName, type ScrapeHit } from "./scrape-routes";
+import type { ScrapedBook } from "./scrape";
 import { addBook, createTestApp, ownerCookieHeader } from "./test-app";
 
 // 刮削对话框的搜索与写入。DaoSearch 用假的 fetch 模拟。
@@ -37,13 +37,39 @@ const daoBook = (id: string, author: string) => ({
   refreshed_at: "2026-11-24T10:25:11Z",
 });
 
-const candidate = (ref: string, author: string | null) => ({ ref, author }) as ScrapeCandidate;
+const hit = (source: ScrapeHit["source"], ref: string, title: string, author: string | null) => ({ source, ref, title, author }) as ScrapeHit;
+const refs = (groups: ScrapeHit[][]) => groups.map((g) => g.map((h) => `${h.source}:${h.ref}`).join("+"));
 
 describe("刮削写入的纯函数", () => {
-  it("作者一致的候选排在前面，其余保持顺序", () => {
-    const list = [candidate("a", "甲"), candidate("b", "乙"), candidate("c", " 乙 "), candidate("d", null)];
-    expect(rankByAuthor(list, "乙").map((r) => r.ref)).toEqual(["b", "c", "a", "d"]);
-    expect(rankByAuthor(list, "").map((r) => r.ref)).toEqual(["a", "b", "c", "d"]);
+  it("书名与作者规范化：全角半角、空白、括号、大小写", () => {
+    expect(normalizeName(" 【诡秘】之主 ")).toBe(normalizeName("诡秘之主"));
+    expect(normalizeName("ＡＢＣ 书")).toBe("abc书");
+    expect(normalizeName(null)).toBe("");
+  });
+
+  it("书名与作者都相同的合为一组，组内按优先级；没有作者的单独一组；同一刮削源只留第一个", () => {
+    const groups = groupHits(
+      [
+        [hit("daosearch", "d1", "孤灯集", "海龟"), hit("daosearch", "d2", "孤灯集", "海龟")],
+        [hit("ypshuo", "y1", "【孤灯集】", "海 龟"), hit("ypshuo", "y2", "孤灯集", null)],
+        [hit("tuishujun", "t1", "孤灯集", "海龟")],
+      ],
+      "孤灯集",
+      "",
+    );
+    expect(refs(groups)).toEqual(["daosearch:d1+ypshuo:y1+tuishujun:t1", "ypshuo:y2"]);
+  });
+
+  it("排序：书名等于、包含、其余；同档作者一致在前；再按优先级与刮削源的顺序", () => {
+    const groups = groupHits(
+      [
+        [hit("daosearch", "a", "孤灯集外传", "甲"), hit("daosearch", "b", "别的书", "甲"), hit("daosearch", "c", "孤灯集", "甲")],
+        [hit("ypshuo", "d", "孤灯集", "乙"), hit("ypshuo", "e", "孤灯集", "丙")],
+      ],
+      "孤灯集",
+      "乙",
+    );
+    expect(refs(groups)).toEqual(["ypshuo:d", "daosearch:c", "ypshuo:e", "daosearch:a", "daosearch:b"]);
   });
 
   it("标签合并：保留现有标签，去重，跳过过长的，最多 20 个", () => {
@@ -62,6 +88,11 @@ describe("刮削接口", () => {
   const fakeFetch = (async (input: Parameters<typeof fetch>[0], init?: RequestInit) => {
     const url = String(input);
     requests.push({ url, authorization: new Headers(init?.headers).get("authorization") });
+    // 阅评说：搜到与 DaoSearch 同一本书；推书君出错。
+    const novel = { id: 47, novel_name: "书2", author_name: "无名氏", novel_img: null, synopsis: "阅评说的简介", tags: "", word_number: 10, update_status: 1 };
+    if (url.startsWith("https://m.ypshuo.com/api/novel/search?")) return Response.json({ code: "00", data: { page: "1", pageAll: 1, data: [novel] } });
+    if (url.startsWith("https://m.ypshuo.com/api/novel/getInfo?")) return Response.json({ code: "00", data: novel });
+    if (url.startsWith("https://pre-api.tuishujun.com/")) return new Response("down", { status: 500 });
     if (url.includes("/search?")) return Response.json({ data: [daoBook("1", "别人"), daoBook("2", "无名氏")] });
     if (url.endsWith("/sources")) return Response.json({ data: [{ source: "qidian", score_scale: null, metrics: [{ key: "monthly_votes", zh: "月票" }] }] });
     if (url.includes("/books/qidian/2")) return Response.json({ data: daoBook("2", "无名氏") });
@@ -103,13 +134,21 @@ describe("刮削接口", () => {
     cookie = await ownerCookieHeader();
     await addBook(app.deps, BOOK_ID, "归藏试读", "无名氏", [["第一章", "正文\n"]]);
     await call("PATCH", `/api/admin/books/${BOOK_ID}`, { tags: ["悬疑", "自己加的"] });
+    // 下面的用例只测 DaoSearch；多个刮削源的用例自己再启用其他源。
+    await call("PUT", "/api/admin/settings/scrape/sources", {
+      sources: [
+        { id: "daosearch", enabled: true },
+        { id: "ypshuo", enabled: false },
+        { id: "tuishujun", enabled: false },
+      ],
+    });
   });
 
   it("没有密钥时搜索、详情与写入返回 409，不请求 DaoSearch", async () => {
     expect((await call("GET", "/api/admin/scrape/search?q=x")).status).toBe(409);
     expect((await call("GET", "/api/admin/scrape/search/status?q=x")).status).toBe(409);
-    expect((await call("GET", "/api/admin/scrape/books?ref=qidian/2")).status).toBe(409);
-    expect((await call("POST", `/api/admin/books/${BOOK_ID}/scrape`, { ref: "qidian/2", fields: [] })).status).toBe(409);
+    expect((await call("GET", "/api/admin/scrape/books?source=daosearch&ref=qidian/2")).status).toBe(409);
+    expect((await call("POST", `/api/admin/books/${BOOK_ID}/scrape`, { source: "daosearch", ref: "qidian/2", fields: [] })).status).toBe(409);
     expect(requests).toHaveLength(0);
   });
 
@@ -121,10 +160,53 @@ describe("刮削接口", () => {
     it("搜索：作者一致的候选在前，只返回候选字段，只请求一次 DaoSearch", async () => {
       const res = await call("GET", `/api/admin/scrape/search?q=${encodeURIComponent("归藏")}&author=${encodeURIComponent("无名氏")}`);
       expect(res.status).toBe(200);
-      const { results } = (await res.json()) as { results: ScrapeCandidate[] };
-      expect(results.map((r) => [r.ref, r.author])).toEqual([["qidian/2", "无名氏"], ["qidian/1", "别人"]]);
-      expect(results[0]).not.toHaveProperty("wordCount");
+      const { groups, failures } = (await res.json()) as { groups: ScrapeHit[][]; failures: unknown[] };
+      expect(groups.map((g) => [g[0]!.ref, g[0]!.author, g[0]!.source])).toEqual([["qidian/2", "无名氏", "daosearch"], ["qidian/1", "别人", "daosearch"]]);
+      expect(groups[0]![0]).not.toHaveProperty("wordCount");
+      expect(failures).toEqual([]);
       expect(requests).toHaveLength(1);
+    });
+
+    it("同时搜索启用的刮削源：同一本书合为一组，失败的源记在 failures；写入记下各源的来源，scrape_* 只记 DaoSearch", async () => {
+      vi.spyOn(console, "warn").mockImplementation(() => {});
+      await call("PUT", "/api/admin/settings/scrape/sources", {
+        sources: [
+          { id: "daosearch", enabled: true },
+          { id: "ypshuo", enabled: true },
+          { id: "tuishujun", enabled: true },
+        ],
+      });
+      const res = await call("GET", `/api/admin/scrape/search?q=${encodeURIComponent("书2")}`);
+      const { groups, failures } = (await res.json()) as { groups: ScrapeHit[][]; failures: unknown[] };
+      expect(groups.map((g) => g.map((h) => `${h.source}:${h.ref}`))).toEqual([["daosearch:qidian/2", "ypshuo:47"], ["daosearch:qidian/1"]]);
+      expect(failures).toEqual([{ source: "tuishujun", kind: "unavailable" }]);
+      expect(((await (await call("GET", "/api/admin/scrape/search/status?q=x")).json()) as { status: unknown }).status).toBe("none");
+
+      const book = await (await call("GET", "/api/admin/scrape/books?source=ypshuo&ref=47")).json();
+      expect(book).toMatchObject({ book: { source: "ypshuo", ref: "47", intro: "阅评说的简介" } });
+      expect((await call("GET", "/api/admin/scrape/books?source=nope&ref=47")).status).toBe(400);
+
+      await call("POST", `/api/admin/books/${BOOK_ID}/scrape`, { source: "ypshuo", ref: "47", fields: ["intro"] });
+      expect(await detail()).toMatchObject({ intro: "阅评说的简介", scrapeSource: null, scrapeRef: null, snapshot: null });
+      await call("POST", `/api/admin/books/${BOOK_ID}/scrape`, { source: "daosearch", ref: "qidian/2", fields: [] });
+      const after = await detail();
+      expect(after).toMatchObject({ scrapeSource: "daosearch", scrapeRef: "qidian/2" });
+      expect((after.scrapes as { source: string; ref: string }[]).map((s) => [s.source, s.ref]).sort()).toEqual([
+        ["daosearch", "qidian/2"],
+        ["ypshuo", "47"],
+      ]);
+      vi.restoreAllMocks();
+    });
+
+    it("没有启用 DaoSearch 时搜索前的点数提示为 null", async () => {
+      await call("PUT", "/api/admin/settings/scrape/sources", {
+        sources: [
+          { id: "daosearch", enabled: false },
+          { id: "ypshuo", enabled: true },
+          { id: "tuishujun", enabled: false },
+        ],
+      });
+      expect(await (await call("GET", "/api/admin/scrape/search/status?q=x")).json()).toEqual({ status: null });
     });
 
     it("搜索与详情：空参数返回 400", async () => {
@@ -137,10 +219,10 @@ describe("刮削接口", () => {
       const status = async () => ((await (await call("GET", `/api/admin/scrape/search/status?q=${encodeURIComponent("归藏")}`)).json()) as { status: string }).status;
       expect(await status()).toBe("none");
       expect(requests).toHaveLength(0);
-      const search = async () => ((await (await call("GET", `/api/admin/scrape/search?q=${encodeURIComponent("归藏")}`)).json()) as { results: { ref: string; cached: string }[] }).results;
+      const search = async () => ((await (await call("GET", `/api/admin/scrape/search?q=${encodeURIComponent("归藏")}`)).json()) as { groups: { ref: string; cached: string }[][] }).groups.flat();
       expect((await search()).map((r) => r.cached)).toEqual(["none", "none"]);
       expect(await status()).toBe("fresh");
-      await call("GET", "/api/admin/scrape/books?ref=qidian/2");
+      await call("GET", "/api/admin/scrape/books?source=daosearch&ref=qidian/2");
       expect((await search()).find((r) => r.ref === "qidian/2")?.cached).toBe("fresh");
       expect(requests.map((r) => new URL(r.url).pathname)).toEqual(["/api/v1/search", "/api/v1/books/qidian/2", "/api/v1/sources"]);
     });
@@ -149,36 +231,36 @@ describe("刮削接口", () => {
       const q = `/api/admin/scrape/search?q=${encodeURIComponent("归藏")}`;
       await call("GET", q);
       await call("GET", q);
-      const res = await call("GET", "/api/admin/scrape/books?ref=qidian/2");
+      const res = await call("GET", "/api/admin/scrape/books?source=daosearch&ref=qidian/2");
       expect(res.status).toBe(200);
       const { book } = (await res.json()) as { book: ScrapedBook };
-      expect(book).toMatchObject({ ref: "qidian/2", intro: "简介2", wordCount: 1000, status: "ongoing" });
-      await call("GET", "/api/admin/scrape/books?ref=qidian/2");
-      await call("POST", `/api/admin/books/${BOOK_ID}/scrape`, { ref: "qidian/2", fields: ["title"] });
+      expect(book).toMatchObject({ source: "daosearch", ref: "qidian/2", intro: "简介2", wordCount: 1000, status: "ongoing" });
+      await call("GET", "/api/admin/scrape/books?source=daosearch&ref=qidian/2");
+      await call("POST", `/api/admin/books/${BOOK_ID}/scrape`, { source: "daosearch", ref: "qidian/2", fields: ["title"] });
       expect(requests.map((r) => new URL(r.url).pathname)).toEqual(["/api/v1/search", "/api/v1/books/qidian/2", "/api/v1/sources"]);
     });
 
     it("每次刮削都整体替换快照，不论勾选了哪些项", async () => {
-      await call("POST", `/api/admin/books/${BOOK_ID}/scrape`, { ref: "qidian/2", fields: [] });
+      await call("POST", `/api/admin/books/${BOOK_ID}/scrape`, { source: "daosearch", ref: "qidian/2", fields: [] });
       expect((await detail()).snapshot).toMatchObject({
         metrics: [{ key: "monthly_votes", label: "月票", value: 200, period: "month" }],
         commentCount: 12,
         availability: { state: "available", since: null },
       });
-      await call("POST", `/api/admin/books/${BOOK_ID}/scrape`, { ref: "qidian/3", fields: [] });
+      await call("POST", `/api/admin/books/${BOOK_ID}/scrape`, { source: "daosearch", ref: "qidian/3", fields: [] });
       expect((await detail()).snapshot).toMatchObject({ metrics: [{ value: 300 }] });
     });
 
     it("作品 ID 被合并时，记下新的作品 ID", async () => {
-      expect((await call("POST", `/api/admin/books/${BOOK_ID}/scrape`, { ref: "qidian/old2", fields: [] })).status).toBe(200);
+      expect((await call("POST", `/api/admin/books/${BOOK_ID}/scrape`, { source: "daosearch", ref: "qidian/old2", fields: [] })).status).toBe(200);
       expect(await detail()).toMatchObject({ scrapeRef: "qidian/2" });
     });
 
     it("作品不存在时提示 not_found，保留现有数据与快照", async () => {
-      await call("POST", `/api/admin/books/${BOOK_ID}/scrape`, { ref: "qidian/2", fields: ["title"] });
+      await call("POST", `/api/admin/books/${BOOK_ID}/scrape`, { source: "daosearch", ref: "qidian/2", fields: ["title"] });
       const before = await detail();
       vi.spyOn(console, "warn").mockImplementation(() => {});
-      const res = await call("POST", `/api/admin/books/${BOOK_ID}/scrape`, { ref: "qidian/404", fields: ["title"] });
+      const res = await call("POST", `/api/admin/books/${BOOK_ID}/scrape`, { source: "daosearch", ref: "qidian/404", fields: ["title"] });
       vi.restoreAllMocks();
       expect(await res.json()).toEqual({ error: "scrape_unavailable", kind: "not_found" });
       const after = await detail();
@@ -186,7 +268,7 @@ describe("刮削接口", () => {
     });
 
     it("写入勾选的字段：标签合并、下载封面、记下刮削来源；封面请求不带密钥", async () => {
-      const res = await call("POST", `/api/admin/books/${BOOK_ID}/scrape`, { ref: "qidian/2", fields: ["intro", "tags", "cover"] });
+      const res = await call("POST", `/api/admin/books/${BOOK_ID}/scrape`, { source: "daosearch", ref: "qidian/2", fields: ["intro", "tags", "cover"] });
       expect(res.status).toBe(200);
       const book = await detail();
       expect(book).toMatchObject({
@@ -207,7 +289,7 @@ describe("刮削接口", () => {
     });
 
     it("只勾选书名时只改书名，仍记下刮削来源", async () => {
-      await call("POST", `/api/admin/books/${BOOK_ID}/scrape`, { ref: "qidian/2", fields: ["title"] });
+      await call("POST", `/api/admin/books/${BOOK_ID}/scrape`, { source: "daosearch", ref: "qidian/2", fields: ["title"] });
       const book = await detail();
       expect(book).toMatchObject({ title: "书2", intro: "", coverKey: null, scrapeRef: "qidian/2" });
       expect([...book.tags].sort()).toEqual(["悬疑", "自己加的"].sort());
@@ -217,7 +299,7 @@ describe("刮削接口", () => {
     it("写入描述字段：别名合并进现有别名，只读字段取刮削结果", async () => {
       await call("PATCH", `/api/admin/books/${BOOK_ID}`, { aliases: ["自己加的别名"] });
       const fields = ["genre", "subgenre", "status", "aliases", "authorEn", "wordCount", "released", "sourceUpdatedAt", "facets", "mature", "sourceUrl", "alsoOn"];
-      expect((await call("POST", `/api/admin/books/${BOOK_ID}/scrape`, { ref: "qidian/2", fields })).status).toBe(200);
+      expect((await call("POST", `/api/admin/books/${BOOK_ID}/scrape`, { source: "daosearch", ref: "qidian/2", fields })).status).toBe(200);
       expect(await detail()).toMatchObject({
         genre: "玄幻",
         subgenre: "异世大陆",
@@ -236,9 +318,9 @@ describe("刮削接口", () => {
 
     it("再次刮削时，刮削结果为空的只读字段被清空；别名不含现在与新写入的书名", async () => {
       const fields = ["title", "aliases", "wordCount", "released", "sourceUpdatedAt", "facets", "mature", "sourceUrl", "alsoOn"];
-      await call("POST", `/api/admin/books/${BOOK_ID}/scrape`, { ref: "qidian/2", fields });
+      await call("POST", `/api/admin/books/${BOOK_ID}/scrape`, { source: "daosearch", ref: "qidian/2", fields });
       expect(await detail()).toMatchObject({ sourceWordCount: 1000, mature: true });
-      expect((await call("POST", `/api/admin/books/${BOOK_ID}/scrape`, { ref: "qidian/3", fields })).status).toBe(200);
+      expect((await call("POST", `/api/admin/books/${BOOK_ID}/scrape`, { source: "daosearch", ref: "qidian/3", fields })).status).toBe(200);
       expect(await detail()).toMatchObject({
         title: "书3",
         aliases: ["旧名", "自己加的别名", "别名3"],
@@ -273,7 +355,7 @@ describe("刮削接口", () => {
       }],
     ])("封面%s时整次写入失败，书不变", async (_name, response) => {
       coverResponse = response;
-      const res = await call("POST", `/api/admin/books/${BOOK_ID}/scrape`, { ref: "qidian/2", fields: ["title", "cover"] });
+      const res = await call("POST", `/api/admin/books/${BOOK_ID}/scrape`, { source: "daosearch", ref: "qidian/2", fields: ["title", "cover"] });
       expect(res.status).toBe(502);
       expect(await res.json()).toEqual({ error: "cover_download_failed" });
       expect(await detail()).toMatchObject({ title: "归藏试读", coverKey: null, scrapeRef: null });
@@ -281,9 +363,9 @@ describe("刮削接口", () => {
 
     it("拒绝无效的请求体；DaoSearch 找不到作品时返回 not_found", async () => {
       vi.spyOn(console, "warn").mockImplementation(() => {});
-      expect((await call("POST", `/api/admin/books/${BOOK_ID}/scrape`, { ref: "qidian/2", fields: ["bogus"] })).status).toBe(400);
+      expect((await call("POST", `/api/admin/books/${BOOK_ID}/scrape`, { source: "daosearch", ref: "qidian/2", fields: ["bogus"] })).status).toBe(400);
       expect((await call("POST", `/api/admin/books/${BOOK_ID}/scrape`, { fields: [] })).status).toBe(400);
-      const res = await call("POST", `/api/admin/books/${BOOK_ID}/scrape`, { ref: "qidian/404", fields: ["title"] });
+      const res = await call("POST", `/api/admin/books/${BOOK_ID}/scrape`, { source: "daosearch", ref: "qidian/404", fields: ["title"] });
       expect(res.status).toBe(502);
       expect(await res.json()).toEqual({ error: "scrape_unavailable", kind: "not_found" });
       vi.restoreAllMocks();

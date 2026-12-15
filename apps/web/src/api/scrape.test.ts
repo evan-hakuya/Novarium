@@ -48,11 +48,11 @@ describe("刮削错误文字", () => {
     expect(scrapeFailureReason(failed("invalid_key"))).toBe("密钥无效或已撤销，请在 DaoSearch 账号页检查");
     expect(scrapeFailureReason(failed("rate_limited", 30))).toBe("请求过于频繁，30 秒后重试");
     expect(scrapeFailureReason(failed("quota", 7200))).toBe("今日点数已用完，2 小时后重试");
-    expect(scrapeFailureReason(failed("something_new"))).toBe("DaoSearch 暂时不可用");
+    expect(scrapeFailureReason(failed("something_new"))).toBe("刮削源暂时不可用");
   });
 
   it("未填写密钥与其他错误", () => {
-    expect(scrapeFailureReason(new ApiError(409, "scrape_not_configured"))).toBe("还没有填写 DaoSearch 密钥");
+    expect(scrapeFailureReason(new ApiError(409, "scrape_not_configured"))).toBe("没有启用的刮削源");
     expect(scrapeFailureReason(new ApiError(401, "unauthorized"))).not.toContain("DaoSearch");
     // 非接口错误不显示英文原文（#128）。
     expect(scrapeFailureReason(new TypeError("Failed to fetch"))).toBe("出了意外错误，请刷新页面后重试。");

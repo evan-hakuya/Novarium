@@ -37,8 +37,8 @@ test("imports a large manuscript", async ({ page }) => {
     await expect(page.getByRole("button", { name: "上架感言 作者公告", exact: true })).toBeVisible();
   });
 
-  await test.step("no scrape button without a DaoSearch key", async () => {
-    await expect(page.getByRole("button", { name: "刮削", exact: true })).toHaveCount(0);
+  await test.step("free scrape sources show the scrape button without a DaoSearch key", async () => {
+    await expect(page.getByRole("button", { name: "刮削", exact: true })).toBeVisible();
   });
 
   await test.step("book chapter pattern stays within budget", async () => {
@@ -135,8 +135,9 @@ test("imports a large manuscript", async ({ page }) => {
     await page.locator("#author").fill("");
     await expect(page.locator("#author-hint")).toBeVisible();
     await expect(page.locator("#author")).toHaveAttribute("aria-describedby", "author-hint");
-    // 没有刮削源密钥也没有 AI 时，不提到这两个入口。
-    await expect(page.locator("#author-hint")).not.toContainText("刮削");
+    // 默认启用了不需要密钥的刮削源，提到刮削；没有 AI 时不提 AI。
+    await expect(page.locator("#author-hint")).toContainText("用上方的刮削。");
+    await expect(page.locator("#author-hint")).not.toContainText("AI");
   });
 
   await page.locator("#title").fill("");
@@ -438,18 +439,31 @@ test("a chapter number typo is fixed by rewriting the title number", async ({ pa
   await expect(status).toHaveText("已忽略：第六章 选择");
 });
 
-test("the scrape dialog tells which requests cost points", async ({ page }) => {
-  // 只拦截本应用的刮削接口：看起来已配置 DaoSearch；「归藏」的搜索已缓存，其他没有；第一个候选的详情已缓存。
+test("the scrape dialog groups sources and tells which requests cost points", async ({ page }) => {
+  // 只拦截本应用的刮削接口：看起来已配置 DaoSearch 与阅评说；「归藏」的搜索已缓存，其他没有；第一个候选的详情已缓存；推书君出错。
+  const sources = [
+    { id: "daosearch", enabled: true, available: true },
+    { id: "ypshuo", enabled: true, available: true },
+    { id: "tuishujun", enabled: true, available: true },
+  ];
   await page.route("**/api/admin/settings/scrape", (route) =>
-    route.fulfill({ json: { configured: true, source: "daosearch", keyHint: "ds_t…abcd" } }),
+    route.fulfill({ json: { configured: true, source: "daosearch", keyHint: "ds_t…abcd", sources } }),
   );
   await page.route("**/api/admin/scrape/search/status?*", (route) => {
     const q = new URL(route.request().url()).searchParams.get("q");
     return route.fulfill({ json: { status: q === "归藏" ? "fresh" : "none" } });
   });
-  const candidate = (ref: string, title: string, cached: string) => ({ ref, url: "", title, author: "无名氏", coverUrl: null, platform: "qidian", cached });
+  const candidate = (source: string, ref: string, title: string, cached: string) => ({ source, ref, url: "", title, author: "无名氏", coverUrl: null, platform: "qidian", cached });
   await page.route("**/api/admin/scrape/search?*", (route) =>
-    route.fulfill({ json: { results: [candidate("qidian/1", "归藏", "fresh"), candidate("qidian/2", "归藏外传", "none")] } }),
+    route.fulfill({
+      json: {
+        groups: [
+          [candidate("daosearch", "qidian/1", "归藏", "fresh"), candidate("ypshuo", "47", "归藏", "none")],
+          [candidate("daosearch", "qidian/2", "归藏外传", "none")],
+        ],
+        failures: [{ source: "tuishujun", kind: "network" }],
+      },
+    }),
   );
   await login(page);
   await page.goto("/import");
@@ -465,8 +479,12 @@ test("the scrape dialog tells which requests cost points", async ({ page }) => {
   await dialog.getByRole("button", { name: "搜索", exact: true }).click();
   const other = dialog.getByRole("button").filter({ hasText: "归藏外传" });
   await expect(other).toBeVisible();
-  await expect(dialog.getByRole("button").filter({ hasText: "归藏" }).filter({ hasNotText: "外传" })).toContainText("详情已缓存，不消耗点数");
+  const first = dialog.getByRole("button").filter({ hasText: "归藏" }).filter({ hasNotText: "外传" });
+  await expect(first).toContainText("详情已缓存，不消耗点数");
+  await expect(first.getByLabel("刮削源")).toHaveText("DaoSearch阅评说");
+  await expect(other.getByLabel("刮削源")).toHaveText("DaoSearch");
   await expect(other).not.toContainText("已缓存");
+  await expect(dialog.getByText("推书君：无法连接刮削源。其他刮削源的结果照常显示。")).toBeVisible();
 });
 
 test("the header stays on one line on phones", async ({ page }) => {

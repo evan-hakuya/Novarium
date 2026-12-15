@@ -1,5 +1,5 @@
 import type { ChapterDraft, NumberAnomalyKind, ProcessOptions } from "@novarium/core";
-import type { Facet } from "./scrape";
+import type { Facet, ScrapeSourceId } from "./scrape";
 
 /** 单个上传文件的上限，与服务端一致。 */
 export const MAX_UPLOAD_BYTES = 100 * 1024 * 1024;
@@ -93,7 +93,7 @@ export interface BookDetail {
     coverKey: string | null;
     originalName: string;
     originalSize: number;
-    /** 刮削来源（ADR 0006）。没有刮削过时为 null。 */
+    /** DaoSearch 的刮削记录（ADR 0006）；其他刮削源只记在 scrapes。没有从 DaoSearch 刮削过时为 null。 */
     scrapeSource: string | null;
     /** 刮削源中的作品 ID，例如 qidian/1000000001。再次刮削时直接按它读取。 */
     scrapeRef: string | null;
@@ -101,6 +101,8 @@ export interface BookDetail {
     scrapedAt: string | null;
     /** 快照（#43）：刮削时的平台数据，日期取 scrapedAt。 */
     snapshot: ScrapeSnapshot | null;
+    /** 每个刮削源的刮削记录（ADR 0009）。url 为空字符串时刮削源没有书页。 */
+    scrapes: { source: ScrapeSourceId; ref: string; url: string; scrapedAt: string }[];
   };
   /** 当前版本。options 是生成它的整理选项。 */
   version: { id: string; options: ProcessOptions; createdAt: string };
