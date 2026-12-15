@@ -487,6 +487,67 @@ test("the scrape dialog groups sources and tells which requests cost points", as
   await expect(dialog.getByText("推书君：无法连接刮削源。其他刮削源的结果照常显示。")).toBeVisible();
 });
 
+test("the scrape detail switches sources, keeps per-field picks and picks tags one by one (#308)", async ({ page }) => {
+  const sources = [
+    { id: "daosearch", enabled: true, available: true },
+    { id: "ypshuo", enabled: true, available: true },
+    { id: "tuishujun", enabled: false, available: true },
+  ];
+  await page.route("**/api/admin/settings/scrape", (route) =>
+    route.fulfill({ json: { configured: true, source: "daosearch", keyHint: "ds_t…abcd", sources } }),
+  );
+  await page.route("**/api/admin/scrape/search/status?*", (route) => route.fulfill({ json: { status: "fresh" } }));
+  const hit = (source: string, ref: string) => ({ source, ref, url: "", title: "归藏", author: "无名氏", coverUrl: null, platform: "qidian", cached: "fresh" });
+  await page.route("**/api/admin/scrape/search?*", (route) =>
+    route.fulfill({ json: { groups: [[hit("daosearch", "qidian/1"), hit("ypshuo", "47")]], failures: [] } }),
+  );
+  const snapshot = { metrics: [], scoreScale: null, rankings: [], ratingCount: null, commentCount: null, booklistCount: null, pace: null, availability: null, refreshedAt: null };
+  const book = (source: string, ref: string, extra: object) => ({
+    ...hit(source, ref), intro: null, tags: [], wordCount: null, status: null, released: null, genre: null, subgenre: null, aliases: [],
+    authorEn: null, sourceUpdatedAt: null, facets: [], mature: null, sourceUrl: null, alsoOn: [], snapshot, ...extra,
+  });
+  await page.route("**/api/admin/scrape/books?*", (route) => {
+    const source = new URL(route.request().url()).searchParams.get("source");
+    return route.fulfill({
+      json: {
+        book: source === "daosearch"
+          ? book("daosearch", "qidian/1", { intro: "道的简介", tags: ["悬疑", "仙侠"], genre: "玄幻" })
+          : book("ypshuo", "47", { intro: "阅的简介", tags: ["仙侠", "群像"] }),
+      },
+    });
+  });
+  await login(page);
+  await page.goto("/import");
+  await page.locator("#file").setInputFiles({ name: "归藏.txt", mimeType: "text/plain", buffer: Buffer.from("第一章 开端\n　　正文。") });
+  await page.getByRole("button", { name: "刮削", exact: true }).click();
+  const dialog = page.getByRole("dialog");
+  await dialog.getByRole("button", { name: "搜索", exact: true }).click();
+  await dialog.getByRole("button").filter({ hasText: "无名氏" }).click();
+
+  // 打开时看优先级最高的源；它的新标签默认全选。
+  const switcher = dialog.getByRole("group", { name: "查看刮削源" });
+  await expect(switcher.getByRole("button", { name: "DaoSearch" })).toHaveAttribute("aria-pressed", "true");
+  const tags = dialog.getByRole("group", { name: /^标签/ });
+  await expect(tags.getByRole("button", { name: "悬疑" })).toHaveAttribute("aria-pressed", "true");
+  await tags.getByRole("button", { name: "悬疑" }).click();
+  await expect(tags.getByRole("button", { name: "悬疑" })).toHaveAttribute("aria-pressed", "false");
+  await expect(dialog.getByText("取自DaoSearch").first()).toBeVisible();
+
+  // 切到阅评说：简介改取阅评说，分类仍取 DaoSearch；同名标签保持已选，再点选一个新标签。
+  await switcher.getByRole("button", { name: "阅评说" }).click();
+  await expect(dialog.getByText("阅的简介")).toBeVisible();
+  await dialog.locator("#scrape-intro").click();
+  await expect(dialog.locator("label[for=scrape-intro]")).toContainText("取自阅评说");
+  await expect(dialog.locator("label[for=scrape-genre]")).toContainText("取自DaoSearch");
+  await expect(tags.getByRole("button", { name: "仙侠" })).toHaveAttribute("aria-pressed", "true");
+  await tags.getByRole("button", { name: "群像" }).click();
+  await dialog.getByRole("button", { name: /^写入/ }).click();
+
+  await expect(dialog).toBeHidden();
+  await expect(page.locator("#intro")).toHaveValue("阅的简介");
+  await expect(page.getByText(/刮削来源：《归藏》DaoSearch、阅评说。导入后写入标签、分类/)).toBeVisible();
+});
+
 test("the header stays on one line on phones", async ({ page }) => {
   await login(page);
   for (const width of [320, 390]) {
