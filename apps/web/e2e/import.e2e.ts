@@ -454,8 +454,9 @@ test("the scrape dialog groups sources and tells which requests cost points", as
     return route.fulfill({ json: { status: q === "归藏" ? "fresh" : "none" } });
   });
   const candidate = (source: string, ref: string, title: string, cached: string) => ({ source, ref, url: "", title, author: "无名氏", coverUrl: null, platform: "qidian", cached });
-  await page.route("**/api/admin/scrape/search?*", (route) =>
-    route.fulfill({
+  // 搜索晚一点回来，好看到读取中的提示。
+  await page.route("**/api/admin/scrape/search?*", async (route) =>
+    new Promise((r) => setTimeout(r, 400)).then(() => route.fulfill({
       json: {
         groups: [
           [candidate("daosearch", "qidian/1", "归藏", "fresh"), candidate("ypshuo", "47", "归藏", "none")],
@@ -463,7 +464,7 @@ test("the scrape dialog groups sources and tells which requests cost points", as
         ],
         failures: [{ source: "tuishujun", kind: "network" }],
       },
-    }),
+    })),
   );
   await login(page);
   await page.goto("/import");
@@ -477,6 +478,7 @@ test("the scrape dialog groups sources and tells which requests cost points", as
   await expect(dialog.getByText("本次搜索：消耗 5 点")).toBeVisible();
   await dialog.getByLabel("搜索关键词").fill("归藏");
   await dialog.getByRole("button", { name: "搜索", exact: true }).click();
+  await expect(dialog.getByRole("status").filter({ hasText: "正在搜索DaoSearch、阅评说、推书君…" })).toBeVisible();
   const other = dialog.getByRole("button").filter({ hasText: "归藏外传" });
   await expect(other).toBeVisible();
   const first = dialog.getByRole("button").filter({ hasText: "归藏" }).filter({ hasNotText: "外传" });
