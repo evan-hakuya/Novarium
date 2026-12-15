@@ -191,7 +191,11 @@ export interface DaoSearchOptions {
   now?: () => number;
 }
 
-export function createDaoSearchSource(key: string, doFetch: typeof fetch = fetch, options: DaoSearchOptions = {}): ScrapeSource {
+export function createDaoSearchSource(
+  key: string,
+  doFetch: typeof fetch = fetch,
+  options: DaoSearchOptions = {},
+): ScrapeSource & { check(): Promise<ScrapeQuota> } {
   const { timeoutMs = DAOSEARCH_TIMEOUT_MS, cache, now = Date.now } = options;
 
   /** 发请求。带 etag 时可能返回 notModified（304）。 */

@@ -1,0 +1,23 @@
+# 阅评说与推书君接口
+
+不需要密钥的两个刮削源（ADR 0009）。接口没有文档，以下是 2026-12-15 的实测；字段变了以实测为准，并更新这里和 `apps/server/src/free-sources.ts`。
+
+两站都只从服务端调用，User-Agent 与 DaoSearch 相同，超时 8 秒。响应缓存在 `scrape_cache`，键带刮削源前缀（`ypshuo:`、`tuishujun:`）：搜索 1 天，详情 7 天。不消耗点数。
+
+## 阅评说（ypshuo）
+
+| 接口 | 说明 |
+|---|---|
+| `GET https://m.ypshuo.com/api/novel/search?keyword=<词>&searchType=1&page=1` | `{code:"00", data:{page, pageAll, data:[novel]}}`；没有结果时 `data.data` 为空数组 |
+| `GET https://m.ypshuo.com/api/novel/getInfo?novelId=<id>` | `{code:"00", data:novel}`；不存在时 `data` 为 null。比搜索多 `novel_category.cate_name` |
+
+novel 的字段：`id`、`novel_name`、`author_name`、`novel_img`（常为 http 的起点或 QQ 阅读图片，换成 https 可下载）、`synopsis`、`tags`（逗号分隔）、`impression`（印象标签，可能为 null）、`word_number`、`update_status`（0 连载，1 完结）、`source`（JSON 字符串 `[{bookId, siteName, bookPage}]`）、`score`、`scorer`。书页 `https://www.ypshuo.com/novel/<id>.html`。robots.txt 允许抓取，`Crawl-delay: 5`。
+
+## 推书君（tuishujun）
+
+| 接口 | 说明 |
+|---|---|
+| `GET https://pre-api.tuishujun.com/api/searchBook?search_value=<词>&page=1&pageSize=20` | `{code:200, data:{data:[book], total}}` |
+| `GET https://pre-api.tuishujun.com/api/getBookDetail?book_id=<id>` | `{code:200, data:book}`；不存在时 HTTP 200、`{code:400, message:"小说不存在"}` |
+
+book 的字段：`book_id`、`title`、`author_nickname`、`cover`（推书君图床 https）、`info`（可能含 `&lt;br/&gt;`）、`word_number`、`process_name`（连载、完结）、`tag`（用户标签，较杂）、`second_type_name`、`third_type_name`、`source_name`（如「起点」）、`source_url`。正式域名 `api.tuishujun.com` 连不上，网站显示「站点已暂停」，所以候选链接用源站页面。

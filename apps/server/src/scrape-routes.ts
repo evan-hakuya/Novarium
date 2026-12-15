@@ -54,7 +54,7 @@ async function getScrapeStatus(db: AppDeps["db"]): Promise<ScrapeStatus> {
 }
 
 /** 当前的刮削源；没有密钥时为 null。 */
-export async function getScrapeSource(deps: AppDeps): Promise<ScrapeSource | null> {
+export async function getScrapeSource(deps: AppDeps) {
   const key = await readKey(deps.db);
   return key ? createDaoSearchSource(key, deps.fetch, { cache: createDbScrapeCache(deps.db) }) : null;
 }
