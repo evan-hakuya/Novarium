@@ -219,7 +219,11 @@ async function downloadCover(doFetch: typeof fetch, url: string): Promise<{ byte
   if (!/^https:\/\//.test(url)) return null;
   try {
     const res = await hedgedFetch(doFetch, url, { headers: { "user-agent": DAOSEARCH_USER_AGENT } }, COVER_TIMEOUT_MS, COVER_HEDGE_MS);
-    if (!res.ok || Number(res.headers.get("content-length")) > MAX_COVER_BYTES) return null;
+    if (!res.ok || Number(res.headers.get("content-length")) > MAX_COVER_BYTES) {
+      // 不读的响应体要取消，否则占着连接。
+      void res.body?.cancel();
+      return null;
+    }
     const bytes = await readCapped(res, MAX_COVER_BYTES);
     if (!bytes || bytes.byteLength === 0) return null;
     const type = sniffImageType(bytes);

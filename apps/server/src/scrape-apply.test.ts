@@ -399,6 +399,8 @@ describe("刮削接口", () => {
       expect(res.status).toBe(502);
       expect(await res.json()).toEqual({ error: "cover_download_failed" });
       expect(await detail()).toMatchObject({ title: "归藏试读", coverKey: null, scrapeRef: null });
+      // 网络错误时立即补发，共 4 次（1 次加 3 次对冲）；有回应的只请求一次。
+      expect(requests.filter((r) => r.url.startsWith("https://img.example/"))).toHaveLength(_name === "网络错误" ? 4 : 1);
     });
 
     it("拒绝无效的请求体；DaoSearch 找不到作品时返回 not_found", async () => {
