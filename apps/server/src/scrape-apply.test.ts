@@ -90,6 +90,8 @@ describe("刮削接口", () => {
   let cookie: string;
   let requests: { url: string; authorization: string | null }[];
   let coverResponse: () => Response;
+  /** 前几次封面请求一直不回（直到被取消），模拟建连接卡住。 */
+  let coverStalls: number;
 
   const fakeFetch = (async (input: Parameters<typeof fetch>[0], init?: RequestInit) => {
     const url = String(input);
@@ -120,6 +122,10 @@ describe("刮削接口", () => {
         },
       });
     }
+    if (url.startsWith("https://img.example/") && coverStalls > 0) {
+      coverStalls--;
+      return new Promise<Response>((_, reject) => init?.signal?.addEventListener("abort", () => reject(init.signal!.reason)));
+    }
     if (url.startsWith("https://img.example/")) return coverResponse();
     return Response.json({ error: { code: "not_found", status: 404 } }, { status: 404 });
   }) as typeof fetch;
@@ -136,6 +142,7 @@ describe("刮削接口", () => {
   beforeEach(async () => {
     requests = [];
     coverResponse = () => new Response(PNG);
+    coverStalls = 0;
     app = createTestApp({ fetch: fakeFetch });
     cookie = await ownerCookieHeader();
     await addBook(app.deps, BOOK_ID, "归藏试读", "无名氏", [["第一章", "正文\n"]]);
@@ -292,6 +299,14 @@ describe("刮削接口", () => {
       expect(after).toMatchObject({ title: "书2", scrapeRef: "qidian/2", snapshot: before.snapshot, scrapedAt: before.scrapedAt });
     });
 
+    it("封面请求卡住时补发一个，仍然写入封面", async () => {
+      coverStalls = 1;
+      const res = await call("POST", `/api/admin/books/${BOOK_ID}/scrape`, pick("daosearch", "qidian/2", ["cover"]));
+      expect(res.status).toBe(200);
+      expect(await detail()).toMatchObject({ coverType: "image/png" });
+      expect(requests.filter((r) => r.url.startsWith("https://img.example/"))).toHaveLength(2);
+    });
+
     it("写入勾选的字段：标签合并、下载封面、记下刮削来源；封面请求不带密钥", async () => {
       const res = await call("POST", `/api/admin/books/${BOOK_ID}/scrape`, pick("daosearch", "qidian/2", ["intro", "tags", "cover"]));
       expect(res.status).toBe(200);
@@ -384,6 +399,8 @@ describe("刮削接口", () => {
       expect(res.status).toBe(502);
       expect(await res.json()).toEqual({ error: "cover_download_failed" });
       expect(await detail()).toMatchObject({ title: "归藏试读", coverKey: null, scrapeRef: null });
+      // 网络错误时立即补发，共 4 次（1 次加 3 次对冲）；有回应的只请求一次。
+      expect(requests.filter((r) => r.url.startsWith("https://img.example/"))).toHaveLength(_name === "网络错误" ? 4 : 1);
     });
 
     it("拒绝无效的请求体；DaoSearch 找不到作品时返回 not_found", async () => {
