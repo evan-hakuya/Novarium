@@ -124,6 +124,40 @@ describe("tuishujun", () => {
   });
 });
 
+describe("errors", () => {
+  const both = (doFetch: typeof fetch, timeoutMs?: number) => [createYpshuoSource(doFetch, { timeoutMs }), createTuishujunSource(doFetch, { timeoutMs })];
+
+  it("maps fetch failures, timeouts, 5xx, 404 and bad bodies", async () => {
+    const thrown = fakeFetch(() => {
+      throw new TypeError("connection refused");
+    }).doFetch;
+    for (const s of both(thrown)) await expect(s.search("x")).rejects.toMatchObject({ kind: "network" });
+    const hang = ((_: unknown, init?: RequestInit) =>
+      new Promise((_, reject) => init?.signal?.addEventListener("abort", () => reject(init.signal!.reason)))) as typeof fetch;
+    for (const s of both(hang, 20)) await expect(s.search("x")).rejects.toMatchObject({ kind: "network" });
+    for (const status of [503, 404]) {
+      for (const s of both(fakeFetch(() => json({}, status)).doFetch)) await expect(s.search("x")).rejects.toMatchObject({ kind: "unavailable" });
+    }
+    for (const s of both(fakeFetch(() => new Response("<html>")).doFetch)) await expect(s.getBook("1")).rejects.toMatchObject({ kind: "unavailable" });
+  });
+
+  it("rejects bad refs without a request and drops bad ids from results", async () => {
+    const { calls, doFetch } = fakeFetch(() => json({ code: "00", data: { data: [{ ...novel, id: 1.5 }, { ...novel, id: Number.NaN }, novel] } }));
+    for (const s of both(doFetch)) {
+      for (const ref of ["abc", "007", "0", "../1"]) await expect(s.getBook(ref)).rejects.toMatchObject({ kind: "not_found" });
+      expect(await s.bookStatus("abc")).toBe("none");
+    }
+    expect(calls).toHaveLength(0);
+    expect((await createYpshuoSource(doFetch).search("x")).map((c) => c.ref)).toEqual(["47"]);
+  });
+
+  it("does not cache a missing book", async () => {
+    const cache = memoryCache();
+    await expect(createYpshuoSource(fakeFetch(() => json({ code: "00", data: null })).doFetch, { cache }).getBook("1")).rejects.toMatchObject({ kind: "not_found" });
+    expect(cache.size()).toBe(0);
+  });
+});
+
 describe("helpers", () => {
   it("cleans intro HTML and maps platform names", () => {
     expect(plainText("　　甲&lt;br/&gt;&lt;br/&gt;&lt;br/&gt;&lt;br/&gt;乙 &amp; 丙")).toBe("甲\n\n乙 & 丙");

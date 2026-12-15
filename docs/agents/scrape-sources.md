@@ -2,7 +2,7 @@
 
 不需要密钥的两个刮削源（ADR 0009）。接口没有文档，以下是 2026-12-15 的实测；字段变了以实测为准，并更新这里和 `apps/server/src/free-sources.ts`。
 
-两站都只从服务端调用，User-Agent 与 DaoSearch 相同，超时 8 秒。响应缓存在 `scrape_cache`，键带刮削源前缀（`ypshuo:`、`tuishujun:`）：搜索 1 天，详情 7 天。不消耗点数。
+两站都只从服务端调用，User-Agent 与 DaoSearch 相同，超时 8 秒。响应缓存在 `scrape_cache`，键带刮削源前缀（`ypshuo:`、`tuishujun:`）：搜索 1 天，详情 7 天；「作品不存在」与出错的响应不缓存。HTTP 404 当作接口不可用，「不存在」只看响应体。不消耗点数。
 
 ## 阅评说（ypshuo）
 

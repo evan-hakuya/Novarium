@@ -8,7 +8,7 @@ export type ScrapeSourceId = "daosearch" | "ypshuo" | "tuishujun";
 export interface ScrapeCandidate {
   /** 作品在刮削源中的 ID，交给 getBook 读取。对调用方是不透明的字符串。 */
   ref: string;
-  /** 作品在刮削源的页面，展示数据时附上（DaoSearch 条款要求）。 */
+  /** 作品在刮削源的页面，展示数据时附上（DaoSearch 条款要求）。推书君没有书页，源站链接也缺失时为空字符串。 */
   url: string;
   title: string | null;
   author: string | null;

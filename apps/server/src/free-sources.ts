@@ -1,7 +1,8 @@
 // 不需要密钥的刮削源：阅评说与推书君（ADR 0009，`docs/agents/scrape-sources.md`）。
 // 两者都是网站自用的接口，没有文档与授权：出错时只是这个刮削源暂时不可用。
 import { ScrapeError, type CacheStatus, type ScrapeCache, type ScrapeCandidate, type ScrapedBook, type ScrapeSnapshot, type ScrapeSource } from "./scrape";
-import { DAOSEARCH_USER_AGENT } from "./daosearch";
+// 两站与 DaoSearch 用同一个标明 Novarium 的 User-Agent。
+import { DAOSEARCH_USER_AGENT as USER_AGENT } from "./daosearch";
 
 export const YPSHUO_BASE = "https://m.ypshuo.com/api/novel";
 export const TUISHUJUN_BASE = "https://pre-api.tuishujun.com/api";
@@ -27,14 +28,22 @@ export interface FreeSourceOptions {
   now?: () => number;
 }
 
-const ID = /^\d{1,12}$/;
+const ID = /^[1-9]\d{0,11}$/;
 const str = (v: unknown) => (typeof v === "string" && v.trim() ? v.trim() : null);
 const num = (v: unknown) => (typeof v === "number" && Number.isFinite(v) && v > 0 ? v : null);
-/** 两站给的图片与源站链接有 http 的；只用 https（对应站点都支持）。 */
+/** 两站给的图片与源站链接有 http 的；只用 https（对应站点都支持）。解析不了或没有主机名的返回 null。 */
 const https = (v: unknown) => {
-  const url = str(v)?.replace(/^http:\/\//, "https://");
-  return url && /^https:\/\/[^\s]+$/.test(url) ? url : null;
+  const raw = str(v);
+  if (!raw) return null;
+  try {
+    const url = new URL(raw);
+    if (url.protocol === "http:") url.protocol = "https:";
+    return url.protocol === "https:" && url.hostname ? url.href : null;
+  } catch {
+    return null;
+  }
 };
+const isTimeout = (error: unknown) => error instanceof Error && (error.name === "TimeoutError" || error.name === "AbortError");
 
 /** 源站名称换成 DaoSearch 的平台代号，认不出的保留原文（显示时原样显示）。 */
 const PLATFORM_NAMES: [RegExp, string][] = [
@@ -65,7 +74,10 @@ export function plainText(html: unknown): string | null {
   return str(plain.split("\n").map((l) => l.trim()).join("\n").replace(/\n{3,}/g, "\n\n"));
 }
 
-/** 带缓存的 GET JSON。缓存未过期时不发请求；出错时不写缓存。parse 返回 undefined 表示响应格式不对。 */
+/**
+ * 带缓存的 GET JSON。缓存未过期时不发请求。parse 返回 undefined 表示响应格式不对，返回 null 表示作品不存在；
+ * 两种都不写缓存。HTTP 404 当作接口不可用（两站用响应体表示「不存在」）。
+ */
 function cachedJson(name: string, doFetch: typeof fetch, options: FreeSourceOptions) {
   const { timeoutMs = FREE_SOURCE_TIMEOUT_MS, cache, now = Date.now } = options;
   const key = (url: string) => `${name}:${url}`;
@@ -82,22 +94,35 @@ function cachedJson(name: string, doFetch: typeof fetch, options: FreeSourceOpti
       let res: Response;
       try {
         res = await doFetch(url, {
-          headers: { "user-agent": DAOSEARCH_USER_AGENT, accept: "application/json" },
+          headers: { "user-agent": USER_AGENT, accept: "application/json" },
           signal: AbortSignal.timeout(timeoutMs),
         });
       } catch (error) {
-        throw new ScrapeError("network", error instanceof Error ? `${name}: ${error.message}` : name);
+        throw new ScrapeError("network", isTimeout(error) ? `${name} timed out after ${timeoutMs} ms` : `${name}: ${String(error)}`);
       }
       if (res.status === 429) throw new ScrapeError("rate_limited", `${name} 429`);
-      if (!res.ok) throw new ScrapeError(res.status === 404 ? "not_found" : "unavailable", `${name} ${res.status}`);
-      const body: unknown = await res.json().catch(() => undefined);
+      if (!res.ok) throw new ScrapeError("unavailable", `${name} ${res.status}`);
+      let body: unknown;
+      try {
+        body = await res.json();
+      } catch (error) {
+        if (isTimeout(error)) throw new ScrapeError("network", `${name} timed out after ${timeoutMs} ms`);
+        throw new ScrapeError("unavailable", `${name}: unexpected response`);
+      }
       const parsed = parse(body);
       if (parsed === undefined) throw new ScrapeError("unavailable", `${name}: unexpected response`);
-      await cache?.put(key(url), null, body);
+      if (parsed !== null) await cache?.put(key(url), null, body);
       return parsed;
     },
-    async status(url: string, maxAgeMs: number): Promise<CacheStatus> {
-      const entry = cache ? await cache.get(key(url)) : null;
+    /** 缓存状态，不发请求。url 由无效的 ref 生成时抛错，这里当作没有缓存。 */
+    async status(url: () => string, maxAgeMs: number): Promise<CacheStatus> {
+      let k: string;
+      try {
+        k = key(url());
+      } catch {
+        return "none";
+      }
+      const entry = cache ? await cache.get(k) : null;
       return !entry ? "none" : now() - entry.fetchedAt < maxAgeMs ? "fresh" : "stale";
     },
   };
@@ -152,7 +177,9 @@ interface YpshuoNovel {
   novel_category?: { cate_name?: string } | null;
 }
 
-const isNovel = (v: unknown): v is YpshuoNovel => !!v && typeof v === "object" && typeof (v as YpshuoNovel).id === "number";
+/** 外部 ID 必须是正的安全整数，避免生成 NaN、小数之类的 ref。 */
+const positiveId = (id: unknown) => Number.isSafeInteger(id) && (id as number) > 0;
+const isNovel = (v: unknown): v is YpshuoNovel => !!v && typeof v === "object" && positiveId((v as YpshuoNovel).id);
 
 function ypshuoSites(novel: YpshuoNovel): { siteName: string | null; bookPage: string | null }[] {
   try {
@@ -204,14 +231,8 @@ export function createYpshuoSource(doFetch: typeof fetch = fetch, options: FreeS
         sourceUrl: sites[0]?.bookPage ?? null,
       });
     },
-    searchStatus: (q) => http.status(searchUrl(q), FREE_SEARCH_CACHE_MS),
-    async bookStatus(ref) {
-      try {
-        return await http.status(bookUrl(ref), FREE_BOOK_CACHE_MS);
-      } catch {
-        return "none";
-      }
-    },
+    searchStatus: (q) => http.status(() => searchUrl(q), FREE_SEARCH_CACHE_MS),
+    bookStatus: (ref) => http.status(() => bookUrl(ref), FREE_BOOK_CACHE_MS),
   };
 }
 
@@ -233,7 +254,7 @@ interface TsjBook {
   source_url?: string;
 }
 
-const isTsj = (v: unknown): v is TsjBook => !!v && typeof v === "object" && typeof (v as TsjBook).book_id === "number";
+const isTsj = (v: unknown): v is TsjBook => !!v && typeof v === "object" && positiveId((v as TsjBook).book_id);
 
 function tsjCandidate(b: TsjBook): ScrapeCandidate {
   return {
@@ -277,13 +298,7 @@ export function createTuishujunSource(doFetch: typeof fetch = fetch, options: Fr
         sourceUrl: https(b.source_url),
       });
     },
-    searchStatus: (q) => http.status(searchUrl(q), FREE_SEARCH_CACHE_MS),
-    async bookStatus(ref) {
-      try {
-        return await http.status(bookUrl(ref), FREE_BOOK_CACHE_MS);
-      } catch {
-        return "none";
-      }
-    },
+    searchStatus: (q) => http.status(() => searchUrl(q), FREE_SEARCH_CACHE_MS),
+    bookStatus: (ref) => http.status(() => bookUrl(ref), FREE_BOOK_CACHE_MS),
   };
 }
