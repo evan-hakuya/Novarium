@@ -27,15 +27,26 @@ type Env = { Variables: { deps: AppDeps } };
 
 /** DaoSearch API 密钥在 settings 表中的键（ADR 0006）。 */
 const DAOSEARCH_KEY = "daosearch_key";
+/** 刮削源的启用与优先级在 settings 表中的键（#306）：[{ id, enabled }]，按优先级排列。 */
+const SOURCES_KEY = "scrape_sources";
+/** 默认顺序与启用状态（ADR 0009）。DaoSearch 填了密钥才生效。 */
+export const DEFAULT_SCRAPE_SOURCES: { id: ScrapeSourceId; enabled: boolean }[] = [
+  { id: "daosearch", enabled: true },
+  { id: "ypshuo", enabled: true },
+  { id: "tuishujun", enabled: true },
+];
+const SOURCE_IDS = DEFAULT_SCRAPE_SOURCES.map((s) => s.id);
 /** 下载封面的超时。 */
 const COVER_TIMEOUT_MS = 15_000;
 
 export interface ScrapeStatus {
-  /** 是否已填写密钥。没有时后台不显示刮削功能。 */
+  /** 是否已填写 DaoSearch 密钥。 */
   configured: boolean;
   source: ScrapeSourceId;
   /** 密钥的前后几位，例如「ds_l…9f3a」。未填写时为 null。 */
   keyHint: string | null;
+  /** 全部刮削源，按优先级排列。available：能否启用（DaoSearch 需要密钥）。 */
+  sources: { id: ScrapeSourceId; enabled: boolean; available: boolean }[];
 }
 
 /** 只显示密钥的前后几位；太短的密钥全部隐藏。 */
@@ -48,9 +59,30 @@ async function readKey(db: AppDeps["db"]): Promise<string | null> {
   return typeof row?.value === "string" && row.value ? row.value : null;
 }
 
+/** 所有者保存的顺序与启用状态；没保存过、或保存的不完整时用默认值补齐（以后新增刮削源排在最后）。 */
+export function parseSourceOrder(value: unknown): { id: ScrapeSourceId; enabled: boolean }[] {
+  const saved = Array.isArray(value)
+    ? value.filter((s): s is { id: ScrapeSourceId; enabled: boolean } => SOURCE_IDS.includes(s?.id) && typeof s?.enabled === "boolean")
+    : [];
+  const seen = new Set<ScrapeSourceId>();
+  const order: { id: ScrapeSourceId; enabled: boolean }[] = [];
+  for (const { id, enabled } of saved) {
+    if (seen.has(id)) continue;
+    seen.add(id);
+    order.push({ id, enabled });
+  }
+  return [...order, ...DEFAULT_SCRAPE_SOURCES.filter((s) => !seen.has(s.id))];
+}
+
+async function readSourceOrder(db: AppDeps["db"]) {
+  const row = await db.select().from(settings).where(eq(settings.key, SOURCES_KEY)).get();
+  return parseSourceOrder(row?.value);
+}
+
 async function getScrapeStatus(db: AppDeps["db"]): Promise<ScrapeStatus> {
   const key = await readKey(db);
-  return { configured: !!key, source: "daosearch", keyHint: key ? maskKey(key) : null };
+  const sources = (await readSourceOrder(db)).map((s) => ({ ...s, available: s.id !== "daosearch" || !!key }));
+  return { configured: !!key, source: "daosearch", keyHint: key ? maskKey(key) : null, sources };
 }
 
 /** 当前的刮削源；没有密钥时为 null。 */
@@ -185,6 +217,23 @@ export function createScrapeRoutes() {
       .insert(settings)
       .values({ key: DAOSEARCH_KEY, value: key, updatedAt: now })
       .onConflictDoUpdate({ target: settings.key, set: { value: key, updatedAt: now } });
+    return c.json(await getScrapeStatus(db));
+  });
+
+  // 启用与排序：必须列出全部刮削源，每个一次。
+  app.put("/settings/scrape/sources", async (c) => {
+    const { db } = c.get("deps");
+    const body = (await c.req.json().catch(() => null)) as { sources?: unknown } | null;
+    const list = Array.isArray(body?.sources) ? body.sources : [];
+    const order = parseSourceOrder(list);
+    // 合法的列表原样通过 parseSourceOrder，长度不变且一一对应。
+    const valid = list.length === SOURCE_IDS.length && order.every((s, i) => s.id === list[i]?.id && s.enabled === list[i]?.enabled);
+    if (!valid) return c.json({ error: "invalid_sources" }, 400);
+    const now = new Date();
+    await db
+      .insert(settings)
+      .values({ key: SOURCES_KEY, value: order, updatedAt: now })
+      .onConflictDoUpdate({ target: settings.key, set: { value: order, updatedAt: now } });
     return c.json(await getScrapeStatus(db));
   });
 

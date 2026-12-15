@@ -1,14 +1,26 @@
 import { useState } from "react";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { describeError } from "@/api/books";
-import { checkScrape, clearScrapeKey, fetchScrapeStatus, saveScrapeKey, scrapeFailureReason, scrapeStatusQueryKey } from "@/api/scrape";
+import { ArrowDownIcon, ArrowUpIcon, GripVerticalIcon } from "lucide-react";
+import {
+  checkScrape,
+  clearScrapeKey,
+  fetchScrapeStatus,
+  saveScrapeKey,
+  saveScrapeSources,
+  scrapeFailureReason,
+  scrapeStatusQueryKey,
+  sourceNames,
+  type ScrapeStatus,
+} from "@/api/scrape";
+import { Checkbox } from "@/components/ui/checkbox";
 import { Button } from "@/components/ui/button";
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
 import { ConfirmDialog } from "@/components/ui/dialog";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 
-/** 设置页的刮削卡片（ADR 0006）：填写、替换、清除 DaoSearch 密钥，测试连接。 */
+/** 设置页的刮削卡片（ADR 0006、0009）：启用与排序刮削源；填写、替换、清除 DaoSearch 密钥，测试连接。 */
 export function ScrapeSettingsCard() {
   const queryClient = useQueryClient();
   const status = useQuery({ queryKey: scrapeStatusQueryKey, queryFn: fetchScrapeStatus });
@@ -48,11 +60,12 @@ export function ScrapeSettingsCard() {
       <CardHeader>
         <CardTitle>刮削</CardTitle>
         <CardDescription>
-          从 DaoSearch 读取书名、作者、简介、标签与封面。需要在 DaoSearch 开发者页生成的 API 密钥；没有密钥时不显示刮削功能。
+          从外部数据站读取书名、作者、简介、标签与封面。下面可以设置刮削源的启用与优先级。DaoSearch 需要在它的开发者页生成 API 密钥，按次消耗点数；目前刮削只使用 DaoSearch，没有密钥时不显示刮削功能。
         </CardDescription>
       </CardHeader>
       <CardContent className="flex flex-col gap-4">
         {status.isError && <p className="text-sm text-destructive">{describeError(status.error)}</p>}
+        {status.data && <SourceOrder sources={status.data.sources} />}
         {status.data && (
           <p className="text-sm text-muted-foreground">
             {status.data.configured ? (
@@ -132,5 +145,88 @@ export function ScrapeSettingsCard() {
         onConfirm={() => clear.mutate(undefined, { onSuccess: () => setConfirmClear(false) })}
       />
     </Card>
+  );
+}
+
+type Sources = ScrapeStatus["sources"];
+
+/** 刮削源的启用与优先级（#306）。拖动把手排序；键盘和手机用「上移」「下移」。改动立刻保存。 */
+function SourceOrder({ sources }: { sources: Sources }) {
+  const queryClient = useQueryClient();
+  const [dragging, setDragging] = useState<number | null>(null);
+  const save = useMutation({
+    mutationKey: ["scrape-sources"],
+    mutationFn: saveScrapeSources,
+    onMutate: async (next) => {
+      // 先取消在途的读取，免得旧响应把刚排好的顺序盖回去。
+      await queryClient.cancelQueries({ queryKey: scrapeStatusQueryKey });
+      queryClient.setQueryData<ScrapeStatus>(scrapeStatusQueryKey, (old) => old && { ...old, sources: next as Sources });
+    },
+    // 连续点击时只认最后一次保存的结果。
+    onSuccess: (next) => {
+      if (queryClient.isMutating({ mutationKey: ["scrape-sources"] }) <= 1) queryClient.setQueryData(scrapeStatusQueryKey, next);
+    },
+    // 保存失败时重新读取，界面回到服务端的顺序。
+    onError: () => queryClient.invalidateQueries({ queryKey: scrapeStatusQueryKey }),
+  });
+  // 「上移」「下移」到头时用 aria-disabled，不用 disabled：按钮所在的行移到最前或最后时焦点不丢。
+  const move = (from: number, to: number) => {
+    if (to < 0 || to >= sources.length || from === to) return;
+    const next = [...sources];
+    next.splice(to, 0, next.splice(from, 1)[0]!);
+    save.mutate(next);
+  };
+  return (
+    <div className="flex flex-col gap-2">
+      <Label id="scrape-sources-label">刮削源（按优先级）</Label>
+      <ol aria-labelledby="scrape-sources-label" className="flex max-w-xl flex-col divide-y rounded-lg border">
+        {sources.map((s, i) => (
+          <li
+            key={s.id}
+            onDragOver={(e) => dragging !== null && e.preventDefault()}
+            onDrop={(e) => {
+              e.preventDefault();
+              if (dragging !== null) move(dragging, i);
+              setDragging(null);
+            }}
+            className={`flex items-center gap-2 px-2 py-1.5 ${dragging === i ? "opacity-50" : ""}`}
+          >
+            <span
+              draggable
+              onDragStart={() => setDragging(i)}
+              onDragEnd={() => setDragging(null)}
+              aria-hidden
+              className="cursor-grab text-muted-foreground max-md:hidden"
+            >
+              <GripVerticalIcon className="size-4" />
+            </span>
+            <Checkbox
+              id={`scrape-source-${s.id}`}
+              checked={s.enabled && s.available}
+              disabled={!s.available}
+              onCheckedChange={(c) => save.mutate(sources.map((o) => (o.id === s.id ? { ...o, enabled: c === true } : o)))}
+            />
+            <label htmlFor={`scrape-source-${s.id}`} className="flex-1 text-sm">
+              {sourceNames[s.id]}
+              {!s.available && <span className="ml-2 text-xs text-muted-foreground">填写密钥后可启用</span>}
+            </label>
+            <Button variant="ghost" size="icon" className="pointer-coarse:size-11 aria-disabled:opacity-50" aria-label={`上移 ${sourceNames[s.id]}`} aria-disabled={i === 0} onClick={() => move(i, i - 1)}>
+              <ArrowUpIcon aria-hidden />
+            </Button>
+            <Button
+              variant="ghost"
+              size="icon"
+              className="pointer-coarse:size-11 aria-disabled:opacity-50"
+              aria-label={`下移 ${sourceNames[s.id]}`}
+              aria-disabled={i === sources.length - 1}
+              onClick={() => move(i, i + 1)}
+            >
+              <ArrowDownIcon aria-hidden />
+            </Button>
+          </li>
+        ))}
+      </ol>
+      {save.isError && <p role="alert" className="text-sm text-destructive">保存失败：{describeError(save.error)}</p>}
+    </div>
   );
 }
