@@ -4,7 +4,7 @@ import type { AppDeps } from "./app";
 import type { BatchQuery } from "./books";
 import { createDaoSearchSource, DAOSEARCH_USER_AGENT } from "./daosearch";
 import { books, bookScrapeSources, bookTags, settings } from "./db/schema";
-import { createTuishujunSource, createYpshuoSource, FREE_SOURCE_TIMEOUT_MS } from "./free-sources";
+import { createTuishujunSource, createYpshuoSource, FREE_SOURCE_TIMEOUT_MS, hedgedFetch } from "./free-sources";
 import {
   deleteStaleFiles,
   getTags,
@@ -39,6 +39,8 @@ export const DEFAULT_SCRAPE_SOURCES: { id: ScrapeSourceId; enabled: boolean }[] 
 const SOURCE_IDS = DEFAULT_SCRAPE_SOURCES.map((s) => s.id);
 /** 下载封面的超时。 */
 const COVER_TIMEOUT_MS = 15_000;
+/** 封面下载的对冲时间点（#315）：从 Workers 边缘连封面图床偶尔建连接卡住，不扣点，所以多补几次。 */
+const COVER_HEDGE_MS = [1_500, 4_000, 8_000];
 
 export interface ScrapeStatus {
   /** 是否已填写 DaoSearch 密钥。 */
@@ -216,7 +218,7 @@ async function readCapped(res: Response, max: number): Promise<Uint8Array | null
 async function downloadCover(doFetch: typeof fetch, url: string): Promise<{ bytes: Uint8Array; type: string } | null> {
   if (!/^https:\/\//.test(url)) return null;
   try {
-    const res = await doFetch(url, { headers: { "user-agent": DAOSEARCH_USER_AGENT }, signal: AbortSignal.timeout(COVER_TIMEOUT_MS) });
+    const res = await hedgedFetch(doFetch, url, { headers: { "user-agent": DAOSEARCH_USER_AGENT } }, COVER_TIMEOUT_MS, COVER_HEDGE_MS);
     if (!res.ok || Number(res.headers.get("content-length")) > MAX_COVER_BYTES) return null;
     const bytes = await readCapped(res, MAX_COVER_BYTES);
     if (!bytes || bytes.byteLength === 0) return null;
