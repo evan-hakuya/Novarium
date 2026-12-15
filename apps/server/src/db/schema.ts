@@ -1,5 +1,5 @@
 import { sqliteTable, text, integer, primaryKey, index } from "drizzle-orm/sqlite-core";
-import type { Released, ScrapeSnapshot } from "../scrape";
+import type { Released, ScrapeSnapshot, ScrapeSourceId } from "../scrape";
 import type { BookHealth } from "../books";
 
 // 访问令牌。鉴权按 tokenHash 查找；token 存明文，供所有者再次查看书源（迁移 0004 之前创建的令牌为空）。
@@ -121,6 +121,20 @@ export const pendingUploads = sqliteTable(
     createdAt: integer("created_at", { mode: "timestamp_ms" }).notNull(),
   },
   (t) => [index("pending_uploads_created_at_idx").on(t.createdAt)],
+);
+
+// 每本书在每个刮削源的刮削记录（ADR 0009）：一个源一行。books 的 scrape_* 列仍只记 DaoSearch。
+export const bookScrapeSources = sqliteTable(
+  "book_scrape_sources",
+  {
+    bookId: text("book_id").notNull(),
+    source: text("source").$type<ScrapeSourceId>().notNull(),
+    ref: text("ref").notNull(),
+    /** 作品在刮削源的页面；推书君没有书页时为空字符串。 */
+    url: text("url").notNull(),
+    scrapedAt: integer("scraped_at", { mode: "timestamp_ms" }).notNull(),
+  },
+  (t) => [primaryKey({ columns: [t.bookId, t.source] })],
 );
 
 // 刮削源响应的缓存（ADR 0006）。key 是请求路径；fetchedAt 是最近一次从刮削源取得或验证的时间，usedAt 用于清理。

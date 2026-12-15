@@ -10,7 +10,7 @@ import {
 } from "@novarium/core/validate";
 import type { AppDeps } from "./app";
 import { assembleText } from "./assemble-text";
-import { books, bookTags, chapters, pendingUploads, versions } from "./db/schema";
+import { books, bookScrapeSources, bookTags, chapters, pendingUploads, versions } from "./db/schema";
 import { deleteStaleFiles, getTags, MAX_INTRO_LENGTH, staleFileEntries } from "./metadata";
 import { currentOriginalKey, isUuid, originalKey, replacementOriginalKey, versionTextKey } from "./storage/keys";
 
@@ -223,7 +223,12 @@ export function createBookRoutes() {
     if (!parsed.ok) console.warn(`version ${row.version.id} has invalid options: ${parsed.error}`);
     const options = parsed.ok ? parsed.options : { ...DEFAULT_PROCESS_OPTIONS, ...(row.version.options as object) };
     const version = { ...row.version, options };
-    return c.json({ book: { ...row.book, tags: await getTags(db, bookId) }, version, chapters: list });
+    // 每个刮削源的刮削记录（ADR 0009），书详情页列出各源的链接。
+    const scrapes = await db
+      .select({ source: bookScrapeSources.source, ref: bookScrapeSources.ref, url: bookScrapeSources.url, scrapedAt: bookScrapeSources.scrapedAt })
+      .from(bookScrapeSources)
+      .where(eq(bookScrapeSources.bookId, bookId));
+    return c.json({ book: { ...row.book, tags: await getTags(db, bookId), scrapes }, version, chapters: list });
   });
 
   // 原稿下载，重新整理时浏览器从这里取回原稿。

@@ -3,7 +3,8 @@ import { eq } from "drizzle-orm";
 import type { AppDeps } from "./app";
 import type { BatchQuery } from "./books";
 import { createDaoSearchSource, DAOSEARCH_USER_AGENT } from "./daosearch";
-import { books, bookTags, settings } from "./db/schema";
+import { books, bookScrapeSources, bookTags, settings } from "./db/schema";
+import { createTuishujunSource, createYpshuoSource, FREE_SOURCE_TIMEOUT_MS } from "./free-sources";
 import {
   deleteStaleFiles,
   getTags,
@@ -85,11 +86,27 @@ async function getScrapeStatus(db: AppDeps["db"]): Promise<ScrapeStatus> {
   return { configured: !!key, source: "daosearch", keyHint: key ? maskKey(key) : null, sources };
 }
 
-/** 当前的刮削源；没有密钥时为 null。 */
-export async function getScrapeSource(deps: AppDeps) {
+/** DaoSearch 刮削源（测试连接、用量页查点数用）；没有密钥时为 null。不论是否启用。 */
+export async function getDaoSearchSource(deps: AppDeps) {
   const key = await readKey(deps.db);
   return key ? createDaoSearchSource(key, deps.fetch, { cache: createDbScrapeCache(deps.db) }) : null;
 }
+
+/** 启用且可用的刮削源，按优先级排列。各源超时一样（8 秒），聚合搜索最多等这么久（ADR 0009）。 */
+export async function getScrapeSources(deps: AppDeps): Promise<ScrapeSource[]> {
+  const key = await readKey(deps.db);
+  const cache = createDbScrapeCache(deps.db);
+  const list: ScrapeSource[] = [];
+  for (const { id, enabled } of await readSourceOrder(deps.db)) {
+    if (!enabled) continue;
+    if (id === "daosearch") {
+      if (key) list.push(createDaoSearchSource(key, deps.fetch, { cache, timeoutMs: FREE_SOURCE_TIMEOUT_MS }));
+    } else if (id === "ypshuo") list.push(createYpshuoSource(deps.fetch, { cache }));
+    else list.push(createTuishujunSource(deps.fetch, { cache }));
+  }
+  return list;
+}
+
 
 /** 把 ScrapeError 转成统一的响应：502 scrape_unavailable，带 kind 与 retryAfterSeconds。 */
 export function scrapeErrorResponse(c: Context<Env>, error: unknown) {
@@ -100,11 +117,41 @@ export function scrapeErrorResponse(c: Context<Env>, error: unknown) {
   return c.json({ error: "scrape_unavailable", kind: error.kind, retryAfterSeconds: error.retryAfterSeconds }, 502);
 }
 
-/** 作者与现有作者一致的候选排在前面，其余保持刮削源给出的顺序。 */
-export function rankByAuthor(results: ScrapeCandidate[], author: string): ScrapeCandidate[] {
-  const own = author.trim();
-  if (!own) return results;
-  return [...results.filter((r) => r.author?.trim() === own), ...results.filter((r) => r.author?.trim() !== own)];
+/** 比较书名与作者用：全角半角视为相同，去掉空白与括号，不分大小写。 */
+export const normalizeName = (s: string | null) =>
+  (s ?? "").normalize("NFKC").replace(/[\s【】\[\]《》<>()「」『』〈〉〔〕]/g, "").toLowerCase();
+
+/** 搜索结果中的一条：某个刮削源的候选。 */
+export type ScrapeHit = ScrapeCandidate & { source: ScrapeSourceId };
+
+/**
+ * 把各刮削源的结果合成一组组（ADR 0009）。lists 按刮削源优先级排列。
+ * 规范化后书名与作者都相同的候选合为一组，组内按优先级；没有作者的候选单独一组；同一刮削源在一组里只留第一个。
+ * 排序：书名等于搜索词、包含搜索词、其余；同档时作者与本书作者一致的在前；再按组内最高的优先级；再按刮削源给出的顺序。
+ */
+export function groupHits(lists: ScrapeHit[][], query: string, author: string): ScrapeHit[][] {
+  const groups = new Map<string, ScrapeHit[]>();
+  const rank = new Map<ScrapeHit[], number>();
+  lists.forEach((list, priority) => {
+    list.forEach((hit, i) => {
+      const a = normalizeName(hit.author);
+      const key = a ? `${normalizeName(hit.title)}\u0000${a}` : `${hit.source}\u0000${hit.ref}`;
+      const group = groups.get(key);
+      if (!group) {
+        const fresh = [hit];
+        groups.set(key, fresh);
+        rank.set(fresh, priority * 1000 + i);
+      } else if (!group.some((h) => h.source === hit.source)) group.push(hit);
+    });
+  });
+  const q = normalizeName(query);
+  const own = normalizeName(author);
+  const titleTier = (t: string) => (t === q ? 0 : q && t.includes(q) ? 1 : 2);
+  const score = (g: ScrapeHit[]) => [titleTier(normalizeName(g[0]!.title)), own && normalizeName(g[0]!.author) === own ? 0 : 1, rank.get(g)!];
+  return [...groups.values()]
+    .map((g) => ({ g, s: score(g) }))
+    .sort((x, y) => x.s[0]! - y.s[0]! || x.s[1]! - y.s[1]! || x.s[2]! - y.s[2]!)
+    .map(({ g }) => g);
 }
 
 /** 把刮削到的值合并进现有列表：现有值全部保留，跳过重复与过长的值，总数不超过上限。 */
@@ -245,7 +292,7 @@ export function createScrapeRoutes() {
 
   // 测试连接：DaoSearch 的 /limits/me 不消耗点数。
   app.post("/settings/scrape/check", async (c) => {
-    const source = await getScrapeSource(c.get("deps"));
+    const source = await getDaoSearchSource(c.get("deps"));
     if (!source) return c.json({ error: "scrape_not_configured" }, 409);
     try {
       return c.json({ ok: true, quota: await source.check() });
@@ -254,41 +301,57 @@ export function createScrapeRoutes() {
     }
   });
 
-  // 刮削对话框的候选列表。不绑定某本书，导入时刮削（#74）也用它。q 可以是书名、作者，或书页链接；author 用于把作者一致的候选排在前面。
+  // 刮削对话框的候选列表（ADR 0009）：同时搜索所有启用的刮削源，合成一组组（groupHits）。不绑定某本书，导入时刮削（#74）也用它。
+  // q 可以是书名、作者，或书页链接；author 用于把作者一致的候选排在前面。某个源失败时记在 failures，其余照常返回。
   // 每个候选带上详情的缓存状态（cached），对话框据此标出查看详情不消耗点数的候选。
   app.get("/scrape/search", async (c) => {
     const q = (c.req.query("q") ?? "").trim();
     const author = (c.req.query("author") ?? "").slice(0, MAX_AUTHOR_LENGTH);
     if (!q || q.length > 200) return c.json({ error: "invalid_query" }, 400);
-    const source = await getScrapeSource(c.get("deps"));
-    if (!source) return c.json({ error: "scrape_not_configured" }, 409);
-    try {
-      const results = rankByAuthor(await source.search(q), author);
-      // 搜索已经完成（可能已扣点），读缓存状态出错时只当作没有缓存，不让整个响应失败。
-      const cached = (ref: string) => source.bookStatus(ref).catch(() => "none" as const);
-      return c.json({ results: await Promise.all(results.map(async (r) => ({ ...r, cached: await cached(r.ref) }))) });
-    } catch (error) {
-      return scrapeErrorResponse(c, error);
-    }
+    const sources = await getScrapeSources(c.get("deps"));
+    if (sources.length === 0) return c.json({ error: "scrape_not_configured" }, 409);
+    const failures: { source: ScrapeSourceId; kind: string }[] = [];
+    const lists = await Promise.all(
+      sources.map(async (source): Promise<ScrapeHit[]> => {
+        try {
+          const results = await source.search(q);
+          // 搜索已经完成（可能已扣点），读缓存状态出错时只当作没有缓存，不让整个响应失败。
+          return await Promise.all(
+            results.map(async (r) => ({ ...r, source: source.id, cached: await source.bookStatus(r.ref).catch(() => "none" as const) })),
+          );
+        } catch (error) {
+          // 意外的异常（例如解析出错）也只算这个源失败，不拖垮整次搜索。
+          if (error instanceof ScrapeError) {
+            console.warn(JSON.stringify({ message: "scrape search failed", source: source.id, kind: error.kind, detail: error.message.slice(0, 200) }));
+          } else console.error("scrape search crashed", source.id, error);
+          failures.push({ source: source.id, kind: error instanceof ScrapeError ? error.kind : "unavailable" });
+          return [];
+        }
+      }),
+    );
+    return c.json({ groups: groupHits(lists, q, author), failures });
   });
 
-  // 搜索前提示这次搜索是否消耗点数：只查本地缓存，不请求刮削源。
+  // 搜索前提示这次搜索是否消耗点数：只查本地缓存，不请求刮削源。只有 DaoSearch 消耗点数；没有启用 DaoSearch 时 status 为 null。
   app.get("/scrape/search/status", async (c) => {
     const q = (c.req.query("q") ?? "").trim();
     if (!q || q.length > 200) return c.json({ error: "invalid_query" }, 400);
-    const source = await getScrapeSource(c.get("deps"));
-    if (!source) return c.json({ error: "scrape_not_configured" }, 409);
-    return c.json({ status: await source.searchStatus(q) });
+    const sources = await getScrapeSources(c.get("deps"));
+    if (sources.length === 0) return c.json({ error: "scrape_not_configured" }, 409);
+    const dao = sources.find((s) => s.id === "daosearch");
+    return c.json({ status: dao ? await dao.searchStatus(q) : null });
   });
 
   // 所有者点击某个候选后才读取它的详情。
   app.get("/scrape/books", async (c) => {
     const ref = (c.req.query("ref") ?? "").trim();
     if (!ref || ref.length > 200) return c.json({ error: "invalid_ref" }, 400);
-    const source = await getScrapeSource(c.get("deps"));
-    if (!source) return c.json({ error: "scrape_not_configured" }, 409);
+    const sources = await getScrapeSources(c.get("deps"));
+    if (sources.length === 0) return c.json({ error: "scrape_not_configured" }, 409);
+    const source = sources.find((s) => s.id === c.req.query("source"));
+    if (!source) return c.json({ error: "invalid_source" }, 400);
     try {
-      return c.json({ book: await source.getBook(ref) });
+      return c.json({ book: { ...(await source.getBook(ref)), source: source.id } });
     } catch (error) {
       return scrapeErrorResponse(c, error);
     }
@@ -299,7 +362,7 @@ export function createScrapeRoutes() {
     const deps = c.get("deps");
     const { db, batch } = deps;
     const bookId = c.req.param("bookId");
-    const body = (await c.req.json().catch(() => null)) as { ref?: unknown; fields?: unknown } | null;
+    const body = (await c.req.json().catch(() => null)) as { source?: unknown; ref?: unknown; fields?: unknown } | null;
     const fields = Array.isArray(body?.fields) ? body.fields : null;
     if (typeof body?.ref !== "string" || !fields || !fields.every((f) => FIELDS.includes(f as Field))) {
       return c.json({ error: "invalid_body" }, 400);
@@ -311,8 +374,10 @@ export function createScrapeRoutes() {
       .where(eq(books.id, bookId))
       .get();
     if (!current) return c.json({ error: "not_found" }, 404);
-    const source = await getScrapeSource(deps);
-    if (!source) return c.json({ error: "scrape_not_configured" }, 409);
+    const sources = await getScrapeSources(deps);
+    if (sources.length === 0) return c.json({ error: "scrape_not_configured" }, 409);
+    const source = sources.find((s) => s.id === body.source);
+    if (!source) return c.json({ error: "invalid_source" }, 400);
 
     let scraped: ScrapedBook;
     try {
@@ -322,15 +387,12 @@ export function createScrapeRoutes() {
     }
 
     const now = new Date();
-    const set: Partial<typeof books.$inferInsert> = {
-      scrapeSource: source.id,
-      scrapeRef: scraped.ref,
-      scrapeUrl: scraped.url,
-      scrapedAt: now,
-      updatedAt: now,
-      // 快照不逐项对比，每次刮削都整体替换（#43）。
-      snapshot: scraped.snapshot,
-    };
+    // books 的 scrape_* 列与快照只记 DaoSearch（ADR 0009）：书源简介的 DaoSearch 署名、书库的平台筛选都靠它们。
+    // 快照不逐项对比，每次从 DaoSearch 刮削都整体替换（#43）。
+    const set: Partial<typeof books.$inferInsert> =
+      source.id === "daosearch"
+        ? { scrapeSource: source.id, scrapeRef: scraped.ref, scrapeUrl: scraped.url, scrapedAt: now, updatedAt: now, snapshot: scraped.snapshot }
+        : { updatedAt: now };
     const title = scraped.title?.trim();
     if (chosen.has("title") && title) set.title = clip(title, MAX_TITLE_LENGTH);
     if (chosen.has("author") && scraped.author?.trim()) set.author = clip(scraped.author.trim(), MAX_AUTHOR_LENGTH);
@@ -373,6 +435,13 @@ export function createScrapeRoutes() {
       const added = mergeTags(existing, scraped.tags).slice(existing.length);
       if (added.length > 0) queries.push(db.insert(bookTags).values(added.map((tag) => ({ bookId, tag }))));
     }
+    const record = { ref: scraped.ref, url: scraped.url, scrapedAt: now };
+    queries.push(
+      db
+        .insert(bookScrapeSources)
+        .values({ bookId, source: source.id, ...record })
+        .onConflictDoUpdate({ target: [bookScrapeSources.bookId, bookScrapeSources.source], set: record }),
+    );
     await batch([db.update(books).set(set).where(eq(books.id, bookId)), ...queries]);
     await deleteStaleFiles(deps, stale);
     return c.json({ ok: true });

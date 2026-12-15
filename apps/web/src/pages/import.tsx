@@ -17,6 +17,7 @@ import {
 } from "@/api/books";
 import { fetchDefaultProcessOptions, processOptionsQueryKey } from "@/api/settings";
 import {
+  activeSources,
   applyScrape,
   fetchScrapeStatus,
   platformName,
@@ -276,7 +277,7 @@ export function ImportPage() {
   async function applyPickAfterImport(bookId: string): Promise<boolean> {
     if (!scrapePick) return true;
     try {
-      await applyScrape(bookId, scrapePick.scraped.ref, scrapePick.fields);
+      await applyScrape(bookId, scrapePick.scraped.source, scrapePick.scraped.ref, scrapePick.fields);
       await queryClient.invalidateQueries({ queryKey: booksQueryKey });
       return true;
     } catch (e) {
@@ -311,7 +312,7 @@ export function ImportPage() {
     if (chosen.has("intro") && scraped.intro?.trim()) setIntro(scraped.intro.trim());
     setScrapePick({ scraped, fields: fields.filter((f) => f in lateFieldText), before });
   };
-  const scrapeConfigured = !!scrapeStatus.data?.configured;
+  const scrapeConfigured = activeSources(scrapeStatus.data).length > 0;
   const busy = processing || uploading;
   const version = preview?.version;
   const pending = useMemo(
