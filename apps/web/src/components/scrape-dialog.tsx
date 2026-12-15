@@ -155,6 +155,7 @@ function ScrapeFlow({ target, onApply, onDone }: FlowProps) {
       />
     );
   }
+  // 搜索结果不过期（SCRAPE_STALE_MS），不会在后台重新拉取；isFetching 只在主动搜索或失败后重试时为真。
   const searching = search.isFetching;
   const groups = search.data?.groups;
   const failures = search.data?.failures ?? [];
@@ -443,11 +444,8 @@ function ScrapeCompare({ target, onApply, onDone, group, first, rescrape, onBack
       <>
         <DialogTitle>对比并写入</DialogTitle>
         {switcher}
-        {viewQuery?.isError ? (
-          <DialogDescription>{scrapeFailureReason(viewQuery.error)}</DialogDescription>
-        ) : (
-          <Loading>读取{sourceNames[view]}的详情中…</Loading>
-        )}
+        <DialogDescription>{viewQuery?.isError && scrapeFailureReason(viewQuery.error)}</DialogDescription>
+        {!viewQuery?.isError && <Loading>读取{sourceNames[view]}的详情中…</Loading>}
         <div className="flex justify-end">
           <Button variant="ghost" onClick={onBack}>
             {rescrape ? "重新搜索" : "返回结果"}

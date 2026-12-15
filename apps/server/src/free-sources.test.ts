@@ -169,7 +169,7 @@ describe("helpers", () => {
 
 describe("hedgedFetch", () => {
   /** 第 i 次请求的行为：数字为多少毫秒后回应，"hang" 为一直不回（直到被取消），"fail" 为立即出错。 */
-  function scripted(plan: (number | "hang" | "fail")[]) {
+  function scripted(plan: (number | "hang" | "fail" | "503")[]) {
     const calls: { aborted: () => boolean }[] = [];
     const doFetch = ((_url: string, init: RequestInit) => {
       const step = plan[calls.length] ?? "hang";
@@ -179,6 +179,7 @@ describe("hedgedFetch", () => {
       return new Promise<Response>((resolve, reject) => {
         signal.addEventListener("abort", () => reject(signal.reason));
         if (step === "fail") reject(new TypeError("connect failed"));
+        else if (step === "503") resolve(new Response("down", { status: 503 }));
         else if (step !== "hang") setTimeout(() => resolve(new Response(String(n))), step);
       });
     }) as unknown as typeof fetch;
@@ -207,7 +208,27 @@ describe("hedgedFetch", () => {
   });
 
   it("总时长到了就超时", async () => {
-    const { doFetch } = scripted(["hang", "hang"]);
+    const { calls, doFetch } = scripted(["hang", "hang"]);
     await expect(hedgedFetch(doFetch, "https://x", {}, 60, [20])).rejects.toMatchObject({ name: "TimeoutError" });
+    expect(calls.every((c) => c.aborted())).toBe(true);
+  });
+
+  it("第一个出错后，对冲的请求成功", async () => {
+    const { doFetch } = scripted(["fail", 5]);
+    expect(await (await hedgedFetch(doFetch, "https://x", {}, 1000, [500])).text()).toBe("1");
+  });
+
+  it("还有在途请求时，非 2xx 的响应不抢先胜出", async () => {
+    const { doFetch } = scripted([40, "503"]);
+    expect(await (await hedgedFetch(doFetch, "https://x", {}, 1000, [10])).text()).toBe("0");
+  });
+
+  it("不理会取消信号的 doFetch 也按总时长超时；同步抛错按出错处理", async () => {
+    const stuck = (() => new Promise(() => {})) as unknown as typeof fetch;
+    await expect(hedgedFetch(stuck, "https://x", {}, 30, [10])).rejects.toMatchObject({ name: "TimeoutError" });
+    const throws = (() => {
+      throw new TypeError("bad url");
+    }) as unknown as typeof fetch;
+    await expect(hedgedFetch(throws, "https://x", {}, 1000, [500])).rejects.toThrow("bad url");
   });
 });

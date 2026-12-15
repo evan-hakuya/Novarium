@@ -135,6 +135,7 @@ function cachedJson(name: string, doFetch: typeof fetch, options: FreeSourceOpti
 /**
  * 对冲请求：先发一个，到 hedgeMs 的每个时间点还没有回应就再发一个；第一个回应胜出，其余取消。
  * 总时长不超过 timeoutMs（响应体也在这个时限内读完）。某次请求出错而没有其他在途请求时，立即发下一个；都失败时抛出最后的错误。
+ * 还有其他在途请求时，非 2xx 的响应按出错处理，不抢先胜出。
  */
 export function hedgedFetch(doFetch: typeof fetch, url: string, init: RequestInit, timeoutMs: number, hedgeMs: number[]): Promise<Response> {
   const total = AbortSignal.timeout(timeoutMs);
@@ -149,31 +150,48 @@ export function hedgedFetch(doFetch: typeof fetch, url: string, init: RequestIni
       timers.forEach(clearTimeout);
       for (const c of controllers) if (c !== winner) c.abort();
     };
+    total.addEventListener(
+      "abort",
+      () => {
+        if (settled) return;
+        finish(null);
+        reject(total.reason);
+      },
+      { once: true },
+    );
+    const fail = (error: unknown) => {
+      pending--;
+      if (settled || pending > 0) return;
+      if (next < hedgeMs.length && !total.aborted) {
+        clearTimeout(timers[next]!);
+        next++;
+        start();
+        return;
+      }
+      finish(null);
+      reject(error);
+    };
     const start = () => {
-      if (settled) return;
+      if (settled || total.aborted) return;
       const c = new AbortController();
       controllers.push(c);
       pending++;
-      doFetch(url, { ...init, signal: AbortSignal.any([total, c.signal]) }).then(
-        (res) => {
-          if (settled) return;
-          finish(c);
-          resolve(res);
-        },
-        (error) => {
-          pending--;
-          if (settled) return;
-          if (pending > 0) return;
-          if (next < hedgeMs.length && !total.aborted) {
-            clearTimeout(timers[next]!);
-            next++;
-            start();
-            return;
-          }
-          finish(null);
-          reject(error);
-        },
-      );
+      // 包一层 Promise：doFetch 同步抛错也走 fail。
+      Promise.resolve()
+        .then(() => doFetch(url, { ...init, signal: AbortSignal.any([total, c.signal]) }))
+        .then(
+          (res) => {
+            if (settled) return;
+            if (!res.ok && pending > 1) {
+              void res.body?.cancel();
+              fail(new Error(`HTTP ${res.status}`));
+              return;
+            }
+            finish(c);
+            resolve(res);
+          },
+          fail,
+        );
     };
     hedgeMs.forEach((ms, i) =>
       timers.push(
