@@ -248,6 +248,13 @@ export function BookMetadataPanel({
           </>
         ) : (
           <>
+            {(book.genre || book.subgenre) && (
+              // 分类比标签醒目，排在最上面（#323）。
+              <p className="text-sm font-semibold">
+                <span className="sr-only">分类：</span>
+                {[book.genre, book.subgenre].filter(Boolean).join(" / ")}
+              </p>
+            )}
             {facets.length > 0 && (
               // 平台标记：源站给的特殊标签，排在标签上方，与 DaoSearch 书页一致。
               <ul className="flex flex-wrap gap-1.5" aria-label="平台标记">
