@@ -162,11 +162,8 @@ function ScrapeFlow({ target, onApply, onDone }: FlowProps) {
 
   return (
     <>
-      <DialogTitle>刮削</DialogTitle>
-      <DialogDescription>
-        同时在{active.map((id) => sourceNames[id]).join("、") || "启用的刮削源"}搜索这本书。可以输入书名、作者，或粘贴书页链接。
-        {active.includes("daosearch") && "DaoSearch 搜索消耗 5 点，查看详情消耗 1 点，6 小时内重复的请求不消耗点数。"}
-      </DialogDescription>
+      <DialogTitle>{target.title.trim() ? `刮削：《${target.title.trim()}》` : "刮削"}</DialogTitle>
+      <DialogDescription className="sr-only">输入书名、作者或书页链接搜索。</DialogDescription>
       <form
         className="flex gap-2"
         onSubmit={(e) => {
@@ -178,14 +175,14 @@ function ScrapeFlow({ target, onApply, onDone }: FlowProps) {
           else setSubmitted(q);
         }}
       >
-        <Input aria-label="搜索关键词" value={query} maxLength={200} onChange={(e) => setQuery(e.target.value)} />
+        <Input aria-label="搜索关键词" placeholder="书名、作者或书页链接" value={query} maxLength={200} onChange={(e) => setQuery(e.target.value)} />
         <Button type="submit" disabled={searching || !query.trim()}>
           {searching ? "搜索中…" : "搜索"}
         </Button>
       </form>
-      {pending === query.trim() && searchCost && <p className="-mt-2 text-xs text-muted-foreground">本次搜索：{costText(searchCost, SEARCH_POINTS)}</p>}
+      {pending === query.trim() && searchCost && <p className="-mt-2 text-xs text-muted-foreground">DaoSearch 搜索：{costText(searchCost, SEARCH_POINTS)}</p>}
       {search.isError && <p className="text-sm text-destructive">{scrapeFailureReason(search.error)}</p>}
-      {searching && <Loading>正在搜索{active.map((id) => sourceNames[id]).join("、")}…</Loading>}
+      {searching && <Loading>正在搜索…</Loading>}
       {!searching && failures.length > 0 && (
         <p className="text-sm text-destructive">
           {failures.map((f) => `${sourceNames[f.source]}：${scrapeKindText(f.kind)}`).join("；")}。其他刮削源的结果照常显示。
@@ -213,20 +210,18 @@ function ScrapeFlow({ target, onApply, onDone }: FlowProps) {
                         </Badge>
                       )}
                     </span>
-                    <span className="text-xs text-muted-foreground">
-                      {platformName(hits.find((h) => h.platform)?.platform ?? "")}
-                      {detailCost(result) && detailCost(result) !== "none" && (
-                        <Badge variant="outline" className="ml-2">
-                          详情{costText(detailCost(result)!, DETAIL_POINTS)}
-                        </Badge>
-                      )}
-                    </span>
+                    <span className="text-xs text-muted-foreground">{platformName(hits.find((h) => h.platform)?.platform ?? "")}</span>
                     <span className="flex flex-wrap gap-1" aria-label="刮削源">
-                      {hits.map((h) => (
-                        <Badge key={h.source} variant="outline">
-                          {sourceNames[h.source]}
-                        </Badge>
-                      ))}
+                      {hits.map((h) => {
+                        // 点数只与 DaoSearch 有关：详情已缓存时写在它的标签上。
+                        const cost = detailCost(h);
+                        return (
+                          <Badge key={h.source} variant="outline" title={cost && cost !== "none" ? `详情${costText(cost, DETAIL_POINTS)}` : undefined}>
+                            {sourceNames[h.source]}
+                            {cost && cost !== "none" && " · 已缓存"}
+                          </Badge>
+                        );
+                      })}
                     </span>
                   </div>
                 </button>
@@ -307,6 +302,38 @@ const sourceLabel = (c: ScrapeCandidate) => [c.platform && platformName(c.platfo
 
 const matureText = (mature: boolean | null) => (mature === null ? null : mature ? "是" : "否");
 
+const text = (s: string | null | undefined) => s?.trim() ?? "";
+const json = (v: unknown) => JSON.stringify(v ?? null);
+const time = (iso: string | null) => (iso ? new Date(iso).getTime() : null);
+/** 列表与书上保存的一致（书上最多存 20 条，见服务端 MAX_LIST_ITEMS）。 */
+const sameList = (own: unknown[] | null, scraped: unknown[]) => scraped.length > 0 && json(own ?? []) === json(scraped.slice(0, 20));
+
+/**
+ * 刮削到的值与书上现有的值相同的项：写入后不会有变化。双方都为空不算相同（这一项没有数据）。
+ * 封面比较不了（地址不同），总是算不同；别名与标签只增不删，没有新值就算相同。
+ */
+export function sameFields(target: ScrapeTarget, scraped: ScrapedBook): Record<SingleField, boolean> {
+  const eq = (own: string | null | undefined, next: string | null | undefined) => !!text(next) && text(own) === text(next);
+  return {
+    title: eq(target.title, scraped.title),
+    author: eq(target.author, scraped.author),
+    intro: eq(target.intro, scraped.intro),
+    cover: false,
+    genre: eq(target.genre, scraped.genre),
+    subgenre: eq(target.subgenre, scraped.subgenre),
+    status: !!scraped.status && target.serialStatus === scraped.status,
+    aliases: scraped.aliases.length > 0 && scraped.aliases.every((a) => target.aliases.includes(a)),
+    authorEn: eq(target.authorEn, scraped.authorEn),
+    wordCount: scraped.wordCount !== null && target.sourceWordCount === scraped.wordCount,
+    released: !!scraped.released && json(target.released) === json(scraped.released),
+    sourceUpdatedAt: !!scraped.sourceUpdatedAt && time(target.sourceUpdatedAt) === time(scraped.sourceUpdatedAt),
+    facets: sameList(target.facets, scraped.facets),
+    mature: scraped.mature !== null && target.mature === scraped.mature,
+    sourceUrl: eq(target.sourceUrl, scraped.sourceUrl),
+    alsoOn: sameList(target.alsoOn, scraped.alsoOn),
+  };
+}
+
 /** 刮削结果里有值的项。 */
 function scrapedHas(scraped: ScrapedBook): Record<ScrapeField, boolean> {
   return {
@@ -373,13 +400,14 @@ function ScrapeCompare({ target, onApply, onDone, group, first, rescrape, onBack
     scrapedHas(book)[f] || (source === "daosearch" && READ_ONLY_FIELDS.has(f) && !empty[f]);
 
   // 默认选择只按优先级最高的源：它有值、现有值为空的项；所有者能编辑的项有值时默认不选。
-  // 刮削过 DaoSearch 的书再次从 DaoSearch 刮削时，只读字段也默认选上（包括清空）：它们应与这次的作品一致。
+  // 刮削过 DaoSearch 的书再次从 DaoSearch 刮削时，有变化的只读字段也默认选上（包括清空）：它们应与这次的作品一致。
   const [picks, setPicks] = useState<Partial<Record<SingleField, ScrapeSourceId>>>(() => {
     const has = scrapedHas(first);
+    const same = sameFields(target, first);
     const syncReadOnly = top.source === "daosearch" && !!target.scrapes?.some((s) => s.source === "daosearch");
     return Object.fromEntries(
-      (Object.keys(has) as ScrapeField[])
-        .filter((f) => f !== "tags" && ((has[f] && empty[f]) || (syncReadOnly && READ_ONLY_FIELDS.has(f) && availableIn(first, top.source, f))))
+      (Object.keys(same) as SingleField[])
+        .filter((f) => !same[f] && ((has[f] && empty[f]) || (syncReadOnly && READ_ONLY_FIELDS.has(f) && availableIn(first, top.source, f))))
         .map((f) => [f, top.source]),
     );
   });
@@ -434,54 +462,44 @@ function ScrapeCompare({ target, onApply, onDone, group, first, rescrape, onBack
           setVisited((prev) => new Set(prev).add(s));
         }}
       />
-      <span className="text-xs text-muted-foreground">每项只取一个源，切换后已选的保留</span>
     </div>
   );
 
-  const source = group[viewIndex]!;
-  if (!scraped) {
-    return (
-      <>
-        <DialogTitle>对比并写入</DialogTitle>
-        {switcher}
-        <DialogDescription>{viewQuery?.isError && scrapeFailureReason(viewQuery.error)}</DialogDescription>
-        {!viewQuery?.isError && <Loading>读取{sourceNames[view]}的详情中…</Loading>}
-        <div className="flex justify-end">
-          <Button variant="ghost" onClick={onBack}>
-            {rescrape ? "重新搜索" : "返回结果"}
-          </Button>
-        </div>
-      </>
-    );
-  }
+  // 切到还没读到的源时，表格先照旧显示上一个源的内容（变淡、不能勾选），窗口不缩（#320）。
+  const [shownView, setShownView] = useState(view);
+  if (scraped && shownView !== view) setShownView(view);
+  const loading = !scraped;
+  const shown = (scraped ?? books[shownView])!;
+  const source = group.find((c) => c.source === (loading ? shownView : view))!;
 
-  const newAliases = scraped.aliases.filter((a) => !target.aliases.includes(a));
-  const has = scrapedHas(scraped);
+  const newAliases = shown.aliases.filter((a) => !target.aliases.includes(a));
+  const has = scrapedHas(shown);
+  const same = sameFields(target, shown);
   const ownCover = target.coverUrl;
-  const otherTags = [...tags].filter(([tag, s]) => s !== view && !scraped.tags.includes(tag)).map(([tag]) => tag);
+  const otherTags = [...tags].filter(([tag, s]) => s !== source.source && !shown.tags.includes(tag)).map(([tag]) => tag);
 
   const rows: { field: SingleField; label: string; current: ReactNode; next: ReactNode }[] = [
-    { field: "title", label: "书名", current: target.title, next: scraped.title },
-    { field: "author", label: "作者", current: target.author, next: scraped.author },
+    { field: "title", label: "书名", current: target.title, next: shown.title },
+    { field: "author", label: "作者", current: target.author, next: shown.author },
     {
       field: "intro",
       label: "简介",
       current: <span className="line-clamp-6 whitespace-pre-wrap">{target.intro}</span>,
-      next: <span className="line-clamp-6 whitespace-pre-wrap">{scraped.intro}</span>,
+      next: <span className="line-clamp-6 whitespace-pre-wrap">{shown.intro}</span>,
     },
     {
       field: "cover",
       label: "封面",
       current: ownCover ? <img src={ownCover} alt="现有封面" className="h-24 w-16 rounded border object-cover" /> : null,
-      next: scraped.coverUrl ? <RemoteCover url={scraped.coverUrl} title={scraped.title} className="h-24 w-16" /> : null,
+      next: shown.coverUrl ? <RemoteCover url={shown.coverUrl} title={shown.title} className="h-24 w-16" /> : null,
     },
-    { field: "genre", label: "分类", current: target.genre, next: scraped.genre },
-    { field: "subgenre", label: "子分类", current: target.subgenre, next: scraped.subgenre },
+    { field: "genre", label: "分类", current: target.genre, next: shown.genre },
+    { field: "subgenre", label: "子分类", current: target.subgenre, next: shown.subgenre },
     {
       field: "status",
       label: "连载状态",
       current: target.serialStatus && statusText[target.serialStatus],
-      next: scraped.status && statusText[scraped.status],
+      next: shown.status && statusText[shown.status],
     },
     {
       field: "aliases",
@@ -489,40 +507,46 @@ function ScrapeCompare({ target, onApply, onDone, group, first, rescrape, onBack
       current: target.aliases.join("、"),
       next: newAliases.length > 0 ? `合并：${newAliases.join("、")}` : "没有新别名",
     },
-    { field: "authorEn", label: "作者英文名", current: target.authorEn, next: scraped.authorEn },
-    { field: "wordCount", label: "源站字数", current: formatWordCount(target.sourceWordCount), next: formatWordCount(scraped.wordCount) },
-    { field: "released", label: "首发日期", current: formatReleased(target.released), next: formatReleased(scraped.released) },
-    { field: "sourceUpdatedAt", label: "源站更新", current: formatDate(target.sourceUpdatedAt), next: formatDate(scraped.sourceUpdatedAt) },
+    { field: "authorEn", label: "作者英文名", current: target.authorEn, next: shown.authorEn },
+    { field: "wordCount", label: "源站字数", current: formatWordCount(target.sourceWordCount), next: formatWordCount(shown.wordCount) },
+    { field: "released", label: "首发日期", current: formatReleased(target.released), next: formatReleased(shown.released) },
+    { field: "sourceUpdatedAt", label: "源站更新", current: formatDate(target.sourceUpdatedAt), next: formatDate(shown.sourceUpdatedAt) },
     {
       field: "facets",
       label: "平台标记",
       current: target.facets?.map(formatFacet).filter(Boolean).join("、"),
-      next: scraped.facets.map(formatFacet).filter(Boolean).join("、"),
+      next: shown.facets.map(formatFacet).filter(Boolean).join("、"),
     },
-    { field: "mature", label: "成人向", current: matureText(target.mature), next: matureText(scraped.mature) },
+    { field: "mature", label: "成人向", current: matureText(target.mature), next: matureText(shown.mature) },
     {
       field: "sourceUrl",
       label: "源站链接",
       current: <span className="break-all">{target.sourceUrl}</span>,
-      next: <span className="break-all">{scraped.sourceUrl}</span>,
+      next: <span className="break-all">{shown.sourceUrl}</span>,
     },
     {
       field: "alsoOn",
       label: "其他平台",
       current: target.alsoOn?.map((e) => platformName(e.platform)).join("、"),
-      next: scraped.alsoOn.map((e) => platformName(e.platform)).join("、"),
+      next: shown.alsoOn.map((e) => platformName(e.platform)).join("、"),
     },
   ];
 
+  const shownSource = source.source;
+  const locked = loading || apply.isPending;
+  // 现有值与这个源都没有数据、也没从其他源选的项不逐行列出，合成一行。
+  const blank = (f: SingleField) => !has[f] && empty[f] && !availableIn(shown, shownSource, f) && !picks[f];
+  const blanks = rows.filter((r) => blank(r.field));
   const row = (field: SingleField, label: string, current: ReactNode, next: ReactNode) => {
-    const available = availableIn(scraped, view, field);
+    if (blank(field)) return null;
+    const available = availableIn(shown, shownSource, field) && !same[field];
     const from = picks[field];
     return (
       <div key={field} className="contents">
         <Checkbox
           id={`scrape-${field}`}
-          checked={from === view}
-          disabled={!available || apply.isPending}
+          checked={from === shownSource}
+          disabled={!available || locked}
           onCheckedChange={(c) => toggle(field, c === true)}
         />
         <label htmlFor={`scrape-${field}`} className="font-medium">
@@ -530,32 +554,55 @@ function ScrapeCompare({ target, onApply, onDone, group, first, rescrape, onBack
           {from && <span className="block text-xs font-normal text-muted-foreground">取自{sourceNames[from]}</span>}
         </label>
         <div className="min-w-0 break-words text-muted-foreground">{empty[field] ? "（空）" : current}</div>
-        <div className="min-w-0 break-words">
-          {has[field] ? next : <span className="text-muted-foreground">{available ? "（清空）" : "（无）"}</span>}
+        <div className={cn("min-w-0 break-words", loading && "opacity-40")}>
+          {same[field] ? (
+            <span className="text-muted-foreground">相同</span>
+          ) : has[field] ? (
+            next
+          ) : (
+            <span className="text-muted-foreground">{available ? "（清空）" : "（无）"}</span>
+          )}
         </div>
       </div>
     );
   };
+  const viewError = viewQuery?.isError ? scrapeFailureReason(viewQuery.error) : null;
 
   return (
     <>
       <DialogTitle>对比并写入</DialogTitle>
       <DialogDescription>
-        勾选要写入的项。标签与别名合并进现有的值，不删除已有的。来源：
-        {scraped.url || source.url ? (
-          <a className="underline" href={scraped.url || source.url} target="_blank" rel="noreferrer">
-            {sourceLabel(scraped)}
+        勾选要写入的项；标签与别名只增不删。来源：
+        {shown.url || source.url ? (
+          <a className="underline" href={shown.url || source.url} target="_blank" rel="noreferrer">
+            {sourceLabel(shown)}
           </a>
         ) : (
-          sourceLabel(scraped)
+          sourceLabel(shown)
         )}
       </DialogDescription>
       {switcher}
-      <div className="grid max-h-[60vh] grid-cols-[auto_auto_1fr_1fr] items-start gap-x-3 gap-y-3 overflow-y-auto text-sm">
+      <div
+        aria-busy={loading}
+        className="grid max-h-[60vh] grid-cols-[auto_auto_1fr_1fr] items-start gap-x-3 gap-y-3 overflow-y-auto text-sm"
+      >
         <span />
         <span />
         <span className="text-xs text-muted-foreground">现有</span>
-        <span className="text-xs text-muted-foreground">{sourceNames[view]}</span>
+        {loading ? (
+          viewError ? (
+            <span role="alert" className="text-xs text-destructive">
+              {viewError}
+            </span>
+          ) : (
+            <span role="status" className="flex items-center gap-1 text-xs text-muted-foreground">
+              <LoaderCircle className="size-3 animate-spin motion-reduce:animate-none" aria-hidden />
+              读取{sourceNames[view]}…
+            </span>
+          )
+        ) : (
+          <span className="text-xs text-muted-foreground">{sourceNames[view]}</span>
+        )}
         {rows.slice(0, 3).map((r) => row(r.field, r.label, r.current, r.next))}
         <span />
         <span id="scrape-tags-label" className="font-medium">
@@ -563,12 +610,12 @@ function ScrapeCompare({ target, onApply, onDone, group, first, rescrape, onBack
           {tags.size > 0 && <span className="block text-xs font-normal text-muted-foreground">已选 {tags.size} 个</span>}
         </span>
         <div className="min-w-0 break-words text-muted-foreground">{empty.tags ? "（空）" : target.tags.join("、")}</div>
-        <div className="flex min-w-0 flex-col gap-1.5">
-          {scraped.tags.length === 0 ? (
+        <div className={cn("flex min-w-0 flex-col gap-1.5", loading && "opacity-40")}>
+          {shown.tags.length === 0 ? (
             <span className="text-muted-foreground">（无）</span>
           ) : (
             <div role="group" aria-labelledby="scrape-tags-label" className="flex flex-wrap gap-1.5">
-              {scraped.tags.map((tag) => {
+              {shown.tags.map((tag) => {
                 const own = target.tags.includes(tag);
                 const on = tags.has(tag);
                 return (
@@ -577,7 +624,7 @@ function ScrapeCompare({ target, onApply, onDone, group, first, rescrape, onBack
                     size="xs"
                     variant={on ? "default" : "outline"}
                     aria-pressed={own ? undefined : on}
-                    disabled={own || apply.isPending}
+                    disabled={own || locked}
                     className={cn("pointer-coarse:h-11", on && "hover:bg-primary")}
                     onClick={() => toggleTag(tag)}
                   >
@@ -592,6 +639,11 @@ function ScrapeCompare({ target, onApply, onDone, group, first, rescrape, onBack
           {otherTags.length > 0 && <span className="text-xs text-muted-foreground">另选了其他源的：{otherTags.join("、")}</span>}
         </div>
         {rows.slice(3).map((r) => row(r.field, r.label, r.current, r.next))}
+        {blanks.length > 0 && (
+          <p className="col-span-full text-xs text-muted-foreground">
+            都没有数据：{blanks.map((r) => r.label).join("、")}
+          </p>
+        )}
       </div>
       {apply.isError && <p className="text-sm text-destructive">{scrapeFailureReason(apply.error)}</p>}
       <div className="flex justify-end gap-2">

@@ -317,9 +317,9 @@ export function BookMetadataPanel({
                     ) : (
                       sourceNames[s.source]
                     )}
-                    （{new Date(s.scrapedAt).toLocaleDateString("zh-CN")} 刮削）
                   </span>
                 ))}
+                （{new Date(Math.max(...book.scrapes.map((s) => Date.parse(s.scrapedAt)))).toLocaleDateString("zh-CN")} 刮削）
               </p>
             )}
             <div className="flex flex-wrap gap-2">
