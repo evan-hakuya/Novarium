@@ -1,5 +1,5 @@
 import { Fragment, useCallback, useEffect, useMemo, useRef, useState, type ChangeEvent, type ReactNode } from "react";
-import { ArrowLeftIcon } from "lucide-react";
+import { ArrowLeftIcon, ExternalLinkIcon } from "lucide-react";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { manuscriptHead, type ProcessOptions } from "@novarium/core";
 import { Link, useBlocker, useNavigate } from "@tanstack/react-router";
@@ -34,7 +34,10 @@ import { BatchImport } from "@/components/batch-import";
 import { OptionsPanel } from "@/components/options-panel";
 import { useBarHeight } from "@/lib/phone-bar";
 import { PreviewBrowser, showOrphanPanel, StaleLink } from "@/components/preview-browser";
-import { ScrapeDialog, type ScrapeApply } from "@/components/scrape-dialog";
+import { BookCover, BookLabels } from "@/components/book-metadata";
+import { BookDescriptionView } from "@/components/book-description";
+import { RemoteCover, ScrapeDialog, type ScrapeApply } from "@/components/scrape-dialog";
+import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { ConfirmDialog } from "@/components/ui/dialog";
 import { Input } from "@/components/ui/input";
@@ -70,7 +73,6 @@ const stepTitles = ["原稿", "书目信息", "检查章节", "确认导入"] as
 interface ScrapePick {
   selection: ScrapeSelection;
   books: Partial<Record<ScrapeSourceId, ScrapedBook>>;
-  title: string | null;
   /** 各源作品的书页，空字符串表示没有书页。 */
   urls: Partial<Record<ScrapeSourceId, string>>;
   before: { title: string; author: string; intro: string };
@@ -336,13 +338,18 @@ export function ImportPage() {
       clear: selection.clear.filter((f) => f !== "intro"),
     });
     const allBooks = { ...scrapePick?.books, ...books };
-    const first = Object.keys(selection.refs)[0] as ScrapeSourceId;
     const urls = Object.fromEntries(Object.keys(merged.refs).map((s) => [s, allBooks[s as ScrapeSourceId]?.url ?? ""]));
-    setScrapePick({ selection: merged, books: allBooks, title: allBooks[first]?.title ?? null, urls, before });
+    setScrapePick({ selection: merged, books: allBooks, urls, before });
   };
   // 对比页的「书上现有」：表单的书名、作者、简介，加上已经记下、导入后写入的部分。
   const scrapeBase = { title, author, intro, tags: [], coverUrl: null, ...emptyDescription };
-  const scrapeTarget = scrapePick ? applyToTarget(scrapeBase, scrapePick.selection, scrapePick.books) : scrapeBase;
+  // 选过作品后带上作品 ID：「修改」直接打开对比页，不再搜索。
+  const scrapeTarget = scrapePick
+    ? {
+        ...applyToTarget(scrapeBase, scrapePick.selection, scrapePick.books),
+        scrapes: Object.entries(scrapePick.selection.refs).flatMap(([source, ref]) => (ref ? [{ source: source as ScrapeSourceId, ref }] : [])),
+      }
+    : scrapeBase;
   const scrapeConfigured = activeSources(scrapeStatus.data).length > 0;
   const busy = processing || uploading;
   const version = preview?.version;
@@ -486,7 +493,7 @@ export function ImportPage() {
         <Step n={2} current={step}>
           {(ai.available || scrapeConfigured) && (
             <div className="flex flex-wrap items-center gap-2 text-sm">
-              {scrapeConfigured && (
+              {scrapeConfigured && !scrapePick && (
                 <Button size="sm" variant="outline" disabled={busy} onClick={() => setScraping(true)}>
                   刮削
                 </Button>
@@ -506,27 +513,48 @@ export function ImportPage() {
             </div>
           )}
           {scrapePick && (
-            <div className="flex flex-wrap items-center gap-2 rounded-lg border px-3 py-2 text-sm">
-              <span>
-                刮削来源：《{scrapePick.title ?? "（无书名）"}》
-                {(Object.keys(scrapePick.selection.refs) as ScrapeSourceId[]).map((s, i) => (
-                  <span key={s}>
-                    {i > 0 && "、"}
-                    {scrapePick.urls[s] ? (
-                      <a className="underline" href={scrapePick.urls[s]} target="_blank" rel="noreferrer">
-                        {sourceNames[s]}
-                      </a>
-                    ) : (
-                      sourceNames[s]
-                    )}
-                  </span>
-                ))}
-                {lateText(scrapePick.selection) && `。导入后写入${lateText(scrapePick.selection)}`}
-              </span>
-              <Button size="sm" variant="ghost" disabled={uploading} onClick={cancelScrape}>
-                取消刮削
-              </Button>
-            </div>
+            // 刮削预览：导入后书页上的样子。书名、作者、简介已在下方表单里，这里不重复（#336）。
+            <section aria-label="刮削预览" className="flex flex-col gap-3 rounded-lg border p-3 text-sm">
+              <div className="flex flex-wrap items-center gap-2">
+                <h3 className="font-medium">刮削预览</h3>
+                <ul className="flex flex-wrap gap-1.5" aria-label="刮削来源">
+                  {(Object.keys(scrapePick.selection.refs) as ScrapeSourceId[]).map((s) => (
+                    <li key={s}>
+                      {scrapePick.urls[s] ? (
+                        <a href={scrapePick.urls[s]} target="_blank" rel="noreferrer">
+                          <Badge variant="outline" className="hover:bg-muted">
+                            {sourceNames[s]}
+                            <ExternalLinkIcon aria-hidden />
+                          </Badge>
+                        </a>
+                      ) : (
+                        <Badge variant="outline">{sourceNames[s]}</Badge>
+                      )}
+                    </li>
+                  ))}
+                </ul>
+                <span className="ml-auto flex gap-1">
+                  <Button size="sm" variant="outline" disabled={busy} onClick={() => setScraping(true)}>
+                    修改
+                  </Button>
+                  <Button size="sm" variant="ghost" disabled={uploading} onClick={cancelScrape}>
+                    取消刮削
+                  </Button>
+                </span>
+              </div>
+              <div className="flex gap-3">
+                {scrapeTarget.coverUrl ? (
+                  <RemoteCover url={scrapeTarget.coverUrl} title={title} className="h-24 w-16 sm:h-32 sm:w-24" showSize />
+                ) : (
+                  <BookCover book={{ id: "", title, coverKey: null }} className="h-24 w-16 sm:h-32 sm:w-24" />
+                )}
+                <div className="flex min-w-0 flex-1 flex-col gap-2">
+                  <BookLabels book={scrapeTarget} />
+                  <BookDescriptionView book={scrapeTarget} />
+                </div>
+              </div>
+              <p className="text-xs text-muted-foreground">书名、作者、简介已填入下方表单，其余在导入后写入。</p>
+            </section>
           )}
           {scrapeConfigured && (
             <ScrapeDialog

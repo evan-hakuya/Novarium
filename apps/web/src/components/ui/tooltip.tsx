@@ -5,7 +5,10 @@ import { Tooltip } from "radix-ui";
 export function Tip({ text, children }: { text: string; children: ReactNode }) {
   return (
     <Tooltip.Root>
-      <Tooltip.Trigger asChild>{children}</Tooltip.Trigger>
+      {/* 只有键盘聚焦才弹出：对话框打开时自动聚焦第一个按钮，不该弹提示。 */}
+      <Tooltip.Trigger asChild onFocus={(e) => !e.currentTarget.matches(":focus-visible") && e.preventDefault()}>
+        {children}
+      </Tooltip.Trigger>
       <Tooltip.Portal>
         {/* 说明不接鼠标：盖在相邻按钮上也不挡点击。对话框里 Radix 会内联 pointer-events:auto，所以要加 !。 */}
         <Tooltip.Content

@@ -620,7 +620,10 @@ test("the scrape detail switches sources, keeps per-field picks and picks tags o
   await dialog.getByRole("button", { name: "删掉标签「仙侠」" }).click();
   await expect(dialog.getByRole("button", { name: "用DaoSearch的标签" })).toBeFocused();
   await daoTags.getByRole("button", { name: "仙侠" }).click();
-  // 书名两边相同：没有「←」。
+  // 书名两边相同：没有「←」，按钮说明相同。
+  await expect(dialog.getByRole("button", { name: "与DaoSearch的书名相同" })).toBeVisible();
+  // 对话框打开时自动聚焦不弹提示，只有键盘聚焦才弹。
+  await expect(page.getByRole("tooltip")).toHaveCount(0);
   await expect(dialog.getByRole("button", { name: "用DaoSearch的书名" })).toHaveCount(0);
 
   // 切到还没读的源：右边照旧（上一个源的内容变淡），表头写读取中。
@@ -649,12 +652,18 @@ test("the scrape detail switches sources, keeps per-field picks and picks tags o
 
   await expect(dialog).toBeHidden();
   await expect(page.locator("#intro")).toHaveValue("阅的简介");
-  await expect(page.getByText(/刮削来源：《归藏》DaoSearch、阅评说。导入后写入标签、封面、分类、源站字数/)).toBeVisible();
+  // 刮削预览卡片：导入后书页上的样子（#336）。
+  const card = page.getByRole("region", { name: "刮削预览" });
+  await expect(card.getByRole("list", { name: "刮削来源" })).toHaveText(/DaoSearch.*阅评说/);
+  await expect(card).toContainText("玄幻");
+  await expect(card).toContainText("群像");
+  await expect(card).toContainText("369.5 万字");
+  await expect(card.getByText("1×1")).toBeVisible();
+  await expect(page.getByRole("button", { name: "刮削", exact: true })).toHaveCount(0);
 
-  // 再次打开：预览是上次记下的结果，没有改动（之前这里会把记下的分类、标签显示为空，#332）。
-  await page.getByRole("button", { name: "刮削", exact: true }).click();
-  await dialog.getByRole("button", { name: "搜索", exact: true }).click();
-  await dialog.getByRole("button").filter({ hasText: "无名氏" }).click();
+  // 「修改」直接回到对比页，不再搜索；预览是上次记下的结果（#332）。
+  await card.getByRole("button", { name: "修改" }).click();
+  await expect(dialog.getByLabel("搜索关键词")).toHaveCount(0);
   await expect(dialog.getByRole("list", { name: "预览的标签" })).toContainText("群像");
   await expect(dialog.getByRole("group", { name: "分类" })).toContainText("玄幻");
   await expect(dialog.getByRole("button", { name: "只记下来源" })).toBeVisible();
