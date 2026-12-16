@@ -596,36 +596,59 @@ test("the scrape detail switches sources, keeps per-field picks and picks tags o
   await dialog.getByRole("button", { name: "搜索", exact: true }).click();
   await dialog.getByRole("button").filter({ hasText: "无名氏" }).click();
 
-  // 打开时看优先级最高的源；它的新标签默认全选。
+  // 新书：预览整列填优先级最高的源；没有「取自××」。
   const switcher = dialog.getByRole("group", { name: "查看刮削源" });
   await expect(switcher.getByRole("button", { name: "DaoSearch" })).toHaveAttribute("aria-pressed", "true");
-  const tags = dialog.getByRole("group", { name: /^标签/ });
-  await expect(tags.getByRole("button", { name: "悬疑" })).toHaveAttribute("aria-pressed", "true");
-  await tags.getByRole("button", { name: "悬疑" }).click();
-  await expect(tags.getByRole("button", { name: "悬疑" })).toHaveAttribute("aria-pressed", "false");
-  await expect(dialog.getByText("取自DaoSearch").first()).toBeVisible();
+  const previewTags = dialog.getByRole("list", { name: "预览的标签" });
+  await expect(previewTags).toContainText("悬疑");
+  await expect(dialog.getByText(/^取自/)).toHaveCount(0);
+  // 源的标签逐个点选：点掉「悬疑」，预览里也没有了。
+  const daoTags = dialog.getByRole("group", { name: "DaoSearch的标签" });
+  await expect(daoTags.getByRole("button", { name: "悬疑" })).toHaveAttribute("aria-pressed", "true");
+  await daoTags.getByRole("button", { name: "悬疑" }).click();
+  await expect(daoTags.getByRole("button", { name: "悬疑" })).toHaveAttribute("aria-pressed", "false");
+  await expect(previewTags).not.toContainText("悬疑");
+  // 在预览里删掉最后一项：焦点移到这一行的「←」。
+  await dialog.getByRole("button", { name: "删掉标签「仙侠」" }).click();
+  await expect(dialog.getByRole("button", { name: "用DaoSearch的标签" })).toBeFocused();
+  await daoTags.getByRole("button", { name: "仙侠" }).click();
+  // 书名两边相同：没有「←」。
+  await expect(dialog.getByRole("button", { name: "用DaoSearch的书名" })).toHaveCount(0);
 
-  // 切到阅评说：简介改取阅评说，分类仍取 DaoSearch；同名标签保持已选，再点选一个新标签。
-  // 书名与现有的一样：显示「相同」，不能勾选。
-  await expect(dialog.locator("#scrape-title")).toBeDisabled();
-  // 切到还没读的源：表格照旧（上一个源的内容变淡），表头写读取中。
+  // 切到还没读的源：右边照旧（上一个源的内容变淡），表头写读取中。
   await switcher.getByRole("button", { name: "阅评说" }).click();
   await expect(dialog.getByRole("status").filter({ hasText: "读取阅评说…" })).toBeVisible();
-  await expect(dialog.getByText("道的简介")).toBeVisible();
   await expect(dialog.getByText("阅的简介")).toBeVisible();
-  await dialog.locator("#scrape-intro").click();
-  await expect(dialog.locator("label[for=scrape-intro]")).toContainText("取自阅评说");
-  await expect(dialog.locator("label[for=scrape-genre]")).toContainText("取自DaoSearch");
-  await expect(tags.getByRole("button", { name: "仙侠" })).toHaveAttribute("aria-pressed", "true");
-  await tags.getByRole("button", { name: "群像" }).click();
-  await dialog.getByRole("button", { name: /^写入/ }).click();
+  // 「←」把阅评说的简介填进预览；分类仍是 DaoSearch 的；「×」清空、再填回来。
+  await dialog.getByRole("button", { name: "用阅评说的简介" }).click();
+  await expect(dialog.getByText("道的简介")).toHaveCount(0);
+  await expect(dialog.getByRole("group", { name: "分类" })).toContainText("玄幻");
+  await dialog.getByRole("button", { name: "清空简介" }).click();
+  await expect(dialog.getByText("阅的简介")).toHaveCount(1);
+  // 按钮还在、只是不可用：焦点留在原处。
+  await expect(dialog.getByRole("button", { name: "简介：已经是空的" })).toBeFocused();
+  await dialog.getByRole("button", { name: "用阅评说的简介" }).click();
+  // 同名标签显示为已在预览中；再点选一个新标签。
+  const ypTags = dialog.getByRole("group", { name: "阅评说的标签" });
+  await expect(ypTags.getByRole("button", { name: "仙侠" })).toHaveAttribute("aria-pressed", "true");
+  await ypTags.getByRole("button", { name: "群像" }).click();
+  await dialog.getByRole("button", { name: "写入", exact: true }).click();
 
   await expect(dialog).toBeHidden();
   await expect(page.locator("#intro")).toHaveValue("阅的简介");
   await expect(page.getByText(/刮削来源：《归藏》DaoSearch、阅评说。导入后写入标签、分类/)).toBeVisible();
 
-  // 导入后写入的请求：分类取 DaoSearch，标签逐个带着来源，取消选择的不在里面。
-  let sent: { refs: object; fields: Record<string, string>; tags: { source: string; tag: string }[] } | null = null;
+  // 再次打开：预览是上次记下的结果，没有改动（之前这里会把记下的分类、标签显示为空，#332）。
+  await page.getByRole("button", { name: "刮削", exact: true }).click();
+  await dialog.getByRole("button", { name: "搜索", exact: true }).click();
+  await dialog.getByRole("button").filter({ hasText: "无名氏" }).click();
+  await expect(dialog.getByRole("list", { name: "预览的标签" })).toContainText("群像");
+  await expect(dialog.getByRole("group", { name: "分类" })).toContainText("玄幻");
+  await expect(dialog.getByRole("button", { name: "只记下来源" })).toBeVisible();
+  await page.keyboard.press("Escape");
+
+  // 导入后写入的请求：分类取 DaoSearch；标签是最终列表，每项带着来源，点掉的不在里面。
+  let sent: { refs: object; fields: Record<string, string>; lists: { tags: { source: string; id: string }[] } } | null = null;
   await page.route("**/api/admin/books/*/scrape", (route) => {
     sent = route.request().postDataJSON();
     return route.fulfill({ json: { ok: true } });
@@ -635,8 +658,7 @@ test("the scrape detail switches sources, keeps per-field picks and picks tags o
   await expect(page).toHaveURL(/\/books\/[^/]+$/, { timeout: 60_000 });
   expect(sent).toMatchObject({ refs: { daosearch: "qidian/1", ypshuo: "47" }, fields: { genre: "daosearch" } });
   expect(sent!.fields).not.toHaveProperty("intro");
-  expect(sent!.tags).toEqual(expect.arrayContaining([{ source: "ypshuo", tag: "群像" }, { source: "daosearch", tag: "仙侠" }]));
-  expect(sent!.tags.map((t) => t.tag)).not.toContain("悬疑");
+  expect(sent!.lists.tags).toEqual([{ source: "daosearch", id: "仙侠" }, { source: "ypshuo", id: "群像" }]);
 });
 
 test("the header stays on one line on phones", async ({ page }) => {
