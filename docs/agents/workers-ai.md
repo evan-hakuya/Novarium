@@ -4,7 +4,7 @@ AI 复核（见 GLOSSARY「AI 复核」、ADR 0007）用到的 Cloudflare Worker
 
 ## 调用方式
 
-- Cloudflare 部署：Worker 的 `ai` 绑定，`env.AI.run("@cf/cloudflare/clef", body)`。
+- Cloudflare 部署：Worker 的 `ai` 绑定，`env.AI.run("@cf/cloudflare/clef-2", body)`。
 - Docker 部署：`POST https://api.cloudflare.com/client/v4/accounts/{account_id}/ai/run/@cf/cloudflare/{model}`，请求头 `Authorization: Bearer <API 令牌>`（令牌需 Workers AI 权限）。响应外层 `{success, errors, result}`。账户 ID 与令牌来自环境变量 `WORKERS_AI_ACCOUNT_ID`、`WORKERS_AI_TOKEN`。
 - 只能从服务端调用，令牌不下发到网页。
 - 客户端在 `apps/server/src/ai.ts`。错误按 [Workers AI 错误码](https://developers.cloudflare.com/workers-ai/platform/errors/) 归类：3036 额度用完 → `quota`；3040 或 HTTP 429 → `busy`；3007、3008、408 或 30 秒超时 → `timeout`；其他（含 5035 需要付费版）→ `unavailable`。AI 路由用 `requireAi` 检查开关，用 `aiErrorResponse` 返回 502 `ai_unavailable`。
@@ -13,7 +13,9 @@ AI 复核（见 GLOSSARY「AI 复核」、ADR 0007）用到的 Cloudflare Worker
 
 | 模型 | 用途 | 上下文 | 价格（每百万输入 token） |
 |---|---|---|---|
-| `@cf/cloudflare/clef` | 章节判断 | 65,536 | 0.24 美元 |
+| `@cf/cloudflare/clef-2` | 章节判断（#317 起） | 65,536 | 0.24 美元 |
+| `@cf/cloudflare/clef` | 不用（#317 前用于章节判断） | 65,536 | 0.24 美元 |
+| `@cf/cloudflare/clef-omni` | 不用（带编号的章节标题常判成正文） | 65,536 | 0.15 美元 |
 | `@cf/cloudflare/clef-flash` | 不用（准确率较低） | 24,576 | 0.038 美元 |
 | `@cf/cloudflare/clairic` | 元数据识别 | 65,536 | 0.10 美元 |
 | `@cf/cloudflare/clairic-flash` | 不用（只靠文件名时会截短书名） | 65,536 | 0.10 美元 |
@@ -64,6 +66,14 @@ AI 复核（见 GLOSSARY「AI 复核」、ADR 0007）用到的 Cloudflare Worker
 - 章节判断，一本样本原稿的 106 个候选行（章节、卷名、作者公告、正文四类）：clef 加上下文准确率 97.2%；置信度 ≥0.8 的行全部正确，判错的行置信度都低于 0.25。clef-flash 只给编号时 79.2%，题目写出本行时 93.4%。
 - 元数据识别，5 个样本（含 GBK 原稿、带广告的开头、无元数据的正文片段）：clairic 全部正确，会去掉广告，没有信息时返回 null。
 - 全部实测花费约 0.02 美元。
+
+## clef-2 对比（2026-12-16，#317）
+
+- 数据：样本 eval 中每本最多 16 条可疑候选行，共 568 条，题目格式与线上相同。三个模型结论不同的 131 条人工标注（19 条无法判定，不计），结论相同的 437 条按正确计（抽查 25 条全对）。
+- 准确率：clef 91.3%，clef-2 92.3%，clef-omni 89.1%。置信度 ≥0.8 的回答占比：clef 42%，clef-2 74%，clef-omni 30%。
+- 按应用的自动采用规则（置信度 ≥0.8 且与规则不一致；规则判卷名、AI 判章节算一致）：clef 自动采用 41 条、0 错，待确认 92 条；clef-2 自动采用 58 条、1 错（一行单独的外文单词判成章节），待确认 71 条。
+- clef-2 的高置信错误集中在带圈数字卷名后紧跟章节时判成章节；规则判卷名时按一致处理，不影响结果。
+- 9 批请求的累计耗时：clef 16.1 秒，clef-2 6.1 秒。花费约 0.08 美元。
 
 ## 额度
 

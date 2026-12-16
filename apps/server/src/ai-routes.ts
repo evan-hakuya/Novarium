@@ -62,12 +62,12 @@ export function createAiRoutes() {
     return c.json(await getAiStatus(deps));
   });
 
-  // 测试连接：用一道与原稿无关的小题调用 clef，开关关闭时也可以测试。
+  // 测试连接：用一道与原稿无关的小题调用 clef-2，开关关闭时也可以测试。
   app.post("/settings/ai/check", async (c) => {
     const { ai } = c.get("deps");
     if (!ai) return c.json({ error: "ai_not_configured" }, 503);
     try {
-      const result = await ai.run<{ answers?: Record<string, { choice?: string }> }>("clef", {
+      const result = await ai.run<{ answers?: Record<string, { choice?: string }> }>("clef-2", {
         state: "第一章 开端",
         questions: {
           q: { type: "choice", instructions: "这一行是不是小说的章节标题？", criteria: { yes: "是章节标题", no: "不是章节标题" } },

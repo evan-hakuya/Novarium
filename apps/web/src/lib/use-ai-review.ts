@@ -6,7 +6,8 @@ import { cacheScope, deleteCachedResults, deleteExpiredResults, hashBytes, loadC
 import { aiFixCount, autoApply, reviewAiLines, undoAllAiFixes, unjudgedCandidates, type AiResult, type ReviewScope } from "@/lib/ai-review";
 import type { Preview } from "@/lib/use-process-preview";
 
-const MODEL = "clef";
+// 浏览器缓存按模型区分：换模型后旧结果不再使用。
+const MODEL = "clef-2";
 /** 题目只写每行前 50 字，多发一些留给服务端截断。 */
 const clip = (s: string) => [...s].slice(0, 100).join("");
 
