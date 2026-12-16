@@ -461,8 +461,13 @@ test("jumping from a numbering anomaly shows the neighbouring chapters around it
   await expect(article).not.toContainText("乙4。");
   await expect(article).toContainText("乙10。");
 
+  // 往上加载更多时，接缝（本章标题）不跟着往下跑。
+  const heading = page.getByRole("heading", { name: "第二章 承", level: 2 });
+  const top = (await heading.boundingBox())!.y;
   await before.getByRole("button", { name: "加载更多（还有 5 段）" }).click();
   await expect(before).toContainText("甲1。");
+  await expect(before.getByRole("status")).toHaveText("已加载上一章 8 段");
+  expect(Math.abs((await heading.boundingBox())!.y - top)).toBeLessThan(2);
   await after.getByRole("button", { name: "加载更多（还有 5 段）" }).click();
   await expect(after).toContainText("丙8。");
   await article.getByRole("button", { name: /展开中间 6 段/ }).click();
@@ -474,6 +479,19 @@ test("jumping from a numbering anomaly shows the neighbouring chapters around it
   await page.getByRole("button", { name: "显示整章" }).click();
   await expect(page.getByRole("region", { name: /^上一章结尾/ })).toHaveCount(0);
   await expect(article).toContainText("丙4。");
+  await expect(page.getByRole("heading", { name: "第二章 转", level: 2 })).toBeFocused();
+
+  // 在列表点当前章、进入编辑，都退出对照。
+  await panel.getByRole("button", { name: "第二章 承", exact: true }).click();
+  await expect(before).toBeVisible();
+  await page.locator("ol button[data-order='1']").click();
+  await expect(before).toHaveCount(0);
+  await panel.getByRole("button", { name: "第二章 承", exact: true }).click();
+  await expect(before).toBeVisible();
+  await editToggle(page).click();
+  await expect(before).toHaveCount(0);
+  await editToggle(page).click();
+  await expect(before).toHaveCount(0);
 });
 
 test("the scrape dialog groups sources and tells which requests cost points", async ({ page }) => {

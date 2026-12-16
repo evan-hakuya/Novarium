@@ -428,6 +428,8 @@ export function PreviewBrowser({
       onClick={() => {
         setEditing(!editing);
         setStatus(null);
+        // 对照只用于阅读：进入编辑就退出对照，退出编辑后不再冒出来（#327）。
+        if (target?.seam) setTarget(undefined);
         // 手机上开关在工具栏与吸顶小栏之间换位置：焦点跟到看得见的那个，键盘和读屏不用从头找（#256）。
         // 只在焦点真的丢了（落在 body 或隐藏的元素上）时才移，不抢走之后已经放到别处的焦点。
         // 手机导入页退出编辑：步骤栏要等调用方收到 onEditingChange 后才回来，两帧后把焦点交给下一步（#285）。
@@ -682,8 +684,8 @@ export function PreviewBrowser({
         selected={selected}
         onSelect={(order) => {
           setSelected(order);
-          // 从列表打开别的章节后，再切回来也不再停在高亮行所在的页。
-          if (order !== selected) setTarget(undefined);
+          // 从列表打开别的章节后，再切回来也不再停在高亮行所在的页；在列表点当前章也退出对照（#327）。
+          if (order !== selected || target?.seam) setTarget(undefined);
         }}
         flagged={flagged}
         noted={noted}
@@ -701,7 +703,11 @@ export function PreviewBrowser({
             <FoldedText
               key={`${c.order}:${reveal}`}
               text={textOf(c.order)}
-              onExit={() => setTarget(undefined)}
+              onExit={() => {
+                // 按钮随对照卸载：走一次跳转，滚回章首并把焦点给标题。
+                setTarget({ order: c.order, open: true });
+                setReveal((n) => n + 1);
+              }}
               after={
                 c.order + 1 < version.chapters.length && (
                   <NeighbourText

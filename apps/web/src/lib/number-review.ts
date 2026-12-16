@@ -65,9 +65,10 @@ export const paragraphs = (text: string) => text.split("\n").filter((line) => li
 
 /**
  * 对照时本章折叠中间：显示开头 edge 段与结尾 edge 段，中间从上往下已展开 open 段。
- * 返回开头显示到第几段（不含）与结尾从第几段起显示；两者相等时没有折叠。
+ * 返回开头显示到第几段（不含）与结尾从第几段起显示；两者相等时没有折叠。中间不到 3 段时不折叠，不值得一个展开按钮。
  */
 export function foldRange(count: number, open: number, edge = 3): { headEnd: number; tailStart: number } {
+  if (count - 2 * edge < 3) return { headEnd: count, tailStart: count };
   const headEnd = Math.min(count, edge + open);
   return { headEnd, tailStart: Math.max(headEnd, count - edge) };
 }

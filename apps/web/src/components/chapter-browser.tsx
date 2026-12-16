@@ -535,6 +535,7 @@ export function NeighbourText({
     </button>
   );
   const label = side === "before" ? "上一章结尾" : "下一章开头";
+  const loaded = count > CONTEXT_FIRST ? `已加载${side === "before" ? "上一章" : "下一章"} ${shown.length} 段` : "";
   return (
     <section
       ref={ref}
@@ -554,6 +555,9 @@ export function NeighbourText({
         <p className="text-sm text-muted-foreground">（没有正文）</p>
       )}
       {side === "after" && more}
+      <p role="status" className="sr-only">
+        {loaded}
+      </p>
     </section>
   );
 }

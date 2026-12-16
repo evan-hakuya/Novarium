@@ -50,7 +50,9 @@ describe("对照前后文（#327）", () => {
     expect(foldRange(20, 100)).toEqual({ headEnd: 20, tailStart: 20 });
   });
 
-  it("段数不多时不折叠", () => {
-    expect(foldRange(5, 0)).toEqual({ headEnd: 3, tailStart: 3 });
+  it("中间不到 3 段时不折叠", () => {
+    expect(foldRange(5, 0)).toEqual({ headEnd: 5, tailStart: 5 });
+    expect(foldRange(8, 0)).toEqual({ headEnd: 8, tailStart: 8 });
+    expect(foldRange(9, 0)).toEqual({ headEnd: 3, tailStart: 6 });
   });
 });
