@@ -112,16 +112,15 @@ test("imports a large manuscript", async ({ page }) => {
       await expect(heading).toBeInViewport();
     }
 
-    // 手机端：点击缺号等序号异常的章节名，只定位到章节列表并聚焦该章，不展开正文。
+    // 手机端：点击缺号等序号异常的章节名，打开正文对照前后文（#327）。
     await page.setViewportSize({ width: 390, height: 844 });
-    const listItem = page.locator("ol button").filter({ hasText: `第${MISSING - 1}章 测试` });
     for (let i = 0; i < 2; i++) {
       await page.evaluate(() => window.scrollTo(0, 0));
       await panel.getByRole("button", { name: `第${MISSING - 1}章 测试`, exact: true }).click();
-      await expect(page.locator("article[data-chapter-scroll]")).toBeHidden();
-      await expect(listItem).toBeVisible();
-      await expect(listItem).toBeFocused();
-      await expect(listItem).toBeInViewport();
+      await expect(page.locator("article[data-chapter-scroll]")).toBeVisible();
+      await expect(heading).toBeFocused();
+      await expect(page.getByRole("region", { name: /^下一章开头/ })).toBeAttached();
+      await page.getByRole("button", { name: "章节列表" }).filter({ visible: true }).first().click();
     }
     await page.setViewportSize(size);
   });
@@ -439,29 +438,60 @@ test("a chapter number typo is fixed by rewriting the title number", async ({ pa
   await expect(status).toHaveText("已忽略：第六章 选择");
 });
 
-test("a numbering anomaly compares each chapter's end with the next chapter's start (#325)", async ({ page }) => {
-  // 甲、丁较长，只显示挨着接缝的一端；乙、丙较短，整章显示。
-  const chapter = (title: string, tag: string, long = false) => [title, `　　${tag}的开头。`, ...(long ? [`　　${"中".repeat(300)}`] : []), `　　${tag}的结尾。`];
-  const text = [...chapter("第一章 起", "甲", true), ...chapter("第二章 承", "乙"), ...chapter("第二章 转", "丙"), ...chapter("第三章 合", "丁", true)].join("\n");
+test("jumping from a numbering anomaly shows the neighbouring chapters around it (#327)", async ({ page }) => {
+  // 乙较长：中间折叠。甲在前、丙在后，都有多段，先显示挨着接缝的 3 段。
+  const paras = (tag: string, n: number) => Array.from({ length: n }, (_, i) => `　　${tag}${i + 1}。`);
+  const text = ["第一章 起", ...paras("甲", 8), "第二章 承", ...paras("乙", 12), "第二章 转", ...paras("丙", 8), "第三章 合", ...paras("丁", 2)].join("\n");
   await login(page);
   await page.goto("/import");
   await page.locator("#file").setInputFiles({ name: "接缝测试.txt", mimeType: "text/plain", buffer: Buffer.from(text) });
   await expect(page.getByText("4 章 · 整理后")).toBeVisible({ timeout: 60_000 });
 
   const panel = page.locator("section").filter({ hasText: "章节异常" });
-  const toggle = panel.getByRole("button", { name: "对照前后文" });
-  await toggle.click();
-  await expect(toggle).toHaveAttribute("aria-expanded", "true");
-  const seams = panel.locator(`#${await toggle.getAttribute("aria-controls")}`);
-  // 从上往下：甲的结尾、乙的开头与结尾、丙的开头与结尾、丁的开头；两个第二章标为重复编号。
-  await expect(seams).toContainText(/甲的结尾。[\s\S]*第二章 承（第 1 处）重复编号[\s\S]*乙的开头。 乙的结尾。[\s\S]*第二章 转（第 2 处）重复编号[\s\S]*丙的开头。 丙的结尾。[\s\S]*丁的开头。/);
-  await expect(seams).not.toContainText("甲的开头");
-  await expect(seams).not.toContainText("丁的结尾");
-  // 标题相同的重复章节，读屏名称带「第 N 处」。
-  await seams.getByRole("button", { name: /^第二章 转\s*（第 2 处）$/ }).click();
-  await expect(page.getByRole("heading", { name: "第二章 转" })).toBeVisible();
-  await toggle.click();
-  await expect(seams).toHaveCount(0);
+  await panel.getByRole("button", { name: "第二章 承", exact: true }).click();
+  const before = page.getByRole("region", { name: "上一章结尾：第一章 起" });
+  const after = page.getByRole("region", { name: "下一章开头：第二章 转" });
+  await expect(before).toContainText("甲6。");
+  await expect(before).not.toContainText("甲5。");
+  await expect(after).toContainText("丙3。");
+  await expect(after).not.toContainText("丙4。");
+  // 本章开头 3 段、结尾 3 段，中间 6 段折叠。
+  const article = page.locator("article");
+  await expect(article).toContainText("乙3。");
+  await expect(article).not.toContainText("乙4。");
+  await expect(article).toContainText("乙10。");
+
+  // 往上加载更多时，接缝（本章标题）不跟着往下跑。
+  const heading = page.getByRole("heading", { name: "第二章 承", level: 2 });
+  const top = (await heading.boundingBox())!.y;
+  await before.getByRole("button", { name: "加载更多（还有 5 段）" }).click();
+  await expect(before).toContainText("甲1。");
+  await expect(before.getByRole("status")).toHaveText("已加载上一章 8 段");
+  expect(Math.abs((await heading.boundingBox())!.y - top)).toBeLessThan(2);
+  await after.getByRole("button", { name: "加载更多（还有 5 段）" }).click();
+  await expect(after).toContainText("丙8。");
+  await article.getByRole("button", { name: /展开中间 6 段/ }).click();
+  await expect(article).toContainText("乙4。");
+
+  // 点邻章标题，对照那一章的前后文。
+  await after.getByRole("button", { name: "第二章 转" }).click();
+  await expect(page.getByRole("region", { name: "上一章结尾：第二章 承" })).toBeVisible();
+  await page.getByRole("button", { name: "显示整章" }).click();
+  await expect(page.getByRole("region", { name: /^上一章结尾/ })).toHaveCount(0);
+  await expect(article).toContainText("丙4。");
+  await expect(page.getByRole("heading", { name: "第二章 转", level: 2 })).toBeFocused();
+
+  // 在列表点当前章、进入编辑，都退出对照。
+  await panel.getByRole("button", { name: "第二章 承", exact: true }).click();
+  await expect(before).toBeVisible();
+  await page.locator("ol button[data-order='1']").click();
+  await expect(before).toHaveCount(0);
+  await panel.getByRole("button", { name: "第二章 承", exact: true }).click();
+  await expect(before).toBeVisible();
+  await editToggle(page).click();
+  await expect(before).toHaveCount(0);
+  await editToggle(page).click();
+  await expect(before).toHaveCount(0);
 });
 
 test("the scrape dialog groups sources and tells which requests cost points", async ({ page }) => {

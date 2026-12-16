@@ -1,8 +1,9 @@
-import { createContext, Fragment, useContext, useEffect, useMemo, useRef, useState, type KeyboardEvent, type PointerEvent, type ReactNode } from "react";
+import { createContext, Fragment, useContext, useEffect, useLayoutEffect, useMemo, useRef, useState, type KeyboardEvent, type PointerEvent, type ReactNode } from "react";
 import { MAX_TEXT_EDIT_LENGTH, type TitleKind } from "@novarium/core";
-import { ArrowLeftIcon, ChevronRightIcon, InfoIcon, TriangleAlertIcon } from "lucide-react";
+import { ArrowLeftIcon, ChevronRightIcon, ChevronsUpDownIcon, ChevronUpIcon, ChevronDownIcon, InfoIcon, TriangleAlertIcon } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { RowMenu, type MenuAction } from "@/components/row-menu";
+import { foldRange, paragraphs } from "@/lib/number-review";
 import { cn } from "@/lib/utils";
 
 export interface ChapterItem {
@@ -36,6 +37,7 @@ const BackToListContext = createContext<(() => void) | null>(null);
 export function ChapterBrowser({
   chapters,
   renderContent,
+  renderBefore,
   selected: controlled,
   onSelect,
   flagged,
@@ -47,6 +49,8 @@ export function ChapterBrowser({
 }: {
   chapters: ChapterItem[];
   renderContent: (chapter: ChapterItem) => ReactNode;
+  /** 章节标题上方的内容，例如对照时的上一章结尾（#327）。 */
+  renderBefore?: (chapter: ChapterItem) => ReactNode;
   selected?: number;
   onSelect?: (order: number) => void;
   flagged?: ReadonlySet<number>;
@@ -233,6 +237,7 @@ export function ChapterBrowser({
         <BackToListContext.Provider value={() => setReading(false)}>
           {current && (
             <>
+              {renderBefore?.(current)}
               <h2 ref={headingRef} tabIndex={-1} className="mb-4 font-heading text-xl font-semibold outline-none">
                 {current.title}
               </h2>
@@ -476,6 +481,129 @@ export function ChapterText({
         )}
       </div>
       {footer}
+    </div>
+  );
+}
+
+/** 对照前后文（#327）：邻章先显示几段，每次「加载更多」再多几段；本章中间每次展开多少段。 */
+const CONTEXT_FIRST = 3;
+const CONTEXT_STEP = 10;
+const MIDDLE_STEP = 200;
+
+/**
+ * 对照时的邻章：标题上方是上一章的结尾，正文下方是下一章的开头，用浅色底与本章区分，像 diff 的上下文。
+ * 上一章往上加载更多时，保持接缝在屏幕上的位置不动。
+ */
+export function NeighbourText({
+  side,
+  title,
+  text,
+  onOpen,
+}: {
+  side: "before" | "after";
+  title: string;
+  text: string;
+  /** 打开这一章，同样对照它的前后文。 */
+  onOpen: () => void;
+}) {
+  const paras = useMemo(() => paragraphs(text), [text]);
+  const [count, setCount] = useState(CONTEXT_FIRST);
+  const shown = side === "before" ? paras.slice(Math.max(0, paras.length - count)) : paras.slice(0, count);
+  const rest = paras.length - shown.length;
+  const ref = useRef<HTMLElement>(null);
+  const anchor = useRef<number | null>(null);
+  useLayoutEffect(() => {
+    if (anchor.current === null || !ref.current) return;
+    // 上方多了几段，把滚动位置下移同样的高度，接缝不跟着往下跑。
+    const delta = ref.current.getBoundingClientRect().bottom - anchor.current;
+    anchor.current = null;
+    const scroller = ref.current.closest("[data-chapter-scroll]");
+    if (scroller && scrollsItself(scroller)) scroller.scrollTop += delta;
+    else window.scrollBy(0, delta);
+  }, [count]);
+  const more = rest > 0 && (
+    <button
+      type="button"
+      className="flex w-full items-center justify-center gap-1 rounded-md py-1.5 text-xs font-medium text-sky-800 hover:bg-sky-100 dark:text-sky-300 dark:hover:bg-sky-900/50 pointer-coarse:py-3"
+      onClick={() => {
+        if (side === "before") anchor.current = ref.current?.getBoundingClientRect().bottom ?? null;
+        setCount((c) => c + CONTEXT_STEP);
+      }}
+    >
+      {side === "before" ? <ChevronUpIcon aria-hidden className="size-3.5" /> : <ChevronDownIcon aria-hidden className="size-3.5" />}
+      加载更多（还有 {rest} 段）
+    </button>
+  );
+  const label = side === "before" ? "上一章结尾" : "下一章开头";
+  const loaded = count > CONTEXT_FIRST ? `已加载${side === "before" ? "上一章" : "下一章"} ${shown.length} 段` : "";
+  return (
+    <section
+      ref={ref}
+      aria-label={`${label}：${title}`}
+      className={cn("flex flex-col gap-1 rounded-lg bg-sky-50 px-4 py-3 dark:bg-sky-950/40", side === "before" ? "mb-6" : "mt-2 mb-6")}
+    >
+      <p className="text-xs text-sky-800 dark:text-sky-300">
+        {label} ·{" "}
+        <button type="button" className="font-medium underline-offset-2 hover:underline pointer-coarse:py-2" onClick={onOpen}>
+          {title}
+        </button>
+      </p>
+      {side === "before" && more}
+      {shown.length > 0 ? (
+        <div className="whitespace-pre-wrap leading-8 text-foreground/90">{shown.join("\n")}</div>
+      ) : (
+        <p className="text-sm text-muted-foreground">（没有正文）</p>
+      )}
+      {side === "after" && more}
+      <p role="status" className="sr-only">
+        {loaded}
+      </p>
+    </section>
+  );
+}
+
+/** 对照时的本章：只显示开头与结尾几段，中间折叠成一行，点开后显示（很长时分几次展开）。 */
+export function FoldedText({ text, after, onExit }: { text: string; after?: ReactNode; onExit: () => void }) {
+  const paras = useMemo(() => paragraphs(text), [text]);
+  const [open, setOpen] = useState(0);
+  const { headEnd, tailStart } = foldRange(paras.length, open);
+  const hidden = tailStart - headEnd;
+  const hiddenChars = useMemo(() => paras.slice(headEnd, tailStart).reduce((n, p) => n + p.trim().length, 0), [paras, headEnd, tailStart]);
+  const step = Math.min(hidden, MIDDLE_STEP);
+  const backToList = useContext(BackToListContext);
+  return (
+    <div>
+      {paras.length === 0 && <p className="pb-6 text-muted-foreground">（本章没有正文）</p>}
+      <div className="whitespace-pre-wrap leading-8">{paras.slice(0, headEnd).join("\n")}</div>
+      {hidden > 0 && (
+        <button
+          type="button"
+          className="my-3 flex w-full items-center justify-center gap-2 rounded-md border border-dashed bg-muted/50 py-2 text-sm text-muted-foreground hover:bg-muted hover:text-foreground pointer-coarse:py-3"
+          onClick={() => setOpen((n) => n + step)}
+        >
+          <ChevronsUpDownIcon aria-hidden className="size-4" />
+          {step === hidden ? `展开中间 ${hidden} 段` : `展开 ${step} 段（中间还有 ${hidden} 段）`}
+          <span className="text-xs">约 {hiddenChars.toLocaleString("zh-CN")} 字</span>
+        </button>
+      )}
+      <div className="whitespace-pre-wrap leading-8">{paras.slice(tailStart).join("\n")}</div>
+      <div className="mt-6">{after}</div>
+      <div data-chapter-footer className="sticky bottom-[var(--phone-bar-h,0px)] -mx-4 flex items-center justify-between gap-2 border-t bg-background/95 px-4 py-2 text-sm text-muted-foreground backdrop-blur md:-mx-6 md:px-6">
+        <div className="flex items-center gap-2">
+          {backToList && (
+            <Button variant="ghost" size="sm" className="-ml-2 pointer-coarse:h-11 md:hidden" onClick={backToList}>
+              <ArrowLeftIcon aria-hidden />
+              章节列表
+            </Button>
+          )}
+          <span>
+            对照前后文<span className="max-md:hidden"> · 本章 {text.length.toLocaleString()} 字</span>
+          </span>
+        </div>
+        <Button size="sm" variant="outline" className="pointer-coarse:h-11" onClick={onExit}>
+          显示整章
+        </Button>
+      </div>
     </div>
   );
 }

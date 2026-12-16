@@ -9,7 +9,7 @@ import {
 import { Link } from "@tanstack/react-router";
 import { ChevronLeftIcon, ChevronRightIcon, CircleHelpIcon, HistoryIcon, PencilIcon, Redo2Icon, TriangleAlertIcon, Undo2Icon } from "lucide-react";
 import { Popover } from "radix-ui";
-import { ChapterBrowser, ChapterText } from "@/components/chapter-browser";
+import { ChapterBrowser, ChapterText, FoldedText, NeighbourText } from "@/components/chapter-browser";
 import { NumberReviewPanel } from "@/components/number-review-panel";
 import { STEPS } from "@/components/process-options-form";
 import { TextSearch } from "@/components/text-search";
@@ -283,8 +283,16 @@ export function PreviewBrowser({
   // 最近一次跳转要高亮的行或搜索结果；只在跳转到的那一章显示，换章后不再显示。
   // open：没有高亮时，窄屏也直接打开正文（搜索命中章节标题）。
   // keepFocus：从「上一处 / 下一处」跳转，焦点留在按钮上。
-  const [target, setTarget] = useState<{ order: number; line?: string | { start: number; end: number }; open?: boolean; keepFocus?: boolean }>();
+  /** 跳转目标；seam 为真时正文对照前后文（从章节序号异常跳来，#327）。 */
+  const [target, setTarget] = useState<{ order: number; line?: string | { start: number; end: number }; open?: boolean; keepFocus?: boolean; seam?: boolean }>();
   const textOf = useCallback((order: number) => chapterText(version.text, version.chapters[order]!), [version]);
+  // 编辑模式下正常显示整章，对照只用于阅读。
+  const seamAt = (order: number) => !editing && target?.seam === true && target.order === order;
+  const openSeam = (order: number) => {
+    setSelected(order);
+    setTarget({ order, seam: true });
+    setReveal((n) => n + 1);
+  };
   // 重新整理后搜索结果的位置指向旧正文，不再高亮。
   const [shownVersion, setShownVersion] = useState(version);
   if (shownVersion !== version) {
@@ -420,6 +428,8 @@ export function PreviewBrowser({
       onClick={() => {
         setEditing(!editing);
         setStatus(null);
+        // 对照只用于阅读：进入编辑就退出对照，退出编辑后不再冒出来（#327）。
+        if (target?.seam) setTarget(undefined);
         // 手机上开关在工具栏与吸顶小栏之间换位置：焦点跟到看得见的那个，键盘和读屏不用从头找（#256）。
         // 只在焦点真的丢了（落在 body 或隐藏的元素上）时才移，不抢走之后已经放到别处的焦点。
         // 手机导入页退出编辑：步骤栏要等调用方收到 onEditingChange 后才回来，两帧后把焦点交给下一步（#285）。
@@ -494,10 +504,10 @@ export function PreviewBrowser({
       <NumberReviewPanel
         items={items}
         chapterTitle={(order) => version.chapters[order]?.title ?? `#${order}`}
-        seams={{ count: version.chapters.length, text: textOf }}
         onJump={(order, line) => {
           setSelected(order);
-          setTarget({ order, line });
+          // 序号异常（不带行）对照前后文；AI 复核结果高亮那一行。
+          setTarget({ order, line, seam: !line });
           setReveal((n) => n + 1);
         }}
         options={options}
@@ -674,16 +684,42 @@ export function PreviewBrowser({
         selected={selected}
         onSelect={(order) => {
           setSelected(order);
-          // 从列表打开别的章节后，再切回来也不再停在高亮行所在的页。
-          if (order !== selected) setTarget(undefined);
+          // 从列表打开别的章节后，再切回来也不再停在高亮行所在的页；在列表点当前章也退出对照（#327）。
+          if (order !== selected || target?.seam) setTarget(undefined);
         }}
         flagged={flagged}
         noted={noted}
         revealKey={reveal}
-        revealTarget={target?.line || target?.open ? "content" : "list"}
+        revealTarget={target?.line || target?.open || target?.seam ? "content" : "list"}
         revealFocus={!target?.keepFocus}
         rowActions={editing ? rowActions : undefined}
-        renderContent={(c) => (
+        renderBefore={(c) => {
+          if (!seamAt(c.order) || c.order === 0) return null;
+          const prev = version.chapters[c.order - 1]!;
+          return <NeighbourText key={`before:${c.order}:${reveal}`} side="before" title={prev.title} text={textOf(prev.order)} onOpen={() => openSeam(prev.order)} />;
+        }}
+        renderContent={(c) =>
+          seamAt(c.order) ? (
+            <FoldedText
+              key={`${c.order}:${reveal}`}
+              text={textOf(c.order)}
+              onExit={() => {
+                // 按钮随对照卸载：走一次跳转，滚回章首并把焦点给标题。
+                setTarget({ order: c.order, open: true });
+                setReveal((n) => n + 1);
+              }}
+              after={
+                c.order + 1 < version.chapters.length && (
+                  <NeighbourText
+                    side="after"
+                    title={version.chapters[c.order + 1]!.title}
+                    text={textOf(c.order + 1)}
+                    onOpen={() => openSeam(c.order + 1)}
+                  />
+                )
+              }
+            />
+          ) : (
           // 每次跳转换 key 重新挂载，让正文打开高亮行所在的页。
           <ChapterText
             key={`${c.order}:${reveal}`}
@@ -715,7 +751,8 @@ export function PreviewBrowser({
                 : undefined
             }
           />
-        )}
+          )
+        }
       />
       {/* 修改记录：每次操作一条，显示改动处，可以跳转和还原（#243）。宽屏从右侧滑出，窄屏占满。 */}
       <Dialog
