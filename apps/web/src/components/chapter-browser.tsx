@@ -424,20 +424,20 @@ export function ChapterText({
         <span>本章 {text.length.toLocaleString()} 字</span>
       </div>
       <div className="flex flex-wrap items-center gap-2">
-      {onCompare && <CompareToggle pressed={false} onClick={onCompare} />}
-      {pages > 1 && (
-        <div className="flex items-center gap-2">
-          <Button size="sm" variant="outline" className="pointer-coarse:h-11" disabled={current === 0} onClick={() => go(current - 1)}>
-            上一页
-          </Button>
-          <span>
-            第 {current + 1} / {pages} 页
-          </span>
-          <Button size="sm" variant="outline" className="pointer-coarse:h-11" disabled={current === pages - 1} onClick={() => go(current + 1)}>
-            下一页
-          </Button>
-        </div>
-      )}
+        {onCompare && <CompareToggle pressed={false} onClick={onCompare} />}
+        {pages > 1 && (
+          <div className="flex items-center gap-2">
+            <Button size="sm" variant="outline" className="pointer-coarse:h-11" disabled={current === 0} onClick={() => go(current - 1)}>
+              上一页
+            </Button>
+            <span>
+              第 {current + 1} / {pages} 页
+            </span>
+            <Button size="sm" variant="outline" className="pointer-coarse:h-11" disabled={current === pages - 1} onClick={() => go(current + 1)}>
+              下一页
+            </Button>
+          </div>
+        )}
       </div>
     </div>
   );
