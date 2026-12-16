@@ -269,7 +269,7 @@ function Loading({ children }: { children: ReactNode }) {
 }
 
 /** 刮削源的封面直接从刮削源加载，不发送来源页地址。showSize 时在下方写出图片的像素尺寸。 */
-function RemoteCover({ url, title, className = "h-20 w-14", showSize = false }: { url: string | null; title: string | null; className?: string; showSize?: boolean }) {
+export function RemoteCover({ url, title, className = "h-20 w-14", showSize = false }: { url: string | null; title: string | null; className?: string; showSize?: boolean }) {
   const [size, setSize] = useState<string | null>(null);
   const box = (
     <div className={`flex shrink-0 items-center justify-center overflow-hidden rounded border bg-muted ${className}`}>
@@ -468,7 +468,8 @@ function ScrapeCompare({ target, onApply, onDone, group, first, rescrape, onBack
 
   const iconButton = "inline-flex size-8 items-center justify-center rounded-md pointer-coarse:size-11 aria-disabled:cursor-default";
   // 两格固定宽：左格清空（垃圾桶），右格「←」或「—」，挨着各自作用的那一列。按钮一直在，没得操作时只是不可用（aria-disabled 仍可聚焦），点完焦点不会丢。
-  const actions = (field: SingleField | ListName, copy: (() => void) | null, clear: (() => void) | null) => {
+  // has：源有这一项。没有「←」时据此区分「源里没有」和「已与预览相同」。
+  const actions = (field: SingleField | ListName, copy: (() => void) | null, clear: (() => void) | null, has: boolean) => {
     const label = LABELS[field];
     const list = isList(field);
     const from = sourceNames[source.source];
@@ -476,7 +477,11 @@ function ScrapeCompare({ target, onApply, onDone, group, first, rescrape, onBack
       ? list
         ? `把${from}的${label}加到预览，已有的不重复添加`
         : `用${from}的${label}替换预览`
-      : `${from}没有可填入的${label}`;
+      : has
+        ? list
+          ? `${from}的${label}都已在预览中`
+          : `与${from}的${label}相同`
+        : `${from}没有可填入的${label}`;
     const clearTip = clear ? (list ? `清空预览中的全部${label}` : `清空预览中的${label}`) : `预览中的${label}已经是空的`;
     return (
       <div className="grid grid-cols-[2rem_2rem] gap-1 [grid-area:act] pointer-coarse:grid-cols-[2.75rem_2.75rem]">
@@ -501,7 +506,7 @@ function ScrapeCompare({ target, onApply, onDone, group, first, rescrape, onBack
             data-copy
             className={cn(iconButton, copy ? "text-primary hover:bg-muted" : "text-muted-foreground")}
             aria-disabled={!copy || locked}
-            aria-label={copy ? `用${from}的${label}` : `${label}：没有可填入的值`}
+            aria-label={copy ? `用${from}的${label}` : copyTip}
             onClick={() => copy && !locked && copy()}
           >
             {copy ? (
@@ -551,7 +556,7 @@ function ScrapeCompare({ target, onApply, onDone, group, first, rescrape, onBack
     return rowShell(
       f,
       showValue(f, mine, target.title) ?? <span className="text-muted-foreground">（空）</span>,
-      actions(f, copy, clear),
+      actions(f, copy, clear, !isEmpty(theirs)),
       failed ? "—" : showValue(f, theirs, shown.title) ?? "（无）",
     );
   };
@@ -596,7 +601,7 @@ function ScrapeCompare({ target, onApply, onDone, group, first, rescrape, onBack
           ))}
         </ul>
       ),
-      actions(name, copy, clear),
+      actions(name, copy, clear, theirs.length > 0),
       failed ? (
         "—"
       ) : theirs.length === 0 ? (

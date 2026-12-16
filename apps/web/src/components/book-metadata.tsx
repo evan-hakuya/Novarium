@@ -11,6 +11,7 @@ import {
   removeCover,
   updateBook,
   uploadCover,
+  type BookDescription,
   type BookDetail,
   type BookMetadata,
 } from "@/api/books";
@@ -39,6 +40,53 @@ export function BookCover({ book, className }: { book: { id: string; title: stri
         <span aria-hidden className="line-clamp-3 px-2 text-center text-xs text-muted-foreground">{book.title}</span>
       )}
     </div>
+  );
+}
+
+/** 分类、平台标记与标签。书详情页和导入页的刮削预览共用。 */
+export function BookLabels({ book }: { book: BookDescription & { tags: string[] } }) {
+  // 首发月份与描述中的「首发日期」重复，DaoSearch 书页的标签区也不显示它。
+  const facets = (book.facets ?? []).filter((f) => f.key !== "first_published");
+  return (
+    <>
+      {(book.genre || book.subgenre) && (
+        // 分类比标签醒目，排在最上面（#323）。
+        <p className="text-sm font-semibold">
+          <span className="sr-only">分类：</span>
+          {[book.genre, book.subgenre].filter(Boolean).join(" / ")}
+        </p>
+      )}
+      {facets.length > 0 && (
+        // 平台标记：源站给的特殊标签，排在标签上方，与 DaoSearch 书页一致。
+        <ul className="flex flex-wrap gap-1.5" aria-label="平台标记">
+          {facets.map((facet) => {
+            const text = facetText(facet);
+            if (!text) return null;
+            const { name, value } = text;
+            return (
+              // 同一个 key 可能有多个值，例如多个主题。
+              <li key={`${facet.key}:${facet.raw ?? facet.value}`}>
+                <Badge variant="outline">
+                  {name && <span className="font-normal text-muted-foreground">{name}</span>}
+                  <span className="font-semibold">{value}</span>
+                </Badge>
+              </li>
+            );
+          })}
+        </ul>
+      )}
+      <div className="flex flex-wrap gap-1.5">
+        {book.tags.length > 0 ? (
+          book.tags.map((tag) => (
+            <Badge key={tag} variant="secondary">
+              {tag}
+            </Badge>
+          ))
+        ) : (
+          <span className="text-xs text-muted-foreground">没有标签</span>
+        )}
+      </div>
+    </>
   );
 }
 
@@ -106,8 +154,6 @@ export function BookMetadataPanel({
   });
   const error = [save, cover, uncover].find((m) => m.isError)?.error;
   const errorMessage = coverError ?? (error ? describeError(error) : null);
-  // 首发月份与描述中的「首发日期」重复，DaoSearch 书页的标签区也不显示它。
-  const facets = (book.facets ?? []).filter((f) => f.key !== "first_published");
 
   function onCoverFile(file: File | undefined) {
     if (!file) return;
@@ -248,43 +294,7 @@ export function BookMetadataPanel({
           </>
         ) : (
           <>
-            {(book.genre || book.subgenre) && (
-              // 分类比标签醒目，排在最上面（#323）。
-              <p className="text-sm font-semibold">
-                <span className="sr-only">分类：</span>
-                {[book.genre, book.subgenre].filter(Boolean).join(" / ")}
-              </p>
-            )}
-            {facets.length > 0 && (
-              // 平台标记：源站给的特殊标签，排在标签上方，与 DaoSearch 书页一致。
-              <ul className="flex flex-wrap gap-1.5" aria-label="平台标记">
-                {facets.map((facet) => {
-                  const text = facetText(facet);
-                  if (!text) return null;
-                  const { name, value } = text;
-                  return (
-                    // 同一个 key 可能有多个值，例如多个主题。
-                    <li key={`${facet.key}:${facet.raw ?? facet.value}`}>
-                      <Badge variant="outline">
-                        {name && <span className="font-normal text-muted-foreground">{name}</span>}
-                        <span className="font-semibold">{value}</span>
-                      </Badge>
-                    </li>
-                  );
-                })}
-              </ul>
-            )}
-            <div className="flex flex-wrap gap-1.5">
-              {book.tags.length > 0 ? (
-                book.tags.map((tag) => (
-                  <Badge key={tag} variant="secondary">
-                    {tag}
-                  </Badge>
-                ))
-              ) : (
-                <span className="text-xs text-muted-foreground">没有标签</span>
-              )}
-            </div>
+            <BookLabels book={book} />
             {book.intro ? (
               <div className="flex flex-col items-start gap-1">
                 <p
