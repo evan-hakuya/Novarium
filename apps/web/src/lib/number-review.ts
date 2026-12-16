@@ -60,6 +60,41 @@ export const isAdvisory = (item: ReviewItem) =>
 export const countPending = (items: readonly ReviewItem[]) =>
   items.filter((i) => i.status === "pending" && !isAdvisory(i)).length;
 
+/** 对照前后文（#325）：异常涉及的章节。缺号没有章节，只标出缺口所在的接缝。 */
+export function seamMarks(a: NumberAnomaly): { orders: number[]; gapAfter: number | null } {
+  if (a.kind === "duplicate") return { orders: a.orders, gapAfter: null };
+  if (a.kind === "missing") return { orders: [], gapAfter: a.after };
+  return { orders: [a.order], gapAfter: null };
+}
+
+/**
+ * 对照前后文要列出的章节：异常涉及的章节（缺号是缺口两侧）各带前后一章，相连的合成一段，按阅读顺序。
+ * 重复编号的几章离得远时分成几段，不把中间的章节都列出来。
+ */
+export function seamRuns(a: NumberAnomaly, chapterCount: number): number[][] {
+  const { orders, gapAfter } = seamMarks(a);
+  const centers = gapAfter === null ? orders : [gapAfter, gapAfter + 1];
+  const all = [...new Set(centers.flatMap((o) => [o - 1, o, o + 1]))]
+    .filter((o) => o >= 0 && o < chapterCount)
+    .sort((x, y) => x - y);
+  const runs: number[][] = [];
+  for (const o of all) {
+    const last = runs.at(-1);
+    if (last && last.at(-1) === o - 1) last.push(o);
+    else runs.push([o]);
+  }
+  return runs;
+}
+
+/** 正文开头与结尾各 size 个字，空白合成一个空格；正文不比两段长时 tail 为空，head 就是全文。length 是不计空白的字数。 */
+export function excerpt(text: string, size = 80): { head: string; tail: string; length: number } {
+  const flat = text.replace(/\s+/g, " ").trim();
+  const chars = [...flat];
+  const length = [...text.replace(/\s/g, "")].length;
+  if (chars.length <= size * 2) return { head: flat, tail: "", length };
+  return { head: chars.slice(0, size).join("").trimEnd(), tail: chars.slice(-size).join("").trimStart(), length };
+}
+
 export type ReviewKind = NumberAnomaly["kind"] | AiReviewItem["ai"]["kind"];
 
 /** 异常类型，按显示顺序排列。 */

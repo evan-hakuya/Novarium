@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import type { AiReviewItem } from "./ai-review";
-import { countPending, itemKind, reviewNumbers } from "./number-review";
+import { countPending, excerpt, itemKind, reviewNumbers, seamRuns } from "./number-review";
 
 const chapter = (order: number, number: number) => ({ order, number, title: `第${number}章` });
 const none = { numberIgnores: [], numberFixes: [] };
@@ -36,5 +36,31 @@ describe("哪些章节异常挡住导入", () => {
     expect(items.map(itemKind)).toEqual(["sectionReset"]);
     const ai = { key: "ai|0|请假条", status: "pending", ai: { kind: "notice" } } as unknown as AiReviewItem;
     expect(countPending([...items, ai])).toBe(1);
+  });
+});
+
+describe("对照前后文（#325）", () => {
+  const dup = (orders: number[]) => ({ key: "d", section: 0, kind: "duplicate" as const, number: 5, orders });
+
+  it("相邻的重复章节带前后各一章，合成一段", () => {
+    expect(seamRuns(dup([4, 6]), 20)).toEqual([[3, 4, 5, 6, 7]]);
+  });
+
+  it("离得远的分成几段，并截在书的首尾", () => {
+    expect(seamRuns(dup([0, 10]), 11)).toEqual([[0, 1], [9, 10]]);
+  });
+
+  it("缺号列出缺口两侧", () => {
+    expect(seamRuns({ key: "m", section: 0, kind: "missing", from: 3, to: 3, after: 2 }, 20)).toEqual([[1, 2, 3, 4]]);
+  });
+
+  it("截取开头与结尾，空白合成一个空格", () => {
+    const text = "　　甲乙丙\n\n　　" + "中".repeat(10) + "\n　　丁戊己";
+    expect(excerpt(text, 3)).toEqual({ head: "甲乙丙", tail: "丁戊己", length: 16 });
+    expect(excerpt(text, 5).head).toBe("甲乙丙 中");
+  });
+
+  it("短章只给开头", () => {
+    expect(excerpt("　　短章。", 3)).toEqual({ head: "短章。", tail: "", length: 3 });
   });
 });

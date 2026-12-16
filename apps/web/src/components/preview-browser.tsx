@@ -494,6 +494,7 @@ export function PreviewBrowser({
       <NumberReviewPanel
         items={items}
         chapterTitle={(order) => version.chapters[order]?.title ?? `#${order}`}
+        seams={{ count: version.chapters.length, text: textOf }}
         onJump={(order, line) => {
           setSelected(order);
           setTarget({ order, line });
