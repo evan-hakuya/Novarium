@@ -6,8 +6,6 @@ import { Badge } from "@/components/ui/badge";
 /** 书的描述字段（#42）。只列出有值的项；没有刮削也没有编辑过时不显示。 */
 export function BookDescriptionView({ book }: { book: BookDescription }) {
   const rows: [string, ReactNode][] = [];
-  const genre = [book.genre, book.subgenre].filter(Boolean).join(" / ");
-  if (genre) rows.push(["分类", genre]);
   if (book.serialStatus) rows.push(["连载状态", statusText[book.serialStatus]]);
   if (book.aliases.length > 0) rows.push(["别名", book.aliases.join("、")]);
   if (book.authorEn) rows.push(["作者英文名", book.authorEn]);
