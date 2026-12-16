@@ -1,7 +1,7 @@
 import { describe, expect, it } from "vitest";
 import { emptyDescription } from "@/api/books";
 import type { ScrapedBook } from "@/api/scrape";
-import { sameFields, type ScrapeTarget } from "./scrape-dialog";
+import { defaultPicks, sameFields, type ScrapeTarget } from "./scrape-dialog";
 
 const snapshot = { metrics: [], scoreScale: null, rankings: [], ratingCount: null, commentCount: null, booklistCount: null, pace: null, availability: null, refreshedAt: null };
 const facets = [{ key: "signed", label: "Signed", value: "Signed", raw: "true" }];
@@ -38,5 +38,26 @@ describe("sameFields", () => {
     const same = sameFields(target, { ...scraped, wordCount: 2000, facets: [] });
     expect(same.wordCount).toBe(false);
     expect(same.facets).toBe(false);
+  });
+});
+
+describe("defaultPicks", () => {
+  const again: ScrapeTarget = { ...target, scrapes: [{ source: "daosearch", ref: "qidian/1" }] };
+
+  it("再次从 DaoSearch 刮削：没变的只读字段不选，变了的选上", () => {
+    const picks = defaultPicks(again, { ...scraped, wordCount: 2000 }, "daosearch");
+    expect(picks.wordCount).toBe("daosearch");
+    for (const f of ["authorEn", "released", "sourceUpdatedAt", "facets"] as const) expect(picks[f]).toBeUndefined();
+    // 可编辑字段有值时不选。
+    expect(picks.intro).toBeUndefined();
+  });
+
+  it("再次从 DaoSearch 刮削：源站清空了只读字段时选上（清空）", () => {
+    expect(defaultPicks(again, { ...scraped, authorEn: null }, "daosearch").authorEn).toBe("daosearch");
+  });
+
+  it("第一次刮削只选现有值为空的项", () => {
+    const picks = defaultPicks(target, { ...scraped, wordCount: 2000, genre: "玄幻" }, "daosearch");
+    expect(picks).toEqual({ cover: "daosearch", genre: "daosearch" });
   });
 });

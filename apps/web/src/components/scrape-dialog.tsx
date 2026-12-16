@@ -53,9 +53,8 @@ export interface ScrapeTarget extends BookDescription {
 /** 所有者在对比页确认后调用，写入选定的字段与标签；books 是读到的各源作品（导入页用来填表单）。抛出的错误显示在对比页。 */
 export type ScrapeApply = (selection: ScrapeSelection, books: Partial<Record<ScrapeSourceId, ScrapedBook>>) => Promise<void>;
 
-/** DaoSearch 的点数：搜索 5 点，查看一部作品的详情 1 点（docs/agents/daosearch.md）。 */
+/** DaoSearch 搜索一次 5 点（docs/agents/daosearch.md）。 */
 const SEARCH_POINTS = 5;
-const DETAIL_POINTS = 1;
 
 interface FlowProps {
   target: ScrapeTarget;
@@ -216,9 +215,10 @@ function ScrapeFlow({ target, onApply, onDone }: FlowProps) {
                         // 点数只与 DaoSearch 有关：详情已缓存时写在它的标签上。
                         const cost = detailCost(h);
                         return (
-                          <Badge key={h.source} variant="outline" title={cost && cost !== "none" ? `详情${costText(cost, DETAIL_POINTS)}` : undefined}>
+                          <Badge key={h.source} variant="outline">
                             {sourceNames[h.source]}
-                            {cost && cost !== "none" && " · 已缓存"}
+                            {cost === "fresh" && " · 已缓存"}
+                            {cost === "stale" && " · 已缓存，内容没变时免费"}
                           </Badge>
                         );
                       })}
@@ -302,6 +302,51 @@ const sourceLabel = (c: ScrapeCandidate) => [c.platform && platformName(c.platfo
 
 const matureText = (mature: boolean | null) => (mature === null ? null : mature ? "是" : "否");
 
+/** 书上现有值为空的项。 */
+function emptyFields(target: ScrapeTarget): Record<ScrapeField, boolean> {
+  return {
+    title: !target.title.trim(),
+    author: !target.author.trim(),
+    intro: !target.intro.trim(),
+    tags: target.tags.length === 0,
+    cover: !target.coverUrl,
+    genre: !target.genre,
+    subgenre: !target.subgenre,
+    status: !target.serialStatus,
+    aliases: target.aliases.length === 0,
+    authorEn: !target.authorEn,
+    wordCount: target.sourceWordCount === null,
+    released: !target.released,
+    sourceUpdatedAt: !target.sourceUpdatedAt,
+    facets: !target.facets?.length,
+    mature: target.mature === null,
+    sourceUrl: !target.sourceUrl,
+    alsoOn: !target.alsoOn?.length,
+  };
+}
+
+/** 这一项能不能从这个源选：源有值；只读字段还能用 DaoSearch 的空值清空（源站删了的旧值），免密钥源本来就没有这些字段。 */
+function canPick(book: ScrapedBook, source: ScrapeSourceId, f: ScrapeField, empty: Record<ScrapeField, boolean>) {
+  return scrapedHas(book)[f] || (source === "daosearch" && READ_ONLY_FIELDS.has(f) && !empty[f]);
+}
+
+/**
+ * 默认勾选，只看优先级最高的源：它有值、现有值为空的项；所有者能编辑的项有值时默认不选。
+ * 刮削过 DaoSearch 的书再次从 DaoSearch 刮削时，有变化的只读字段也默认选上（包括清空）：它们应与这次的作品一致。
+ * 值没变的项不选（#320）。
+ */
+export function defaultPicks(target: ScrapeTarget, first: ScrapedBook, source: ScrapeSourceId): Partial<Record<SingleField, ScrapeSourceId>> {
+  const has = scrapedHas(first);
+  const same = sameFields(target, first);
+  const empty = emptyFields(target);
+  const syncReadOnly = source === "daosearch" && !!target.scrapes?.some((s) => s.source === "daosearch");
+  return Object.fromEntries(
+    (Object.keys(same) as SingleField[])
+      .filter((f) => !same[f] && ((has[f] && empty[f]) || (syncReadOnly && READ_ONLY_FIELDS.has(f) && canPick(first, source, f, empty))))
+      .map((f) => [f, source]),
+  );
+}
+
 const text = (s: string | null | undefined) => s?.trim() ?? "";
 const json = (v: unknown) => JSON.stringify(v ?? null);
 const time = (iso: string | null) => (iso ? new Date(iso).getTime() : null);
@@ -376,41 +421,10 @@ function ScrapeCompare({ target, onApply, onDone, group, first, rescrape, onBack
   const viewIndex = group.findIndex((c) => c.source === view);
   const scraped = books[view];
 
-  const empty: Record<ScrapeField, boolean> = {
-    title: !target.title.trim(),
-    author: !target.author.trim(),
-    intro: !target.intro.trim(),
-    tags: target.tags.length === 0,
-    cover: !target.coverUrl,
-    genre: !target.genre,
-    subgenre: !target.subgenre,
-    status: !target.serialStatus,
-    aliases: target.aliases.length === 0,
-    authorEn: !target.authorEn,
-    wordCount: target.sourceWordCount === null,
-    released: !target.released,
-    sourceUpdatedAt: !target.sourceUpdatedAt,
-    facets: !target.facets?.length,
-    mature: target.mature === null,
-    sourceUrl: !target.sourceUrl,
-    alsoOn: !target.alsoOn?.length,
-  };
-  // 任何刮削源有值的项都能选；只读字段还能用 DaoSearch 的空值清空（源站删了的旧值），免密钥源本来就没有这些字段。
-  const availableIn = (book: ScrapedBook, source: ScrapeSourceId, f: ScrapeField) =>
-    scrapedHas(book)[f] || (source === "daosearch" && READ_ONLY_FIELDS.has(f) && !empty[f]);
+  const empty = emptyFields(target);
+  const availableIn = (book: ScrapedBook, source: ScrapeSourceId, f: ScrapeField) => canPick(book, source, f, empty);
 
-  // 默认选择只按优先级最高的源：它有值、现有值为空的项；所有者能编辑的项有值时默认不选。
-  // 刮削过 DaoSearch 的书再次从 DaoSearch 刮削时，有变化的只读字段也默认选上（包括清空）：它们应与这次的作品一致。
-  const [picks, setPicks] = useState<Partial<Record<SingleField, ScrapeSourceId>>>(() => {
-    const has = scrapedHas(first);
-    const same = sameFields(target, first);
-    const syncReadOnly = top.source === "daosearch" && !!target.scrapes?.some((s) => s.source === "daosearch");
-    return Object.fromEntries(
-      (Object.keys(same) as SingleField[])
-        .filter((f) => !same[f] && ((has[f] && empty[f]) || (syncReadOnly && READ_ONLY_FIELDS.has(f) && availableIn(first, top.source, f))))
-        .map((f) => [f, top.source]),
-    );
-  });
+  const [picks, setPicks] = useState(() => defaultPicks(target, first, top.source));
   // 选定的标签与它的来源。默认选上优先级最高的源的全部新标签。
   const [tags, setTags] = useState<Map<string, ScrapeSourceId>>(
     () => new Map(first.tags.filter((t) => !target.tags.includes(t)).map((t) => [t, top.source])),
@@ -468,7 +482,8 @@ function ScrapeCompare({ target, onApply, onDone, group, first, rescrape, onBack
   // 切到还没读到的源时，表格先照旧显示上一个源的内容（变淡、不能勾选），窗口不缩（#320）。
   const [shownView, setShownView] = useState(view);
   if (scraped && shownView !== view) setShownView(view);
-  const loading = !scraped;
+  const failed = !scraped && !!viewQuery?.isError;
+  const loading = !scraped && !failed;
   const shown = (scraped ?? books[shownView])!;
   const source = group.find((c) => c.source === (loading ? shownView : view))!;
 
@@ -533,10 +548,12 @@ function ScrapeCompare({ target, onApply, onDone, group, first, rescrape, onBack
   ];
 
   const shownSource = source.source;
-  const locked = loading || apply.isPending;
+  const locked = !scraped || apply.isPending;
   // 现有值与这个源都没有数据、也没从其他源选的项不逐行列出，合成一行。
   const blank = (f: SingleField) => !has[f] && empty[f] && !availableIn(shown, shownSource, f) && !picks[f];
-  const blanks = rows.filter((r) => blank(r.field));
+  // 标签同理：双方都没有、也没选其他源的标签时并进这一行。
+  const blankTags = !failed && shown.tags.length === 0 && empty.tags && tags.size === 0;
+  const blanks = [...rows.filter((r) => blank(r.field)).map((r) => r.label), ...(blankTags ? ["标签"] : [])];
   const row = (field: SingleField, label: string, current: ReactNode, next: ReactNode) => {
     if (blank(field)) return null;
     const available = availableIn(shown, shownSource, field) && !same[field];
@@ -545,6 +562,7 @@ function ScrapeCompare({ target, onApply, onDone, group, first, rescrape, onBack
       <div key={field} className="contents">
         <Checkbox
           id={`scrape-${field}`}
+          aria-describedby={`scrape-${field}-value`}
           checked={from === shownSource}
           disabled={!available || locked}
           onCheckedChange={(c) => toggle(field, c === true)}
@@ -554,8 +572,10 @@ function ScrapeCompare({ target, onApply, onDone, group, first, rescrape, onBack
           {from && <span className="block text-xs font-normal text-muted-foreground">取自{sourceNames[from]}</span>}
         </label>
         <div className="min-w-0 break-words text-muted-foreground">{empty[field] ? "（空）" : current}</div>
-        <div className={cn("min-w-0 break-words", loading && "opacity-40")}>
-          {same[field] ? (
+        <div id={`scrape-${field}-value`} className={cn("min-w-0 break-words", loading && "opacity-40")}>
+          {failed ? (
+            <span className="text-muted-foreground">—</span>
+          ) : same[field] ? (
             <span className="text-muted-foreground">相同</span>
           ) : has[field] ? (
             next
@@ -573,7 +593,9 @@ function ScrapeCompare({ target, onApply, onDone, group, first, rescrape, onBack
       <DialogTitle>对比并写入</DialogTitle>
       <DialogDescription>
         勾选要写入的项；标签与别名只增不删。来源：
-        {shown.url || source.url ? (
+        {!scraped ? (
+          sourceNames[view]
+        ) : shown.url || source.url ? (
           <a className="underline" href={shown.url || source.url} target="_blank" rel="noreferrer">
             {sourceLabel(shown)}
           </a>
@@ -589,59 +611,63 @@ function ScrapeCompare({ target, onApply, onDone, group, first, rescrape, onBack
         <span />
         <span />
         <span className="text-xs text-muted-foreground">现有</span>
-        {loading ? (
-          viewError ? (
-            <span role="alert" className="text-xs text-destructive">
-              {viewError}
-            </span>
-          ) : (
-            <span role="status" className="flex items-center gap-1 text-xs text-muted-foreground">
-              <LoaderCircle className="size-3 animate-spin motion-reduce:animate-none" aria-hidden />
-              读取{sourceNames[view]}…
-            </span>
-          )
+        {failed ? (
+          <span role="alert" className="text-xs text-destructive">
+            {viewError}
+          </span>
+        ) : loading ? (
+          <span role="status" className="flex items-center gap-1 text-xs text-muted-foreground">
+            <LoaderCircle className="size-3 animate-spin motion-reduce:animate-none" aria-hidden />
+            读取{sourceNames[view]}…
+          </span>
         ) : (
           <span className="text-xs text-muted-foreground">{sourceNames[view]}</span>
         )}
         {rows.slice(0, 3).map((r) => row(r.field, r.label, r.current, r.next))}
-        <span />
-        <span id="scrape-tags-label" className="font-medium">
-          标签
-          {tags.size > 0 && <span className="block text-xs font-normal text-muted-foreground">已选 {tags.size} 个</span>}
-        </span>
-        <div className="min-w-0 break-words text-muted-foreground">{empty.tags ? "（空）" : target.tags.join("、")}</div>
-        <div className={cn("flex min-w-0 flex-col gap-1.5", loading && "opacity-40")}>
-          {shown.tags.length === 0 ? (
-            <span className="text-muted-foreground">（无）</span>
-          ) : (
-            <div role="group" aria-labelledby="scrape-tags-label" className="flex flex-wrap gap-1.5">
-              {shown.tags.map((tag) => {
-                const own = target.tags.includes(tag);
-                const on = tags.has(tag);
-                return (
-                  <Button
-                    key={tag}
-                    size="xs"
-                    variant={on ? "default" : "outline"}
-                    aria-pressed={own ? undefined : on}
-                    disabled={own || locked}
-                    className={cn("pointer-coarse:h-11", on && "hover:bg-primary")}
-                    onClick={() => toggleTag(tag)}
-                  >
-                    {on && <Check aria-hidden />}
-                    {tag}
-                    {own && <span className="text-muted-foreground">已有</span>}
-                  </Button>
-                );
-              })}
+        {!blankTags && (
+          <>
+            <span />
+            <span id="scrape-tags-label" className="font-medium">
+              标签
+              {tags.size > 0 && <span className="block text-xs font-normal text-muted-foreground">已选 {tags.size} 个</span>}
+            </span>
+            <div className="min-w-0 break-words text-muted-foreground">{empty.tags ? "（空）" : target.tags.join("、")}</div>
+            <div className={cn("flex min-w-0 flex-col gap-1.5", loading && "opacity-40")}>
+              {failed ? (
+                <span className="text-muted-foreground">—</span>
+              ) : shown.tags.length === 0 ? (
+                <span className="text-muted-foreground">（无）</span>
+              ) : (
+                <div role="group" aria-labelledby="scrape-tags-label" className="flex flex-wrap gap-1.5">
+                  {shown.tags.map((tag) => {
+                    const own = target.tags.includes(tag);
+                    const on = tags.has(tag);
+                    return (
+                      <Button
+                        key={tag}
+                        size="xs"
+                        variant={on ? "default" : "outline"}
+                        aria-pressed={own ? undefined : on}
+                        disabled={own || locked}
+                        className={cn("pointer-coarse:h-11", on && "hover:bg-primary")}
+                        onClick={() => toggleTag(tag)}
+                      >
+                        {on && <Check aria-hidden />}
+                        {tag}
+                        {own && <span className="text-muted-foreground">已有</span>}
+                      </Button>
+                    );
+                  })}
+                </div>
+              )}
+              {otherTags.length > 0 && <span className="text-xs text-muted-foreground">另选了其他源的：{otherTags.join("、")}</span>}
             </div>
-          )}
-          {otherTags.length > 0 && <span className="text-xs text-muted-foreground">另选了其他源的：{otherTags.join("、")}</span>}
-        </div>
+          </>
+        )}
         {rows.slice(3).map((r) => row(r.field, r.label, r.current, r.next))}
         {blanks.length > 0 && (
           <p className="col-span-full text-xs text-muted-foreground">
-            都没有数据：{blanks.map((r) => r.label).join("、")}
+            都没有数据：{blanks.join("、")}
           </p>
         )}
       </div>
