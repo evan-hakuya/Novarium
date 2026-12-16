@@ -1,4 +1,4 @@
-import { useState } from "react";
+import { useState, type ReactNode } from "react";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { describeError } from "@/api/books";
 import { ArrowDownIcon, ArrowUpIcon, GripVerticalIcon } from "lucide-react";
@@ -27,6 +27,7 @@ export function ScrapeSettingsCard() {
   const [key, setKey] = useState("");
   const [done, setDone] = useState(false);
   const [confirmClear, setConfirmClear] = useState(false);
+  const [editingKey, setEditingKey] = useState(false);
   const check = useMutation({ mutationFn: checkScrape });
   const onSaved = (next: Awaited<ReturnType<typeof fetchScrapeStatus>>) => {
     queryClient.setQueryData(scrapeStatusQueryKey, next);
@@ -55,83 +56,107 @@ export function ScrapeSettingsCard() {
     setConfirmClear(false);
   }
 
+  const configured = !!status.data?.configured;
+  // DaoSearch 一行里的密钥状态；点「设置密钥」「管理密钥」在这一行下面展开密钥表单。
+  const keyStatus = status.data && (
+    <>
+      <span id="daosearch-key-status" className="text-xs text-muted-foreground max-sm:sr-only">
+        {configured ? <code>{status.data.keyHint}</code> : "未设置密钥"}
+      </span>
+      <Button
+        variant="link"
+        size="xs"
+        aria-expanded={editingKey}
+        aria-controls={editingKey ? "daosearch-key-panel" : undefined}
+        className="pointer-coarse:h-11"
+        onClick={() => {
+          // 收起时清掉没保存的输入和上次的结果，再展开时不会误以为是新结果。
+          if (editingKey) {
+            setKey("");
+            setDone(false);
+            check.reset();
+          }
+          setEditingKey((v) => !v);
+        }}
+      >
+        {configured ? "管理密钥" : "设置密钥"}
+      </Button>
+    </>
+  );
+  const keyPanel = editingKey && (
+    <form
+      id="daosearch-key-panel"
+      className="flex flex-col gap-3 rounded-md bg-muted/40 p-3"
+      onSubmit={(e) => {
+        e.preventDefault();
+        if (key.trim()) save.mutate(key.trim());
+      }}
+    >
+      <p className="text-xs text-muted-foreground">设置密钥后才能启用 DaoSearch。密钥在 DaoSearch 开发者页生成。DaoSearch 按次消耗点数，6 小时内重复的请求不消耗。</p>
+      {configured && (
+        <p className="text-sm">
+          当前密钥：<code>{status.data?.keyHint}</code>
+        </p>
+      )}
+      <div className="flex flex-col gap-2">
+        <Label htmlFor="daosearch-key">{configured ? "新密钥" : "API 密钥"}</Label>
+        <div className="flex gap-2">
+          <Input
+            id="daosearch-key"
+            type="password"
+            autoComplete="off"
+            value={key}
+            disabled={busy}
+            onChange={(e) => {
+              setKey(e.target.value);
+              setDone(false);
+            }}
+          />
+          <Button type="submit" disabled={busy || !key.trim()}>
+            {save.isPending ? "保存中…" : "保存"}
+          </Button>
+        </div>
+        {done && <span className="text-sm text-muted-foreground">已保存</span>}
+        {save.isError && <span className="text-sm text-destructive">{describeError(save.error)}</span>}
+      </div>
+      {configured && (
+        <div className="flex flex-wrap items-center gap-3 text-sm">
+          <Button type="button" variant="outline" size="sm" disabled={busy || check.isPending} onClick={() => check.mutate()}>
+            {check.isPending ? "测试中…" : "测试连接"}
+          </Button>
+          <Button
+            type="button"
+            variant="outline"
+            size="sm"
+            disabled={busy}
+            onClick={() => {
+              clear.reset();
+              setConfirmClear(true);
+            }}
+          >
+            清除密钥
+          </Button>
+          {quota && (
+            <span className="text-muted-foreground">
+              连接正常，今日剩余 {quota.remaining ?? "?"}
+              {quota.limit !== null && ` / ${quota.limit}`} 点
+            </span>
+          )}
+          {check.isError && <span className="text-destructive">连接失败：{scrapeFailureReason(check.error)}</span>}
+        </div>
+      )}
+    </form>
+  );
+
   return (
     <Card>
       <CardHeader>
         <CardTitle>刮削</CardTitle>
-        <CardDescription>
-          从外部数据站读取书名、作者、简介、标签与封面。刮削时同时搜索所有启用的刮削源，同一本书的结果合为一条，排在前面的源优先。阅评说与推书君不需要密钥；DaoSearch 需要在它的开发者页生成 API 密钥，按次消耗点数。没有启用的刮削源时不显示刮削功能。
-        </CardDescription>
+        <CardDescription>同时搜索勾选的刮削源，同一本书合为一条，排在前面的优先采用。</CardDescription>
       </CardHeader>
       <CardContent className="flex flex-col gap-4">
         {status.isError && <p className="text-sm text-destructive">{describeError(status.error)}</p>}
-        {status.data && <SourceOrder sources={status.data.sources} />}
-        {status.data && (
-          <p className="text-sm text-muted-foreground">
-            {status.data.configured ? (
-              <>
-                当前密钥：<code>{status.data.keyHint}</code>
-              </>
-            ) : (
-              "未填写密钥"
-            )}
-          </p>
-        )}
-        <form
-          className="flex flex-col gap-4"
-          onSubmit={(e) => {
-            e.preventDefault();
-            if (key.trim()) save.mutate(key.trim());
-          }}
-        >
-          <div className="flex max-w-xl flex-col gap-2">
-            <Label htmlFor="daosearch-key">{status.data?.configured ? "替换密钥" : "API 密钥"}</Label>
-            <Input
-              id="daosearch-key"
-              type="password"
-              autoComplete="off"
-              value={key}
-              disabled={busy}
-              onChange={(e) => {
-                setKey(e.target.value);
-                setDone(false);
-              }}
-            />
-          </div>
-          {status.data?.configured && (
-            <div className="flex flex-wrap items-center gap-3 text-sm">
-              <Button type="button" variant="outline" size="sm" disabled={busy || check.isPending} onClick={() => check.mutate()}>
-                {check.isPending ? "测试中…" : "测试连接"}
-              </Button>
-              <Button
-                type="button"
-                variant="outline"
-                size="sm"
-                disabled={busy}
-                onClick={() => {
-                  clear.reset();
-                  setConfirmClear(true);
-                }}
-              >
-                清除密钥
-              </Button>
-              {quota && (
-                <span className="text-muted-foreground">
-                  连接正常，今日剩余 {quota.remaining ?? "?"}
-                  {quota.limit !== null && ` / ${quota.limit}`} 点
-                </span>
-              )}
-              {check.isError && <span className="text-destructive">连接失败：{scrapeFailureReason(check.error)}</span>}
-            </div>
-          )}
-          <div className="flex items-center gap-3">
-            <Button type="submit" disabled={busy || !key.trim()}>
-              {save.isPending ? "保存中…" : "保存"}
-            </Button>
-            {done && <span className="text-sm text-muted-foreground">已保存</span>}
-            {save.isError && <span className="text-sm text-destructive">{describeError(save.error)}</span>}
-          </div>
-        </form>
+        {status.data && <SourceOrder sources={status.data.sources} daoSearchStatus={keyStatus} daoSearchPanel={keyPanel} />}
       </CardContent>
       <ConfirmDialog
         open={confirmClear}
@@ -142,7 +167,15 @@ export function ScrapeSettingsCard() {
         confirmVariant="destructive"
         pending={clear.isPending}
         error={clear.isError ? describeError(clear.error) : null}
-        onConfirm={() => clear.mutate(undefined, { onSuccess: () => setConfirmClear(false) })}
+        onConfirm={() =>
+          clear.mutate(undefined, {
+            onSuccess: () => {
+              setConfirmClear(false);
+              // 「清除密钥」按钮随之消失，弹窗关闭后焦点会落到页面开头；改为放到密钥输入框。
+              setTimeout(() => document.getElementById("daosearch-key")?.focus(), 0);
+            },
+          })
+        }
       />
     </Card>
   );
@@ -151,7 +184,17 @@ export function ScrapeSettingsCard() {
 type Sources = ScrapeStatus["sources"];
 
 /** 刮削源的启用与优先级（#306）。拖动把手排序；键盘和手机用「上移」「下移」。改动立刻保存。 */
-function SourceOrder({ sources }: { sources: Sources }) {
+function SourceOrder({
+  sources,
+  daoSearchStatus,
+  daoSearchPanel,
+}: {
+  sources: Sources;
+  /** DaoSearch 一行右侧的密钥状态与按钮。 */
+  daoSearchStatus: ReactNode;
+  /** 展开时显示在 DaoSearch 一行下面的密钥表单。 */
+  daoSearchPanel: ReactNode;
+}) {
   const queryClient = useQueryClient();
   const [dragging, setDragging] = useState<number | null>(null);
   const save = useMutation({
@@ -189,40 +232,44 @@ function SourceOrder({ sources }: { sources: Sources }) {
               if (dragging !== null) move(dragging, i);
               setDragging(null);
             }}
-            className={`flex items-center gap-2 px-2 py-1.5 ${dragging === i ? "opacity-50" : ""}`}
+            className={`flex flex-col gap-2 px-2 py-1.5 ${dragging === i ? "opacity-50" : ""}`}
           >
-            <span
-              draggable
-              onDragStart={() => setDragging(i)}
-              onDragEnd={() => setDragging(null)}
-              aria-hidden
-              className="cursor-grab text-muted-foreground max-md:hidden"
-            >
-              <GripVerticalIcon className="size-4" />
-            </span>
-            <Checkbox
-              id={`scrape-source-${s.id}`}
-              checked={s.enabled && s.available}
-              disabled={!s.available}
-              onCheckedChange={(c) => save.mutate(sources.map((o) => (o.id === s.id ? { ...o, enabled: c === true } : o)))}
-            />
-            <label htmlFor={`scrape-source-${s.id}`} className="flex-1 text-sm">
-              {sourceNames[s.id]}
-              {!s.available && <span className="ml-2 text-xs text-muted-foreground">填写密钥后可启用</span>}
-            </label>
-            <Button variant="ghost" size="icon" className="pointer-coarse:size-11 aria-disabled:opacity-50" aria-label={`上移 ${sourceNames[s.id]}`} aria-disabled={i === 0} onClick={() => move(i, i - 1)}>
-              <ArrowUpIcon aria-hidden />
-            </Button>
-            <Button
-              variant="ghost"
-              size="icon"
-              className="pointer-coarse:size-11 aria-disabled:opacity-50"
-              aria-label={`下移 ${sourceNames[s.id]}`}
-              aria-disabled={i === sources.length - 1}
-              onClick={() => move(i, i + 1)}
-            >
-              <ArrowDownIcon aria-hidden />
-            </Button>
+            <div className="flex flex-wrap items-center gap-2">
+              <span
+                draggable
+                onDragStart={() => setDragging(i)}
+                onDragEnd={() => setDragging(null)}
+                aria-hidden
+                className="cursor-grab text-muted-foreground max-md:hidden"
+              >
+                <GripVerticalIcon className="size-4" />
+              </span>
+              <Checkbox
+                id={`scrape-source-${s.id}`}
+                aria-describedby={s.id === "daosearch" ? "daosearch-key-status" : undefined}
+                checked={s.enabled && s.available}
+                disabled={!s.available}
+                onCheckedChange={(c) => save.mutate(sources.map((o) => (o.id === s.id ? { ...o, enabled: c === true } : o)))}
+              />
+              <label htmlFor={`scrape-source-${s.id}`} className="text-sm">
+                {sourceNames[s.id]}
+              </label>
+              <span className="flex min-w-0 flex-1 flex-wrap items-center gap-x-1">{s.id === "daosearch" && daoSearchStatus}</span>
+              <Button variant="ghost" size="icon" className="pointer-coarse:size-11 aria-disabled:opacity-50" aria-label={`上移 ${sourceNames[s.id]}`} aria-disabled={i === 0} onClick={() => move(i, i - 1)}>
+                <ArrowUpIcon aria-hidden />
+              </Button>
+              <Button
+                variant="ghost"
+                size="icon"
+                className="pointer-coarse:size-11 aria-disabled:opacity-50"
+                aria-label={`下移 ${sourceNames[s.id]}`}
+                aria-disabled={i === sources.length - 1}
+                onClick={() => move(i, i + 1)}
+              >
+                <ArrowDownIcon aria-hidden />
+              </Button>
+            </div>
+            {s.id === "daosearch" && daoSearchPanel}
           </li>
         ))}
       </ol>
