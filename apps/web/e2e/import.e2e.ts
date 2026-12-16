@@ -476,7 +476,7 @@ test("jumping from a numbering anomaly shows the neighbouring chapters around it
   // 点邻章标题，对照那一章的前后文。
   await after.getByRole("button", { name: "第二章 转" }).click();
   await expect(page.getByRole("region", { name: "上一章结尾：第二章 承" })).toBeVisible();
-  await page.getByRole("button", { name: "显示整章" }).click();
+  await page.getByRole("button", { name: "对照前后文", pressed: true }).click();
   await expect(page.getByRole("region", { name: /^上一章结尾/ })).toHaveCount(0);
   await expect(article).toContainText("丙4。");
   await expect(page.getByRole("heading", { name: "第二章 转", level: 2 })).toBeFocused();
@@ -490,8 +490,21 @@ test("jumping from a numbering anomaly shows the neighbouring chapters around it
   await expect(before).toBeVisible();
   await editToggle(page).click();
   await expect(before).toHaveCount(0);
+  await expect(page.getByRole("button", { name: "对照前后文" })).toHaveCount(0);
   await editToggle(page).click();
   await expect(before).toHaveCount(0);
+
+  // 底栏开关（#329）：有序号异常的章节默认关闭，打开后对照，再点关掉；没有异常的章节没有开关。
+  const toggle = page.getByRole("button", { name: "对照前后文" });
+  await expect(toggle).toHaveAttribute("aria-pressed", "false");
+  await toggle.click();
+  await expect(before).toBeVisible();
+  await expect(toggle).toHaveAttribute("aria-pressed", "true");
+  await toggle.click();
+  await expect(before).toHaveCount(0);
+  await page.locator("ol button[data-order='3']").click();
+  await expect(page.getByRole("heading", { name: "第三章 合", level: 2 })).toBeVisible();
+  await expect(toggle).toHaveCount(0);
 });
 
 test("the scrape dialog groups sources and tells which requests cost points", async ({ page }) => {

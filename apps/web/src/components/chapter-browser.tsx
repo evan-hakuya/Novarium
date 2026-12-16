@@ -1,6 +1,6 @@
 import { createContext, Fragment, useContext, useEffect, useLayoutEffect, useMemo, useRef, useState, type KeyboardEvent, type PointerEvent, type ReactNode } from "react";
 import { MAX_TEXT_EDIT_LENGTH, type TitleKind } from "@novarium/core";
-import { ArrowLeftIcon, ChevronRightIcon, ChevronsUpDownIcon, ChevronUpIcon, ChevronDownIcon, InfoIcon, TriangleAlertIcon } from "lucide-react";
+import { ArrowLeftIcon, ChevronRightIcon, ChevronsUpDownIcon, ChevronUpIcon, ChevronDownIcon, FoldVerticalIcon, InfoIcon, TriangleAlertIcon } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { RowMenu, type MenuAction } from "@/components/row-menu";
 import { foldRange, paragraphs } from "@/lib/number-review";
@@ -358,9 +358,12 @@ export function ChapterText({
   edited,
   onUndo,
   undoToken,
+  onCompare,
 }: {
   text: string;
   highlight?: string | { start: number; end: number };
+  /** 本章有序号异常时，底栏给出「对照前后文」开关（默认关），打开后由调用方显示对照（#329）。 */
+  onCompare?: () => void;
   /** 编辑模式下手动改过的段（去掉首尾空白后的文字），一直标出（#268）。 */
   edited?: ReadonlySet<string>;
   /** 自动保存后在这一段旁给出撤销（#269）。 */
@@ -420,6 +423,8 @@ export function ChapterText({
         )}
         <span>本章 {text.length.toLocaleString()} 字</span>
       </div>
+      <div className="flex flex-wrap items-center gap-2">
+      {onCompare && <CompareToggle pressed={false} onClick={onCompare} />}
       {pages > 1 && (
         <div className="flex items-center gap-2">
           <Button size="sm" variant="outline" className="pointer-coarse:h-11" disabled={current === 0} onClick={() => go(current - 1)}>
@@ -433,6 +438,7 @@ export function ChapterText({
           </Button>
         </div>
       )}
+      </div>
     </div>
   );
 
@@ -562,6 +568,16 @@ export function NeighbourText({
   );
 }
 
+/** 「对照前后文」开关：正常阅读时在有序号异常的章节底栏（未按下），对照时在对照底栏（按下，再点回到整章）。 */
+function CompareToggle({ pressed, onClick }: { pressed: boolean; onClick: () => void }) {
+  return (
+    <Button size="sm" variant={pressed ? "default" : "outline"} aria-pressed={pressed} className="pointer-coarse:h-11" onClick={onClick}>
+      <FoldVerticalIcon aria-hidden />
+      对照前后文
+    </Button>
+  );
+}
+
 /** 对照时的本章：只显示开头与结尾几段，中间折叠成一行，点开后显示（很长时分几次展开）。 */
 export function FoldedText({ text, after, onExit }: { text: string; after?: ReactNode; onExit: () => void }) {
   const paras = useMemo(() => paragraphs(text), [text]);
@@ -596,13 +612,9 @@ export function FoldedText({ text, after, onExit }: { text: string; after?: Reac
               章节列表
             </Button>
           )}
-          <span>
-            对照前后文<span className="max-md:hidden"> · 本章 {text.length.toLocaleString()} 字</span>
-          </span>
+          <span>本章 {text.length.toLocaleString()} 字</span>
         </div>
-        <Button size="sm" variant="outline" className="pointer-coarse:h-11" onClick={onExit}>
-          显示整章
-        </Button>
+        <CompareToggle pressed onClick={onExit} />
       </div>
     </div>
   );

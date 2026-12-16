@@ -41,7 +41,7 @@ import {
   type LineRef,
   type ManualStep,
 } from "@/lib/manual-edits";
-import { isAdvisory, pendingOrders, reviewNumbers } from "@/lib/number-review";
+import { isAdvisory, isAiItem, pendingOrders, reviewNumbers } from "@/lib/number-review";
 import { chapterText, type ProcessedVersion } from "@/lib/process";
 
 // 会让手动修改失效的整理选项，失效说明用这些名称写出原因（#263）。
@@ -304,6 +304,8 @@ export function PreviewBrowser({
   // 挡住导入的异常所在章节标为警告，只供参考的标为提示。
   const flagged = useMemo(() => pendingOrders(items.filter((i) => !isAdvisory(i))), [items]);
   const noted = useMemo(() => pendingOrders(items.filter(isAdvisory)), [items]);
+  // 有待处理的序号异常的章节，底栏给出「对照前后文」开关（#329）。
+  const comparable = useMemo(() => pendingOrders(items.filter((i) => !isAiItem(i))), [items]);
   const orphans = useMemo(() => orphanEdits(options, version.orphans), [options, version.orphans]);
   const staleKeys = useMemo(() => new Set(orphans.flatMap((o) => o.keys)), [orphans]);
   // 最近一次没有失效修改的整理选项（options 与 version 同步，由调用方传入整理这一版所用的选项）。
@@ -725,6 +727,7 @@ export function PreviewBrowser({
             key={`${c.order}:${reveal}`}
             text={textOf(c.order)}
             highlight={target?.order === c.order ? target.line : undefined}
+            onCompare={!editing && comparable.has(c.order) ? () => openSeam(c.order) : undefined}
             editDisabled={disabled}
             edited={edited}
             onUndo={canUndo ? undo : undefined}
