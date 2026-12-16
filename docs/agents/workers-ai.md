@@ -20,7 +20,7 @@ AI 复核（见 GLOSSARY「AI 复核」、ADR 0007）用到的 Cloudflare Worker
 | `@cf/cloudflare/clairic` | 元数据识别 | 65,536 | 0.10 美元 |
 | `@cf/cloudflare/clairic-flash` | 不用（只靠文件名时会截短书名） | 65,536 | 0.10 美元 |
 
-### clef 请求
+### clef 请求（clef-2 相同）
 
 ```json
 {
@@ -78,5 +78,5 @@ AI 复核（见 GLOSSARY「AI 复核」、ADR 0007）用到的 Cloudflare Worker
 ## 额度
 
 - 免费版与付费版每天都有 10,000 Neurons 免费额度，每天 00:00 UTC 清零。免费版用完后调用报错；付费版超出部分按量计费。
-- 估算：clairic 识别 1 次约占每日免费额度 0.5%；clef 判断 1,000 行约占 45%。所以复核只发送候选行，单次上限 640 行。
+- 估算：clairic 识别 1 次约占每日免费额度 0.5%；clef-2（与 clef 同价）判断 1,000 行约占 45%。所以复核只发送候选行，单次上限 640 行。
 - 尚未在免费账户上实测这些模型。

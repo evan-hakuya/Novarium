@@ -1,6 +1,6 @@
 # AI 复核用 Workers AI 的判断模型，只由所有者手动触发
 
-整理时可以借助 AI：用 `@cf/cloudflare/clairic` 从原稿开头识别书名、作者、简介，用 `@cf/cloudflare/clef` 判断候选行是章节、卷名、作者公告还是正文。规则仍是整理的主体，AI 只做辅助：没有配置、没有开启、额度用完或接口报错时，整理只用规则完成，不会失败。实测数据与接口见 `docs/agents/workers-ai.md`。
+整理时可以借助 AI：用 `@cf/cloudflare/clairic` 从原稿开头识别书名、作者、简介，用 `@cf/cloudflare/clef`（#317 起为 `clef-2`）判断候选行是章节、卷名、作者公告还是正文。规则仍是整理的主体，AI 只做辅助：没有配置、没有开启、额度用完或接口报错时，整理只用规则完成，不会失败。实测数据与接口见 `docs/agents/workers-ai.md`。
 
 ## 决定
 
