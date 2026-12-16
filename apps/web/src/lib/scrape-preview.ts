@@ -200,20 +200,34 @@ export function usedSources(selection: ScrapeSelection): Set<ScrapeSourceId> {
  */
 export function mergeSelection(prev: ScrapeSelection | null, next: ScrapeSelection): ScrapeSelection {
   if (!prev) return next;
-  const fields = { ...prev.fields, ...next.fields };
+  // 同一个源这次换了作品：上次取自它的字段与列表项按新作品读会变成别的值，丢掉。
+  const swapped = new Set(
+    (Object.keys(next.refs) as ScrapeSourceId[]).filter((s) => prev.refs[s] !== undefined && prev.refs[s] !== next.refs[s]),
+  );
+  const kept = <T extends { source: Origin }>(i: T) => i.source === "book" || !swapped.has(i.source);
+  const fields = Object.fromEntries(Object.entries(prev.fields).filter(([, s]) => !swapped.has(s))) as ScrapeSelection["fields"];
+  Object.assign(fields, next.fields);
   for (const f of next.clear) delete fields[f as keyof typeof fields];
   const clear = [...new Set([...prev.clear, ...next.clear])].filter((f) => !(f in next.fields));
-  const lists = { ...prev.lists };
+  const lists: ScrapeSelection["lists"] = Object.fromEntries(
+    Object.entries(prev.lists).map(([name, items]) => [name, (items ?? []).filter(kept)]),
+  );
   for (const name of LISTS) {
     const items = next.lists[name];
     if (!items) continue;
     lists[name] = items.flatMap((i) => {
       if (i.source !== "book") return [i];
       const before = prev.lists[name]?.find((p) => p.id === i.id);
-      return before ? [before] : [];
+      return before && kept(before) ? [before] : [];
     });
   }
-  return { refs: { ...prev.refs, ...next.refs }, fields, clear, lists };
+  // 只留用到的源；DaoSearch 读过就留着，快照与来源才会存下（#43）。
+  const merged = { refs: { ...prev.refs, ...next.refs }, fields, clear, lists };
+  const used = usedSources(merged);
+  const refs = Object.fromEntries(
+    Object.entries(merged.refs).filter(([s]) => used.has(s as ScrapeSourceId) || (s === "daosearch" && next.refs.daosearch !== undefined)),
+  );
+  return { ...merged, refs: Object.keys(refs).length > 0 ? refs : next.refs };
 }
 
 /** 把记下的选择套到 target 上，得到写入后的样子（导入页再次打开对比窗口时的「书上现有」）。 */

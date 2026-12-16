@@ -608,6 +608,10 @@ test("the scrape detail switches sources, keeps per-field picks and picks tags o
   await daoTags.getByRole("button", { name: "悬疑" }).click();
   await expect(daoTags.getByRole("button", { name: "悬疑" })).toHaveAttribute("aria-pressed", "false");
   await expect(previewTags).not.toContainText("悬疑");
+  // 在预览里删掉最后一项：焦点移到这一行的「←」。
+  await dialog.getByRole("button", { name: "删掉标签「仙侠」" }).click();
+  await expect(dialog.getByRole("button", { name: "用DaoSearch的标签" })).toBeFocused();
+  await daoTags.getByRole("button", { name: "仙侠" }).click();
   // 书名两边相同：没有「←」。
   await expect(dialog.getByRole("button", { name: "用DaoSearch的书名" })).toHaveCount(0);
 
@@ -621,6 +625,8 @@ test("the scrape detail switches sources, keeps per-field picks and picks tags o
   await expect(dialog.getByRole("group", { name: "分类" })).toContainText("玄幻");
   await dialog.getByRole("button", { name: "清空简介" }).click();
   await expect(dialog.getByText("阅的简介")).toHaveCount(1);
+  // 按钮还在、只是不可用：焦点留在原处。
+  await expect(dialog.getByRole("button", { name: "简介：已经是空的" })).toBeFocused();
   await dialog.getByRole("button", { name: "用阅评说的简介" }).click();
   // 同名标签显示为已在预览中；再点选一个新标签。
   const ypTags = dialog.getByRole("group", { name: "阅评说的标签" });

@@ -444,29 +444,44 @@ function ScrapeCompare({ target, onApply, onDone, group, first, rescrape, onBack
   const locked = !scraped || apply.isPending;
   const viewError = viewQuery?.isError ? scrapeFailureReason(viewQuery.error) : null;
 
-  const iconButton = "inline-flex size-8 items-center justify-center rounded-md pointer-coarse:size-11";
-  const actions = (label: string, copy: (() => void) | null, clear: (() => void) | null) => (
-    // 两格固定宽：左格「←」或「—」，右格「×」或留空，各行对齐。
-    <div className="grid grid-cols-[2rem_2rem] gap-1 [grid-area:act] pointer-coarse:grid-cols-[2.75rem_2.75rem]">
-      {copy ? (
-        <button type="button" className={cn(iconButton, "text-primary hover:bg-muted disabled:opacity-40")} disabled={locked} aria-label={`用${sourceNames[source.source]}的${label}`} onClick={copy}>
-          <ArrowLeft aria-hidden className="size-4 max-md:hidden" />
-          <ArrowUp aria-hidden className="size-4 md:hidden" />
+  const iconButton = "inline-flex size-8 items-center justify-center rounded-md pointer-coarse:size-11 aria-disabled:cursor-default";
+  // 两格固定宽：左格「←」或「—」，右格「×」。按钮一直在，没得操作时只是不可用（aria-disabled 仍可聚焦），点完焦点不会丢。
+  const actions = (field: SingleField | ListName, copy: (() => void) | null, clear: (() => void) | null) => {
+    const label = LABELS[field];
+    return (
+      <div className="grid grid-cols-[2rem_2rem] gap-1 [grid-area:act] pointer-coarse:grid-cols-[2.75rem_2.75rem]">
+        <button
+          type="button"
+          className={cn(iconButton, copy ? "text-primary hover:bg-muted" : "text-muted-foreground")}
+          aria-disabled={!copy || locked}
+          aria-label={copy ? `用${sourceNames[source.source]}的${label}` : `${label}：没有可填入的值`}
+          onClick={() => copy && !locked && copy()}
+        >
+          {copy ? (
+            <>
+              <ArrowLeft aria-hidden className="size-4 max-md:hidden" />
+              <ArrowUp aria-hidden className="size-4 md:hidden" />
+            </>
+          ) : (
+            <Minus aria-hidden className="size-4" />
+          )}
         </button>
-      ) : (
-        <span className={cn(iconButton, "text-muted-foreground")} aria-hidden>
-          <Minus className="size-4" />
-        </span>
-      )}
-      {clear ? (
-        <button type="button" className={cn(iconButton, "text-destructive hover:bg-destructive/10 disabled:opacity-40")} disabled={apply.isPending} aria-label={`清空${label}`} onClick={clear}>
-          <X aria-hidden className="size-4" />
-        </button>
-      ) : (
-        <span />
-      )}
-    </div>
-  );
+        {isList(field) || clearable(field) ? (
+          <button
+            type="button"
+            className={cn(iconButton, "text-destructive", clear ? "hover:bg-destructive/10" : "opacity-30")}
+            aria-disabled={!clear || apply.isPending}
+            aria-label={clear ? `清空${label}` : `${label}：已经是空的`}
+            onClick={() => clear && !apply.isPending && clear()}
+          >
+            <X aria-hidden className="size-4" />
+          </button>
+        ) : (
+          <span />
+        )}
+      </div>
+    );
+  };
 
   // 预览与这个源都没有数据的项不逐行列出，合成一行。
   const blank = (f: SingleField | ListName) =>
@@ -501,7 +516,7 @@ function ScrapeCompare({ target, onApply, onDone, group, first, rescrape, onBack
     return rowShell(
       f,
       showValue(f, mine, target.title) ?? <span className="text-muted-foreground">（空）</span>,
-      actions(LABELS[f], copy, clear),
+      actions(f, copy, clear),
       failed ? "—" : showValue(f, theirs, shown.title) ?? "（无）",
     );
   };
@@ -514,6 +529,12 @@ function ScrapeCompare({ target, onApply, onDone, group, first, rescrape, onBack
     const copy = missing.length > 0 ? () => setList(name, addPicks(preview.lists[name], missing.map((item) => ({ origin: source.source, id: listItemId(name, item) })))) : null;
     const clear = mine.length > 0 ? () => setList(name, []) : null;
     const remove = (id: string) => setList(name, preview.lists[name].filter((p) => p.id !== id));
+    // 删掉预览里的一项后按钮随之消失：焦点移到同一行的下一个删除按钮，没有了就给这一行的「←」。
+    const removeAndRefocus = (id: string, button: HTMLElement) => {
+      const row = button.closest<HTMLElement>("[role=group]");
+      remove(id);
+      requestAnimationFrame(() => row?.querySelector<HTMLElement>("[data-chip-remove], button")?.focus());
+    };
     return rowShell(
       name,
       mine.length === 0 ? (
@@ -526,10 +547,12 @@ function ScrapeCompare({ target, onApply, onDone, group, first, rescrape, onBack
                 {showItem(name, item)}
                 <button
                   type="button"
-                  className="inline-flex size-4 items-center justify-center rounded-full hover:bg-foreground/10 pointer-coarse:size-8"
+                  data-chip-remove
+                  // 看起来 16px，点击区扩到 24px（WCAG 2.5.8），触屏 32px。
+                  className="relative inline-flex size-4 items-center justify-center rounded-full after:absolute after:-inset-1 hover:bg-foreground/10 pointer-coarse:size-8"
                   disabled={apply.isPending}
                   aria-label={`删掉${LABELS[name]}「${showItem(name, item)}」`}
-                  onClick={() => remove(pick.id)}
+                  onClick={(e) => removeAndRefocus(pick.id, e.currentTarget)}
                 >
                   <X aria-hidden className="size-3" />
                 </button>
@@ -538,7 +561,7 @@ function ScrapeCompare({ target, onApply, onDone, group, first, rescrape, onBack
           ))}
         </ul>
       ),
-      actions(LABELS[name], copy, clear),
+      actions(name, copy, clear),
       failed ? (
         "—"
       ) : theirs.length === 0 ? (
@@ -617,10 +640,14 @@ function ScrapeCompare({ target, onApply, onDone, group, first, rescrape, onBack
         {ROWS.filter((f) => !blank(f)).map((f) => (isList(f) ? listRow(f) : singleRow(f)))}
         {blanks.length > 0 && <p className="pt-2 text-xs text-muted-foreground">都没有数据：{blanks.map((f) => LABELS[f]).join("、")}</p>}
       </div>
-      {apply.isError && <p className="text-sm text-destructive">{scrapeFailureReason(apply.error)}</p>}
+      {apply.isError && (
+        <p role="alert" className="text-sm text-destructive">
+          {scrapeFailureReason(apply.error)}
+        </p>
+      )}
       <div className="flex flex-wrap justify-end gap-2">
         {!fresh && (
-          <Button variant="ghost" className="mr-auto" disabled={apply.isPending || count === 0} onClick={() => setPreview(start())}>
+          <Button variant="ghost" className="mr-auto" disabled={apply.isPending || JSON.stringify(preview) === JSON.stringify(start())} onClick={() => setPreview(start())}>
             重置
           </Button>
         )}

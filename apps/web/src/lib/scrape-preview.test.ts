@@ -80,6 +80,19 @@ describe("对比窗口的预览（#332）", () => {
     });
   });
 
+  it("导入页再次刮削：同一个源换了作品，上次取自它的丢掉；没用到的源不再记下", () => {
+    const first = {
+      refs: { daosearch: "qidian/1", ypshuo: "47" },
+      fields: { cover: "daosearch" as const, genre: "ypshuo" as const },
+      clear: [],
+      lists: { tags: [{ source: "daosearch" as const, id: "悬疑" }] },
+    };
+    const next = { refs: { daosearch: "qidian/2" }, fields: {}, clear: [], lists: { tags: [{ source: "book" as const, id: "悬疑" }] } };
+    expect(mergeSelection(first, next)).toEqual({ refs: { daosearch: "qidian/2", ypshuo: "47" }, fields: { genre: "ypshuo" }, clear: [], lists: { tags: [] } });
+    const unused = { refs: { tuishujun: "9" }, fields: {}, clear: [], lists: {} };
+    expect(mergeSelection({ refs: { ypshuo: "47" }, fields: {}, clear: [], lists: {} }, unused).refs).toEqual({ tuishujun: "9" });
+  });
+
   it("记下的选择套到书上，得到再次打开时的「书上现有」", () => {
     const s = { refs: {}, fields: { genre: "daosearch" as const }, clear: ["authorEn" as const], lists: { aliases: [{ source: "daosearch" as const, id: "旧名" }] } };
     const t = applyToTarget({ ...target, aliases: [] }, s, { daosearch: { ...scraped, genre: "玄幻" } });
