@@ -2071,6 +2071,31 @@ test("restores unsaved edits after a reload, clears them on import, and confirms
   await expect(offer).toHaveCount(0);
 });
 
+test("the DaoSearch key form shows the current key and keeps focus after clearing (#319)", async ({ page }) => {
+  const sources = (key: boolean) => [
+    { id: "daosearch", enabled: true, available: key },
+    { id: "ypshuo", enabled: true, available: true },
+    { id: "tuishujun", enabled: true, available: true },
+  ];
+  await page.route("**/api/admin/settings/scrape", (route) =>
+    route.request().method() === "DELETE"
+      ? route.fulfill({ json: { configured: false, source: "daosearch", keyHint: null, sources: sources(false) } })
+      : route.fulfill({ json: { configured: true, source: "daosearch", keyHint: "ds_t…abcd", sources: sources(true) } }),
+  );
+  await login(page);
+  await page.goto("/settings");
+  await page.getByRole("button", { name: "管理密钥" }).click();
+  await expect(page.getByText("当前密钥：ds_t…abcd")).toBeVisible();
+  await page.getByLabel("新密钥").fill("未保存的输入");
+  // 收起再展开，没保存的输入不留。
+  await page.getByRole("button", { name: "管理密钥" }).click();
+  await page.getByRole("button", { name: "管理密钥" }).click();
+  await expect(page.getByLabel("新密钥")).toHaveValue("");
+  await page.getByRole("button", { name: "清除密钥" }).click();
+  await page.getByRole("dialog").getByRole("button", { name: "清除密钥" }).click();
+  await expect(page.getByLabel("API 密钥")).toBeFocused();
+});
+
 test("settings enable and order the scrape sources (#306)", async ({ page }) => {
   await login(page);
   await page.goto("/settings");

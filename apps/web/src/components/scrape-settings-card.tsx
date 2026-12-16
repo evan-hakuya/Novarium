@@ -67,9 +67,17 @@ export function ScrapeSettingsCard() {
         variant="link"
         size="xs"
         aria-expanded={editingKey}
-        aria-controls="daosearch-key-panel"
+        aria-controls={editingKey ? "daosearch-key-panel" : undefined}
         className="pointer-coarse:h-11"
-        onClick={() => setEditingKey((v) => !v)}
+        onClick={() => {
+          // 收起时清掉没保存的输入和上次的结果，再展开时不会误以为是新结果。
+          if (editingKey) {
+            setKey("");
+            setDone(false);
+            check.reset();
+          }
+          setEditingKey((v) => !v);
+        }}
       >
         {configured ? "管理密钥" : "设置密钥"}
       </Button>
@@ -85,6 +93,11 @@ export function ScrapeSettingsCard() {
       }}
     >
       <p className="text-xs text-muted-foreground">设置密钥后才能启用 DaoSearch。密钥在 DaoSearch 开发者页生成。DaoSearch 按次消耗点数，6 小时内重复的请求不消耗。</p>
+      {configured && (
+        <p className="text-sm">
+          当前密钥：<code>{status.data?.keyHint}</code>
+        </p>
+      )}
       <div className="flex flex-col gap-2">
         <Label htmlFor="daosearch-key">{configured ? "新密钥" : "API 密钥"}</Label>
         <div className="flex gap-2">
@@ -139,7 +152,7 @@ export function ScrapeSettingsCard() {
     <Card>
       <CardHeader>
         <CardTitle>刮削</CardTitle>
-        <CardDescription>同时搜索勾选的数据站，同一本书合为一条，排在前面的优先采用。</CardDescription>
+        <CardDescription>同时搜索勾选的刮削源，同一本书合为一条，排在前面的优先采用。</CardDescription>
       </CardHeader>
       <CardContent className="flex flex-col gap-4">
         {status.isError && <p className="text-sm text-destructive">{describeError(status.error)}</p>}
@@ -154,7 +167,15 @@ export function ScrapeSettingsCard() {
         confirmVariant="destructive"
         pending={clear.isPending}
         error={clear.isError ? describeError(clear.error) : null}
-        onConfirm={() => clear.mutate(undefined, { onSuccess: () => setConfirmClear(false) })}
+        onConfirm={() =>
+          clear.mutate(undefined, {
+            onSuccess: () => {
+              setConfirmClear(false);
+              // 「清除密钥」按钮随之消失，弹窗关闭后焦点会落到页面开头；改为放到密钥输入框。
+              setTimeout(() => document.getElementById("daosearch-key")?.focus(), 0);
+            },
+          })
+        }
       />
     </Card>
   );
