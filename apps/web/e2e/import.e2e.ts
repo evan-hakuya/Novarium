@@ -911,7 +911,8 @@ test("admin UI polish: 24h dates, collapsed details, unified settings save, and 
   // 设置页：每张卡片底部的保存按钮未修改时禁用，修改后可保存并内联显示「已保存」。
   await page.goto("/settings");
   const saveButtons = page.getByRole("button", { name: "保存", exact: true });
-  await expect(saveButtons).toHaveCount(4);
+  // DaoSearch 密钥的保存按钮在折叠的密钥表单里，不算。
+  await expect(saveButtons).toHaveCount(3);
   for (const button of await saveButtons.all()) {
     await expect(button).toBeDisabled();
   }
@@ -2074,10 +2075,17 @@ test("settings enable and order the scrape sources (#306)", async ({ page }) => 
   await login(page);
   await page.goto("/settings");
   const list = page.getByRole("list", { name: "刮削源（按优先级）" });
-  const names = async () => (await list.getByRole("listitem").allInnerTexts()).map((t) => t.split("\n")[0]!.replace("填写密钥后可启用", ""));
+  const names = async () => (await list.getByRole("listitem").locator("label").allInnerTexts()).map((t) => t.trim());
   await expect(list.getByRole("listitem")).toHaveCount(3);
   await expect.poll(names).toEqual(["DaoSearch", "阅评说", "推书君"]);
-  await expect(list).toContainText("填写密钥后可启用");
+  // 密钥只属于 DaoSearch：状态写在它那一行，点开才有密钥表单。
+  const daoRow = list.getByRole("listitem").filter({ hasText: "DaoSearch" });
+  await expect(daoRow).toContainText("未设置密钥");
+  await expect(page.locator("#daosearch-key")).toHaveCount(0);
+  await daoRow.getByRole("button", { name: "设置密钥" }).click();
+  await expect(daoRow.getByLabel("API 密钥")).toBeVisible();
+  await expect(list.getByRole("listitem").filter({ hasText: "阅评说" }).getByRole("button", { name: /密钥/ })).toHaveCount(0);
+  await daoRow.getByRole("button", { name: "设置密钥" }).click();
   // 没有密钥时 DaoSearch 不能勾选；另外两个默认启用。
   await expect(page.getByRole("checkbox", { name: /DaoSearch/ })).toBeDisabled();
   await expect(page.getByRole("checkbox", { name: "阅评说" })).toBeChecked();
