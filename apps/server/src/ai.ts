@@ -2,7 +2,7 @@
 // Cloudflare 部署用 `ai` 绑定，Docker 部署用 REST 接口；调用方不需要知道是哪一种。
 
 /** 用到的模型。 */
-export type AiModel = "clef" | "clairic";
+export type AiModel = "clef-2" | "clairic";
 
 /** AI 客户端的来源：Worker 的 `ai` 绑定，或带账户 ID 与 API 令牌的 REST 接口。 */
 export type AiMode = "binding" | "rest";

@@ -85,7 +85,7 @@ export function createAiLineRoutes() {
     const ai = await requireAi(c);
     if (ai instanceof Response) return ai;
     try {
-      const result = await ai.run<ClefResult>("clef", buildClefInput(questions));
+      const result = await ai.run<ClefResult>("clef-2", buildClefInput(questions));
       if (!result?.answers) throw new AiError("unavailable", "unexpected clef response");
       return c.json({ results: parseClefAnswers(questions, result) });
     } catch (error) {

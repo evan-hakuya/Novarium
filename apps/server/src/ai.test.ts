@@ -33,15 +33,15 @@ describe("Workers AI 客户端", () => {
   it("REST：带令牌请求模型地址，返回 result", async () => {
     const seen: { url?: string; init?: RequestInit } = {};
     const client = createRestAiClient({ accountId: "acc", token: "secret", fetch: restFetch(200, { success: true, result: okClef, errors: [] }, seen) });
-    expect(await client.run("clef", { state: "x" })).toEqual(okClef);
-    expect(seen.url).toBe("https://api.cloudflare.com/client/v4/accounts/acc/ai/run/@cf/cloudflare/clef");
+    expect(await client.run("clef-2", { state: "x" })).toEqual(okClef);
+    expect(seen.url).toBe("https://api.cloudflare.com/client/v4/accounts/acc/ai/run/@cf/cloudflare/clef-2");
     expect((seen.init?.headers as Record<string, string>).authorization).toBe("Bearer secret");
     expect(JSON.parse(String(seen.init?.body))).toEqual({ state: "x" });
   });
 
   it("REST：额度用完、容量不足、超时、其他错误分别归类", async () => {
     const fail = (status: number, code: number) =>
-      createRestAiClient({ accountId: "a", token: "t", fetch: restFetch(status, { success: false, errors: [{ code, message: "m" }] }) }).run("clef", {});
+      createRestAiClient({ accountId: "a", token: "t", fetch: restFetch(status, { success: false, errors: [{ code, message: "m" }] }) }).run("clef-2", {});
     expect(await kindOf(fail(429, 3036))).toBe("quota");
     expect(await kindOf(fail(429, 3040))).toBe("busy");
     expect(await kindOf(fail(408, 3007))).toBe("timeout");
@@ -52,20 +52,20 @@ describe("Workers AI 客户端", () => {
   it("REST：请求超时与网络错误", async () => {
     const hang = (async (_url: string, init?: RequestInit) =>
       new Promise((_, reject) => init?.signal?.addEventListener("abort", () => reject(init.signal?.reason)))) as typeof fetch;
-    expect(await kindOf(createRestAiClient({ accountId: "a", token: "t", fetch: hang, timeoutMs: 10 }).run("clef", {}))).toBe("timeout");
+    expect(await kindOf(createRestAiClient({ accountId: "a", token: "t", fetch: hang, timeoutMs: 10 }).run("clef-2", {}))).toBe("timeout");
     const down = (async () => {
       throw new TypeError("fetch failed");
     }) as typeof fetch;
-    expect(await kindOf(createRestAiClient({ accountId: "a", token: "t", fetch: down }).run("clef", {}))).toBe("unavailable");
+    expect(await kindOf(createRestAiClient({ accountId: "a", token: "t", fetch: down }).run("clef-2", {}))).toBe("unavailable");
   });
 
   it("绑定：按错误文字中的错误码归类，并有超时", async () => {
     const throwing = (message: string) => createBindingAiClient({ run: async () => Promise.reject(new Error(message)) });
-    expect(await kindOf(throwing("3036: You have used up your daily free allocation of 10,000 neurons.").run("clef", {}))).toBe("quota");
-    expect(await kindOf(throwing("InferenceUpstreamError: 3040: Capacity temporarily exceeded").run("clef", {}))).toBe("busy");
-    expect(await kindOf(throwing("boom").run("clef", {}))).toBe("unavailable");
+    expect(await kindOf(throwing("3036: You have used up your daily free allocation of 10,000 neurons.").run("clef-2", {}))).toBe("quota");
+    expect(await kindOf(throwing("InferenceUpstreamError: 3040: Capacity temporarily exceeded").run("clef-2", {}))).toBe("busy");
+    expect(await kindOf(throwing("boom").run("clef-2", {}))).toBe("unavailable");
     const slow = createBindingAiClient({ run: () => new Promise(() => {}) }, 10);
-    expect(await kindOf(slow.run("clef", {}))).toBe("timeout");
+    expect(await kindOf(slow.run("clef-2", {}))).toBe("timeout");
   });
 
   it("绑定：模型名带 @cf/cloudflare/ 前缀", async () => {
