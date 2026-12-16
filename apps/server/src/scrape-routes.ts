@@ -241,17 +241,32 @@ const FIELDS = [
   "genre",
   "subgenre",
   "status",
-  "aliases",
   "authorEn",
   "wordCount",
   "released",
   "sourceUpdatedAt",
-  "facets",
   "mature",
   "sourceUrl",
-  "alsoOn",
 ] as const;
 type Field = (typeof FIELDS)[number];
+/** 可以清空的单值字段：书名与作者不能为空（#331）。 */
+const CLEARABLE: readonly Field[] = FIELDS.filter((f) => f !== "title" && f !== "author");
+/** 列表字段：写入时给出最终的整个列表（#331）。 */
+const LISTS = ["tags", "aliases", "facets", "alsoOn"] as const;
+type ListName = (typeof LISTS)[number];
+type Facet = ScrapedBook["facets"][number];
+type AlsoOn = ScrapedBook["alsoOn"][number];
+/** 列表条目的标识，前端用同样的规则（apps/web/src/api/scrape.ts 的 listItemId）：平台标记是 key 与取值，其他平台是链接。 */
+export const facetId = (f: Facet) => `${f.key}:${f.raw ?? f.value}`;
+const LIST_ID: { [K in ListName]: (item: ListItem<K>) => string } = {
+  tags: (t) => t,
+  aliases: (a) => a,
+  facets: facetId,
+  alsoOn: (e) => e.url,
+};
+type ListItem<K extends ListName> = K extends "facets" ? Facet : K extends "alsoOn" ? AlsoOn : string;
+/** 列表中的一项来自书上现有的（"book"）或某个读到的刮削源。 */
+type ListPick = { source: string; id: string };
 
 // 刮削设置。挂在 /api/admin 下，受 session 保护。
 export function createScrapeRoutes() {
@@ -369,21 +384,30 @@ export function createScrapeRoutes() {
     const deps = c.get("deps");
     const { db, batch } = deps;
     const bookId = c.req.param("bookId");
-    const body = (await c.req.json().catch(() => null)) as { refs?: unknown; fields?: unknown; tags?: unknown } | null;
+    const body = (await c.req.json().catch(() => null)) as { refs?: unknown; fields?: unknown; clear?: unknown; lists?: unknown } | null;
     const refs = body?.refs && typeof body.refs === "object" ? (body.refs as Record<string, unknown>) : null;
     const fields = body?.fields && typeof body.fields === "object" ? (body.fields as Record<string, unknown>) : null;
-    const tags = Array.isArray(body?.tags) ? (body.tags as { source?: unknown; tag?: unknown }[]) : null;
+    const clear = body?.clear === undefined ? [] : Array.isArray(body.clear) ? (body.clear as unknown[]) : null;
+    const lists = body?.lists === undefined ? {} : body.lists && typeof body.lists === "object" ? (body.lists as Record<string, unknown>) : null;
+    const validPick = (p: unknown) =>
+      !!p &&
+      typeof (p as ListPick).source === "string" &&
+      typeof (p as ListPick).id === "string" &&
+      (p as ListPick).id.length <= 1000 &&
+      ((p as ListPick).source === "book" || Object.hasOwn(refs!, (p as ListPick).source));
     const valid =
       refs &&
       fields &&
-      tags &&
+      clear &&
+      lists &&
       Object.keys(refs).length > 0 &&
       Object.entries(refs).every(([id, ref]) => SOURCE_IDS.includes(id as ScrapeSourceId) && typeof ref === "string" && ref.length <= 200) &&
       Object.entries(fields).every(([f, id]) => FIELDS.includes(f as Field) && typeof id === "string" && Object.hasOwn(refs, id)) &&
-      tags.every((t) => typeof t?.source === "string" && Object.hasOwn(refs, t.source) && typeof t.tag === "string");
+      clear.every((f) => CLEARABLE.includes(f as Field) && !Object.hasOwn(fields, f as string)) &&
+      Object.entries(lists).every(([name, items]) => LISTS.includes(name as ListName) && Array.isArray(items) && items.length <= 200 && items.every(validPick));
     if (!valid) return c.json({ error: "invalid_body" }, 400);
     const current = await db
-      .select({ title: books.title, coverKey: books.coverKey, aliases: books.aliases })
+      .select({ title: books.title, coverKey: books.coverKey, aliases: books.aliases, facets: books.facets, alsoOn: books.alsoOn })
       .from(books)
       .where(eq(books.id, bookId))
       .get();
@@ -427,12 +451,6 @@ export function createScrapeRoutes() {
     if (subgenre) set.subgenre = clip(subgenre, MAX_GENRE_LENGTH);
     const status = value("status", (b) => b.status)?.v;
     if (status) set.serialStatus = status;
-    const aliases = value("aliases", (b) => b.aliases)?.v ?? [];
-    if (aliases.length > 0) {
-      // 别名不含书名：既排除现在的书名，也排除这次写入的书名。
-      const titles = new Set([current.title, set.title]);
-      set.aliases = mergeAliases(current.aliases, aliases.filter((alias) => !titles.has(alias.trim())));
-    }
     // 以下是只读字段：所有者不能编辑，选定后按刮削结果整体替换。
     // 结果为空时只有 DaoSearch 会清空（源站删了的旧值）；免密钥源本来就没有这些字段，空值不说明源站删了。
     const readOnly = <T,>(f: Field, get: (b: ScrapedBook) => T | null, write: (v: T | null) => void) => {
@@ -447,14 +465,57 @@ export function createScrapeRoutes() {
       const updatedAt = v ? new Date(v) : null;
       set.sourceUpdatedAt = updatedAt && !Number.isNaN(updatedAt.getTime()) ? updatedAt : null;
     });
-    readOnly("facets", (b) => b.facets, (v) => (set.facets = v ? v.slice(0, MAX_LIST_ITEMS) : null));
     readOnly("mature", (b) => b.mature, (v) => (set.mature = v));
     readOnly("sourceUrl", (b) => b.sourceUrl, (v) => (set.sourceUrl = v));
-    readOnly("alsoOn", (b) => b.alsoOn, (v) => (set.alsoOn = v ? v.slice(0, MAX_LIST_ITEMS) : null));
+
+    // 清空：所有者在预览中清掉的字段（#331）。
+    const cleared = new Set(clear as Field[]);
+    if (cleared.has("intro")) set.intro = "";
+    if (cleared.has("genre")) set.genre = null;
+    if (cleared.has("subgenre")) set.subgenre = null;
+    if (cleared.has("status")) set.serialStatus = null;
+    if (cleared.has("authorEn")) set.authorEn = null;
+    if (cleared.has("wordCount")) set.sourceWordCount = null;
+    if (cleared.has("released")) set.released = null;
+    if (cleared.has("sourceUpdatedAt")) set.sourceUpdatedAt = null;
+    if (cleared.has("mature")) set.mature = null;
+    if (cleared.has("sourceUrl")) set.sourceUrl = null;
+
+    // 列表：给出的列表整体替换。每项只能取自书上现有的或读到的刮削源，找不到的丢掉，不接受任意文字。
+    const currentTags = lists.tags ? await getTags(db, bookId) : [];
+    const resolve = <K extends ListName>(name: K, own: ListItem<K>[], get: (b: ScrapedBook) => ListItem<K>[]): ListItem<K>[] => {
+      const id = LIST_ID[name] as (item: ListItem<K>) => string;
+      const out: ListItem<K>[] = [];
+      for (const pick of lists[name] as ListPick[]) {
+        const pool = pick.source === "book" ? own : get(read.get(pick.source as ScrapeSourceId)!);
+        const found = pool.find((item) => id(item) === pick.id);
+        if (found && !out.some((item) => id(item) === pick.id)) out.push(found);
+      }
+      return out;
+    };
+    if (lists.aliases) {
+      // 别名不含书名：既排除现在的书名，也排除这次写入的书名。
+      const titles = new Set([current.title, set.title]);
+      set.aliases = mergeAliases([], resolve("aliases", current.aliases, (b) => b.aliases).filter((alias) => !titles.has(alias.trim())));
+    }
+    if (lists.facets) {
+      const facets = resolve("facets", current.facets ?? [], (b) => b.facets).slice(0, MAX_LIST_ITEMS);
+      set.facets = facets.length > 0 ? facets : null;
+    }
+    if (lists.alsoOn) {
+      const alsoOn = resolve("alsoOn", current.alsoOn ?? [], (b) => b.alsoOn).slice(0, MAX_LIST_ITEMS);
+      set.alsoOn = alsoOn.length > 0 ? alsoOn : null;
+    }
 
     const queries: BatchQuery[] = [];
     let stale: string[] = [];
     const coverUrl = value("cover", (b) => b.coverUrl)?.v;
+    if (cleared.has("cover") && current.coverKey) {
+      set.coverKey = null;
+      set.coverType = null;
+      stale = [current.coverKey];
+      queries.push(...staleFileEntries(db, stale));
+    }
     if (coverUrl) {
       const cover = await downloadCover(deps.fetch ?? fetch, coverUrl);
       if (!cover) return c.json({ error: "cover_download_failed" }, 502);
@@ -465,11 +526,10 @@ export function createScrapeRoutes() {
       stale = current.coverKey ? [current.coverKey] : [];
       queries.push(...staleFileEntries(db, stale));
     }
-    const picked = tags.filter((t) => read.get(t.source as ScrapeSourceId)?.tags.includes(t.tag as string)).map((t) => t.tag as string);
-    if (picked.length > 0) {
-      const existing = await getTags(db, bookId);
-      const added = mergeTags(existing, picked).slice(existing.length);
-      if (added.length > 0) queries.push(db.insert(bookTags).values(added.map((tag) => ({ bookId, tag }))));
+    if (lists.tags) {
+      const tags = mergeTags([], resolve("tags", currentTags, (b) => b.tags));
+      queries.push(db.delete(bookTags).where(eq(bookTags.bookId, bookId)));
+      if (tags.length > 0) queries.push(db.insert(bookTags).values(tags.map((tag) => ({ bookId, tag }))));
     }
     for (const [source, scraped] of read) {
       const record = { ref: scraped.ref, url: scraped.url, scrapedAt: now };
