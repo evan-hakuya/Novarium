@@ -473,17 +473,17 @@ test("the scrape dialog groups sources and tells which requests cost points", as
 
   const dialog = page.getByRole("dialog");
   await dialog.getByLabel("搜索关键词").fill("归藏");
-  await expect(dialog.getByText("本次搜索：已缓存，不消耗点数")).toBeVisible();
+  await expect(dialog.getByText("DaoSearch 搜索：已缓存，不消耗点数")).toBeVisible();
   await dialog.getByLabel("搜索关键词").fill("别的书");
-  await expect(dialog.getByText("本次搜索：消耗 5 点")).toBeVisible();
+  await expect(dialog.getByText("DaoSearch 搜索：消耗 5 点")).toBeVisible();
   await dialog.getByLabel("搜索关键词").fill("归藏");
   await dialog.getByRole("button", { name: "搜索", exact: true }).click();
-  await expect(dialog.getByRole("status").filter({ hasText: "正在搜索DaoSearch、阅评说、推书君…" })).toBeVisible();
+  await expect(dialog.getByRole("status").filter({ hasText: "正在搜索…" })).toBeVisible();
   const other = dialog.getByRole("button").filter({ hasText: "归藏外传" });
   await expect(other).toBeVisible();
   const first = dialog.getByRole("button").filter({ hasText: "归藏" }).filter({ hasNotText: "外传" });
-  await expect(first).toContainText("详情已缓存，不消耗点数");
-  await expect(first.getByLabel("刮削源")).toHaveText("DaoSearch阅评说");
+  // 详情已缓存只写在 DaoSearch 的标签上。
+  await expect(first.getByLabel("刮削源")).toHaveText("DaoSearch · 已缓存阅评说");
   await expect(other.getByLabel("刮削源")).toHaveText("DaoSearch");
   await expect(other).not.toContainText("已缓存");
   await expect(dialog.getByText("推书君：无法连接刮削源。其他刮削源的结果照常显示。")).toBeVisible();
@@ -508,8 +508,10 @@ test("the scrape detail switches sources, keeps per-field picks and picks tags o
     ...hit(source, ref), intro: null, tags: [], wordCount: null, status: null, released: null, genre: null, subgenre: null, aliases: [],
     authorEn: null, sourceUpdatedAt: null, facets: [], mature: null, sourceUrl: null, alsoOn: [], snapshot, ...extra,
   });
-  await page.route("**/api/admin/scrape/books?*", (route) => {
+  await page.route("**/api/admin/scrape/books?*", async (route) => {
     const source = new URL(route.request().url()).searchParams.get("source");
+    // 阅评说晚一点回来，好看到切换时表格不缩。
+    if (source === "ypshuo") await new Promise((r) => setTimeout(r, 500));
     return route.fulfill({
       json: {
         book: source === "daosearch"
@@ -536,7 +538,12 @@ test("the scrape detail switches sources, keeps per-field picks and picks tags o
   await expect(dialog.getByText("取自DaoSearch").first()).toBeVisible();
 
   // 切到阅评说：简介改取阅评说，分类仍取 DaoSearch；同名标签保持已选，再点选一个新标签。
+  // 书名与现有的一样：显示「相同」，不能勾选。
+  await expect(dialog.locator("#scrape-title")).toBeDisabled();
+  // 切到还没读的源：表格照旧（上一个源的内容变淡），表头写读取中。
   await switcher.getByRole("button", { name: "阅评说" }).click();
+  await expect(dialog.getByRole("status").filter({ hasText: "读取阅评说…" })).toBeVisible();
+  await expect(dialog.getByText("道的简介")).toBeVisible();
   await expect(dialog.getByText("阅的简介")).toBeVisible();
   await dialog.locator("#scrape-intro").click();
   await expect(dialog.locator("label[for=scrape-intro]")).toContainText("取自阅评说");
