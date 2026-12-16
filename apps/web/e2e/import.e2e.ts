@@ -439,6 +439,30 @@ test("a chapter number typo is fixed by rewriting the title number", async ({ pa
   await expect(status).toHaveText("已忽略：第六章 选择");
 });
 
+test("a numbering anomaly compares each chapter's end with the next chapter's start (#325)", async ({ page }) => {
+  // 甲、丁较长，只显示挨着接缝的一端；乙、丙较短，整章显示。
+  const chapter = (title: string, tag: string, long = false) => [title, `　　${tag}的开头。`, ...(long ? [`　　${"中".repeat(300)}`] : []), `　　${tag}的结尾。`];
+  const text = [...chapter("第一章 起", "甲", true), ...chapter("第二章 承", "乙"), ...chapter("第二章 转", "丙"), ...chapter("第三章 合", "丁", true)].join("\n");
+  await login(page);
+  await page.goto("/import");
+  await page.locator("#file").setInputFiles({ name: "接缝测试.txt", mimeType: "text/plain", buffer: Buffer.from(text) });
+  await expect(page.getByText("4 章 · 整理后")).toBeVisible({ timeout: 60_000 });
+
+  const panel = page.locator("section").filter({ hasText: "章节异常" });
+  const toggle = panel.getByRole("button", { name: "对照前后文" });
+  await toggle.click();
+  await expect(toggle).toHaveAttribute("aria-expanded", "true");
+  const seams = panel.locator(`#${await toggle.getAttribute("aria-controls")}`);
+  // 从上往下：甲的结尾、乙的开头与结尾、丙的开头与结尾、丁的开头；两个第二章标为重复编号。
+  await expect(seams).toContainText(/甲的结尾。[\s\S]*第二章 承重复编号[\s\S]*乙的开头。 乙的结尾。[\s\S]*第二章 转重复编号[\s\S]*丙的开头。 丙的结尾。[\s\S]*丁的开头。/);
+  await expect(seams).not.toContainText("甲的开头");
+  await expect(seams).not.toContainText("丁的结尾");
+  await seams.getByRole("button", { name: "第二章 转" }).click();
+  await expect(page.getByRole("heading", { name: "第二章 转" })).toBeVisible();
+  await toggle.click();
+  await expect(seams).toHaveCount(0);
+});
+
 test("the scrape dialog groups sources and tells which requests cost points", async ({ page }) => {
   // 只拦截本应用的刮削接口：看起来已配置 DaoSearch 与阅评说；「归藏」的搜索已缓存，其他没有；第一个候选的详情已缓存；推书君出错。
   const sources = [

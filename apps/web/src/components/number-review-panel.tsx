@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useId, useLayoutEffect, useMemo, useRef, useState, type ReactNode } from "react";
-import type { ProcessOptions } from "@novarium/core";
+import type { NumberAnomaly, ProcessOptions } from "@novarium/core";
+import { ChevronDownIcon } from "lucide-react";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { Checkbox } from "@/components/ui/checkbox";
@@ -16,9 +17,12 @@ import {
   ANOMALY_KINDS,
   canFix,
   countPending,
+  excerpt,
   isAiItem,
   isAdvisory,
   itemKind,
+  seamMarks,
+  seamRuns,
   type ReviewItem,
   type ReviewKind,
   type ReviewStatus,
@@ -81,6 +85,7 @@ export function NumberReviewPanel({
   onPatchOptions,
   toolbar,
   note,
+  seams,
   disabled,
 }: {
   items: ReviewItem[];
@@ -94,6 +99,8 @@ export function NumberReviewPanel({
   toolbar?: ReactNode;
   /** 面板顶部的补充说明（如未开启 AI 时的请假条提示）。 */
   note?: ReactNode;
+  /** 章节数与读取一章正文，用于「对照前后文」；不传时不提供对照（书详情页正文在服务端）。 */
+  seams?: { count: number; text: (order: number) => string };
   disabled?: boolean;
 }) {
   const counts = useMemo(() => {
@@ -103,6 +110,8 @@ export function NumberReviewPanel({
   const [tab, setTab] = useState<Tab>(counts.pending > 0 ? "pending" : "all");
   const [kind, setKind] = useState<KindTab>("all");
   const [checked, setChecked] = useState<Set<string>>(new Set());
+  // 一次只展开一条的前后文对照，列表不至于太长。
+  const [openSeam, setOpenSeam] = useState<string | null>(null);
   const [announcement, setAnnouncement] = useState({ text: "", seq: 0 });
   const rowId = useId();
   // 第一行按处理状态筛选，第二行在其中按异常类型筛选。
@@ -299,13 +308,13 @@ export function NumberReviewPanel({
           {kind === "all" ? "" : `的${ANOMALY_KINDS.find((k) => k.kind === kind)!.label}`}异常。
         </p>
       ) : (
-        <div className="flex max-h-72 flex-col overflow-y-auto">
+        <div className={cn("flex flex-col overflow-y-auto", openSeam ? "max-h-[36rem]" : "max-h-72")}>
           {groups.map((group) => (
             <div key={group.title ?? "all"}>
               {group.title && <p className="pt-2 pb-1 text-xs font-medium text-muted-foreground">{group.title}</p>}
               <ul className="flex flex-col">
                 {group.items.map(({ item, index }) => (
-                  <li key={item.key} className="flex items-center gap-3 border-b py-1.5 last:border-b-0">
+                  <li key={item.key} className="flex flex-wrap items-center gap-x-3 border-b py-1.5 last:border-b-0">
                     {batchable && checkable(item) && (
                       <Checkbox
                         aria-labelledby={`${rowId}-${index}`}
@@ -327,6 +336,18 @@ export function NumberReviewPanel({
                         <ItemText item={item} jump={jump} />
                       </span>
                       {item.status === "pending" && <p className="text-xs text-muted-foreground">{KIND_HELP[itemKind(item)]}</p>}
+                      {seams && hasSeams(item) && (
+                        <button
+                          type="button"
+                          aria-expanded={openSeam === item.key}
+                          aria-controls={openSeam === item.key ? `${rowId}-seam-${index}` : undefined}
+                          className="mt-0.5 inline-flex items-center gap-0.5 text-xs font-medium text-primary hover:underline pointer-coarse:py-2"
+                          onClick={() => setOpenSeam(openSeam === item.key ? null : item.key)}
+                        >
+                          对照前后文
+                          <ChevronDownIcon aria-hidden className={cn("size-3.5 transition-transform motion-reduce:transition-none", openSeam === item.key && "rotate-180")} />
+                        </button>
+                      )}
                     </div>
                     {tab !== "pending" && (
                       <Badge variant={item.status === "pending" ? (isAdvisory(item) ? "secondary" : "destructive") : "outline"}>
@@ -355,6 +376,15 @@ export function NumberReviewPanel({
                         </Button>
                       )}
                     </div>
+                    {seams && openSeam === item.key && hasSeams(item) && (
+                      <SeamCompare
+                        id={`${rowId}-seam-${index}`}
+                        anomaly={item.anomaly}
+                        seams={seams}
+                        chapterTitle={chapterTitle}
+                        onJump={onJump}
+                      />
+                    )}
                   </li>
                 ))}
               </ul>
@@ -368,6 +398,104 @@ export function NumberReviewPanel({
         </>
       )}
     </section>
+  );
+}
+
+/** 有前后文可对照的异常：章节序号异常中，分卷边界之外未修复的那些。 */
+const hasSeams = (item: ReviewItem): item is Extract<ReviewItem, { anomaly: NumberAnomaly }> =>
+  !isAiItem(item) && item.status !== "fixed" && item.anomaly.kind !== "sectionReset";
+
+/** 对照前后文里标在章节旁的异常名。 */
+const MARK_TEXT: Partial<Record<NumberAnomaly["kind"], string>> = { duplicate: "重复编号", outOfOrder: "乱序", numberTypo: "序号笔误" };
+
+/**
+ * 对照前后文（#325）：异常涉及的章节带前后各一章，上一章的结尾紧挨着下一章的开头，从上往下读就能看出接缝连不连得上，
+ * 分辨是原稿标错了号还是章节放错了位置。
+ */
+function SeamCompare({
+  id,
+  anomaly,
+  seams,
+  chapterTitle,
+  onJump,
+}: {
+  id: string;
+  anomaly: NumberAnomaly;
+  seams: { count: number; text: (order: number) => string };
+  chapterTitle: (order: number) => string;
+  onJump: (order: number) => void;
+}) {
+  const { orders, gapAfter } = seamMarks(anomaly);
+  const mark = MARK_TEXT[anomaly.kind];
+  const runs = seamRuns(anomaly, seams.count);
+  const gapText = anomaly.kind === "missing" ? `缺少第 ${anomaly.from === anomaly.to ? anomaly.from : `${anomaly.from}–${anomaly.to}`} 章` : "";
+  return (
+    <div id={id} className="mt-2 mb-1 flex basis-full flex-col gap-3 rounded-lg bg-muted/50 p-3 text-sm">
+      {runs.map((run, r) => (
+        <ol key={run[0]} aria-label={runs.length > 1 ? `第 ${r + 1} 处` : "前后文"} className="flex flex-col">
+          {run.map((order, i) => {
+            const { head, tail, length } = excerpt(seams.text(order));
+            const first = i === 0;
+            const last = i === run.length - 1;
+            const marked = orders.includes(order);
+            return (
+              <li key={order} className="flex flex-col gap-1">
+                {!first && (
+                  // 接缝：上一章的结尾到这里为止。缺号的缺口标在这条接缝上。
+                  <div className="flex items-center gap-2 py-1.5 text-xs" aria-hidden={gapAfter !== order - 1}>
+                    <span className="h-px flex-1 bg-border" />
+                    {gapAfter === order - 1 && (
+                      <>
+                        <span className="rounded-full border border-dashed border-amber-600/60 px-2 py-0.5 text-amber-700 dark:text-amber-400">{gapText}</span>
+                        <span className="h-px flex-1 bg-border" />
+                      </>
+                    )}
+                  </div>
+                )}
+                <div className="flex flex-wrap items-baseline gap-x-2">
+                  <button
+                    type="button"
+                    className={cn("text-left font-medium underline-offset-2 hover:underline", marked && "text-amber-700 dark:text-amber-400")}
+                    onClick={() => onJump(order)}
+                  >
+                    {chapterTitle(order)}
+                  </button>
+                  {marked && mark && <span className="text-xs text-amber-700 dark:text-amber-400">{mark}</span>}
+                  <span className="text-xs text-muted-foreground tabular-nums">{length.toLocaleString("zh-CN")} 字</span>
+                </div>
+                {length === 0 ? (
+                  <p className="text-muted-foreground">（空章节）</p>
+                ) : !tail ? (
+                  <p className="leading-relaxed">{head}</p>
+                ) : (
+                  <>
+                    {!first && (
+                      <p className="leading-relaxed">
+                        <span className="sr-only">开头：</span>
+                        {head}
+                        <span className="text-muted-foreground">……</span>
+                      </p>
+                    )}
+                    {!first && !last && (
+                      <p className="text-center text-xs text-muted-foreground">
+                        中间略去约 {(length - [...(head + tail).replace(/\s/g, "")].length).toLocaleString("zh-CN")} 字
+                      </p>
+                    )}
+                    {!last && (
+                      <p className="leading-relaxed">
+                        <span className="sr-only">结尾：</span>
+                        <span className="text-muted-foreground">……</span>
+                        {tail}
+                      </p>
+                    )}
+                  </>
+                )}
+              </li>
+            );
+          })}
+        </ol>
+      ))}
+    </div>
   );
 }
 
