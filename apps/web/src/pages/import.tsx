@@ -25,6 +25,7 @@ import {
   sourceNames,
   type ScrapeField,
   type ScrapeSelection,
+  type ScrapedBook,
   type ScrapeSourceId,
 } from "@/api/scrape";
 import { SuggestionLine, useAiMetadata } from "@/components/ai-metadata";
@@ -45,6 +46,7 @@ import { markJustImported } from "@/lib/import-notice";
 import { hashBytes } from "@/lib/ai-cache";
 import { deleteDraft, DRAFT_VERSION, loadDraft, saveDraft, usableDraft, type ImportDraft } from "@/lib/import-draft";
 import { manualEntries, orphanCount } from "@/lib/manual-edits";
+import { applyToTarget, mergeSelection } from "@/lib/scrape-preview";
 import { countPending, reviewNumbers } from "@/lib/number-review";
 import { volumeNames } from "@/lib/process";
 import { useAiReview } from "@/lib/use-ai-review";
@@ -61,9 +63,13 @@ const stepText = { original: "上传原稿", text: "上传整理后的正文", i
 /** 导入的四步。手机上一屏只显示一步。 */
 const stepTitles = ["原稿", "书目信息", "检查章节", "确认导入"] as const;
 
-/** 导入页选定的刮削结果。selection 只含导入成功后才写入的字段（表单以外的）与标签；title 是刮削到的书名；before 是填入前的表单值，取消时恢复。 */
+/**
+ * 导入页选定的刮削结果。selection 只含导入成功后才写入的部分（表单以外的字段与列表）；books 是读到的各源作品，
+ * 再次刮削时用来算出「书上现有」（#332）；title 是刮削到的书名；before 是填入前的表单值，取消时恢复。
+ */
 interface ScrapePick {
   selection: ScrapeSelection;
+  books: Partial<Record<ScrapeSourceId, ScrapedBook>>;
   title: string | null;
   /** 各源作品的书页，空字符串表示没有书页。 */
   urls: Partial<Record<ScrapeSourceId, string>>;
@@ -72,7 +78,7 @@ interface ScrapePick {
 
 /** 导入后要写入的项的文字，例如「标签、封面」。 */
 const lateText = (s: ScrapeSelection) =>
-  [...(s.tags.length > 0 ? ["标签"] : []), ...Object.keys(s.fields).map((f) => lateFieldText[f as ScrapeField])].join("、");
+  [...new Set([...Object.keys(s.lists), ...Object.keys(s.fields)])].map((f) => lateFieldText[f as ScrapeField]).join("、");
 
 /** 导入成功后才写入的字段。书名、作者、简介直接填进表单。 */
 const lateFieldText: Partial<Record<ScrapeField, string>> = {
@@ -309,7 +315,10 @@ export function ImportPage() {
 
   const uploading = uploadStep !== null;
 
-  /** 对比页确认后：书名、作者、简介写进表单；标签与封面记下，导入成功后写入。 */
+  /**
+   * 对比页确认后：书名、作者、简介写进表单（清空的简介也清空表单）；其余记下，导入成功后写入。
+   * 再次刮削时和上次记下的合并：这次没动的沿用上次的来源（#332）。
+   */
   const onScrapeApply: ScrapeApply = async (selection, books) => {
     const { title: t, author: a, intro: i, ...late } = selection.fields;
     // 再次刮削时保留最初的表单值，取消时恢复到刮削前。
@@ -320,10 +329,20 @@ export function ImportPage() {
     if (scrapedTitle) setTitle(scrapedTitle);
     if (scrapedAuthor) setAuthor(scrapedAuthor);
     if (scrapedIntro) setIntro(scrapedIntro);
+    if (selection.clear.includes("intro")) setIntro("");
+    const merged = mergeSelection(scrapePick?.selection ?? null, {
+      ...selection,
+      fields: late,
+      clear: selection.clear.filter((f) => f !== "intro"),
+    });
+    const allBooks = { ...scrapePick?.books, ...books };
     const first = Object.keys(selection.refs)[0] as ScrapeSourceId;
-    const urls = Object.fromEntries(Object.keys(selection.refs).map((s) => [s, books[s as ScrapeSourceId]?.url ?? ""]));
-    setScrapePick({ selection: { ...selection, fields: late }, title: books[first]?.title ?? null, urls, before });
+    const urls = Object.fromEntries(Object.keys(merged.refs).map((s) => [s, allBooks[s as ScrapeSourceId]?.url ?? ""]));
+    setScrapePick({ selection: merged, books: allBooks, title: allBooks[first]?.title ?? null, urls, before });
   };
+  // 对比页的「书上现有」：表单的书名、作者、简介，加上已经记下、导入后写入的部分。
+  const scrapeBase = { title, author, intro, tags: [], coverUrl: null, ...emptyDescription };
+  const scrapeTarget = scrapePick ? applyToTarget(scrapeBase, scrapePick.selection, scrapePick.books) : scrapeBase;
   const scrapeConfigured = activeSources(scrapeStatus.data).length > 0;
   const busy = processing || uploading;
   const version = preview?.version;
@@ -511,7 +530,8 @@ export function ImportPage() {
           )}
           {scrapeConfigured && (
             <ScrapeDialog
-              target={{ title, author, intro, tags: [], coverUrl: null, ...emptyDescription }}
+              target={scrapeTarget}
+              fresh={!scrapePick}
               onApply={onScrapeApply}
               open={scraping}
               onOpenChange={setScraping}

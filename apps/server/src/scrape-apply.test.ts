@@ -38,7 +38,8 @@ const daoBook = (id: string, author: string) => ({
 });
 
 /** 写入接口的请求体：单值字段 fields 全部取自同一个刮削源；列表字段在 lists 中给出最终列表（#331）。 */
-const pick = (source: string, ref: string, fields: string[], extra: { clear?: string[]; lists?: Record<string, { source: string; id: string }[]> } = {}) => ({
+// extra 不限类型：拒绝无效请求体的用例也用它。
+const pick = (source: string, ref: string, fields: string[], extra: Record<string, unknown> = {}) => ({
   refs: { [source]: ref },
   fields: Object.fromEntries(fields.map((f) => [f, source])),
   ...extra,

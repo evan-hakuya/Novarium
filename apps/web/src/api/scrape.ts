@@ -131,13 +131,14 @@ export const fetchScrapedBook = (source: ScrapeSourceId, ref: string) =>
   request<{ book: ScrapedBook }>(`/api/admin/scrape/books?${new URLSearchParams({ source, ref })}`).then((r) => r.book);
 
 /**
- * 所有者在对比页的选择（ADR 0009）。refs：用到的每个刮削源的作品 ID；fields：每个字段取自哪个源（不含标签）；
- * tags：逐个选定的标签及其来源。服务端按作品 ID 重新读取各源，只写读到的值。
+ * 对比窗口的预览中和书上不同的部分（ADR 0009，#331）。refs：用到的每个刮削源的作品 ID；fields：单值字段取自哪个源；
+ * clear：清空的单值字段；lists：给出的列表整体替换，每项取自书上现有的（"book"）或某个源。服务端按作品 ID 重新读取各源，只写读到的值。
  */
 export interface ScrapeSelection {
   refs: Partial<Record<ScrapeSourceId, string>>;
-  fields: Partial<Record<Exclude<ScrapeField, "tags">, ScrapeSourceId>>;
-  tags: { source: ScrapeSourceId; tag: string }[];
+  fields: Partial<Record<Exclude<ScrapeField, "tags" | "aliases" | "facets" | "alsoOn">, ScrapeSourceId>>;
+  clear: Exclude<ScrapeField, "tags" | "aliases" | "facets" | "alsoOn">[];
+  lists: Partial<Record<"tags" | "aliases" | "facets" | "alsoOn", { source: ScrapeSourceId | "book"; id: string }[]>>;
 }
 
 export const applyScrape = (bookId: string, selection: ScrapeSelection) =>
