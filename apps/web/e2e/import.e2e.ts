@@ -454,10 +454,11 @@ test("a numbering anomaly compares each chapter's end with the next chapter's st
   await expect(toggle).toHaveAttribute("aria-expanded", "true");
   const seams = panel.locator(`#${await toggle.getAttribute("aria-controls")}`);
   // 从上往下：甲的结尾、乙的开头与结尾、丙的开头与结尾、丁的开头；两个第二章标为重复编号。
-  await expect(seams).toContainText(/甲的结尾。[\s\S]*第二章 承重复编号[\s\S]*乙的开头。 乙的结尾。[\s\S]*第二章 转重复编号[\s\S]*丙的开头。 丙的结尾。[\s\S]*丁的开头。/);
+  await expect(seams).toContainText(/甲的结尾。[\s\S]*第二章 承（第 1 处）重复编号[\s\S]*乙的开头。 乙的结尾。[\s\S]*第二章 转（第 2 处）重复编号[\s\S]*丙的开头。 丙的结尾。[\s\S]*丁的开头。/);
   await expect(seams).not.toContainText("甲的开头");
   await expect(seams).not.toContainText("丁的结尾");
-  await seams.getByRole("button", { name: "第二章 转" }).click();
+  // 标题相同的重复章节，读屏名称带「第 N 处」。
+  await seams.getByRole("button", { name: /^第二章 转\s*（第 2 处）$/ }).click();
   await expect(page.getByRole("heading", { name: "第二章 转" })).toBeVisible();
   await toggle.click();
   await expect(seams).toHaveCount(0);

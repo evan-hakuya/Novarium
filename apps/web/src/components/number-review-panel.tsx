@@ -207,6 +207,8 @@ export function NumberReviewPanel({
   const allChecked = selectable.length > 0 && selected.length === selectable.length;
   // 待处理分两组，每组一个列表；其他标签页只有一组。index 是行在 visible 中的位置，用于关联勾选框与文字。
   const shown = visible.slice(0, MAX_RENDERED).map((item, index) => ({ item, index }));
+  // 展开的那条不在列表里了（切换标签页、已修复）时，列表恢复原来的高度。
+  const seamOpen = shown.some(({ item }) => item.key === openSeam && hasSeams(item));
   const blockingCount = tab === "pending" ? visible.filter((i) => !isAdvisory(i)).length : 0;
   const groups = (
     tab === "pending"
@@ -308,7 +310,7 @@ export function NumberReviewPanel({
           {kind === "all" ? "" : `的${ANOMALY_KINDS.find((k) => k.kind === kind)!.label}`}异常。
         </p>
       ) : (
-        <div className={cn("flex flex-col overflow-y-auto", openSeam ? "max-h-[36rem]" : "max-h-72")}>
+        <div className={cn("flex flex-col overflow-y-auto", seamOpen ? "max-h-[36rem]" : "max-h-72")}>
           {groups.map((group) => (
             <div key={group.title ?? "all"}>
               {group.title && <p className="pt-2 pb-1 text-xs font-medium text-muted-foreground">{group.title}</p>}
@@ -459,6 +461,8 @@ function SeamCompare({
                     onClick={() => onJump(order)}
                   >
                     {chapterTitle(order)}
+                    {/* 重复编号的几章标题常常相同，读屏时靠「第 N 处」区分。 */}
+                    {marked && orders.length > 1 && <span className="sr-only">（第 {orders.indexOf(order) + 1} 处）</span>}
                   </button>
                   {marked && mark && <span className="text-xs text-amber-700 dark:text-amber-400">{mark}</span>}
                   <span className="text-xs text-muted-foreground tabular-nums">{length.toLocaleString("zh-CN")} 字</span>

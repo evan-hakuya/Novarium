@@ -18,7 +18,7 @@ export interface NumberedChapter {
 export type NumberAnomaly = { key: string; section: number } & (
   /** 分卷边界：序号从较大值重置到 1。系统自动按分卷检查，无需处理。 */
   | { kind: "sectionReset"; order: number; previous: number }
-  /** 缺号：序号 from 到 to 不存在，缺口位于阅读顺序为 after 的章节（序号 from - 1）之后。 */
+  /** 缺号：序号 from 到 to 不存在，缺口位于阅读顺序为 after 的章节（序号 from - 1，重复时取最后一章）之后。 */
   | { kind: "missing"; from: number; to: number; after: number }
   /** 重复编号：多个章节使用同一个序号。 */
   | { kind: "duplicate"; number: number; orders: number[] }
@@ -225,7 +225,7 @@ export function findNumberAnomalies(chapters: readonly NumberedChapter[]): Numbe
       const a = sorted[i - 1]!;
       const b = sorted[i]!;
       if (b - a > 1) {
-        anomalies.push({ key: `missing|${s}|${a + 1}|${b - 1}`, section: s, kind: "missing", from: a + 1, to: b - 1, after: byNumber.get(a)![0]! });
+        anomalies.push({ key: `missing|${s}|${a + 1}|${b - 1}`, section: s, kind: "missing", from: a + 1, to: b - 1, after: byNumber.get(a)!.at(-1)! });
       }
     }
     for (const n of sorted) {

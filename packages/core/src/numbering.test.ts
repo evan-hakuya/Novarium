@@ -20,6 +20,11 @@ describe("findNumberAnomalies", () => {
     ]);
   });
 
+  it("缺号前一个序号重复时，缺口在最后一个之后（#325）", () => {
+    const missing = findNumberAnomalies(chapters([1, 2, 2, 5, 6])).find((a) => a.kind === "missing");
+    expect(missing).toMatchObject({ from: 3, to: 4, after: 2 });
+  });
+
   it("只把需要移动的最少章节标为乱序", () => {
     // 第5章放错了位置，2、3、4 本身顺序正确。
     const anomalies = findNumberAnomalies(chapters([1, 5, 2, 3, 4]));
