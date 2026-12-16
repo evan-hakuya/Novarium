@@ -1,6 +1,6 @@
 import { useEffect, useState, type ReactNode } from "react";
 import { useMutation, useQueries, useQuery, useQueryClient } from "@tanstack/react-query";
-import { ArrowLeft, ArrowUp, Check, LoaderCircle, Minus, X } from "lucide-react";
+import { ArrowLeft, ArrowUp, Check, LoaderCircle, Minus, Trash2, X } from "lucide-react";
 import type { BookDescription } from "@/api/books";
 import {
   activeSources,
@@ -11,7 +11,6 @@ import {
   formatDate,
   formatFacet,
   formatReleased,
-  formatWordCount,
   isScrapeNotFound,
   platformName,
   refPlatform,
@@ -34,6 +33,7 @@ import { Button } from "@/components/ui/button";
 import { Dialog, DialogContent, DialogDescription, DialogTitle } from "@/components/ui/dialog";
 import { Input } from "@/components/ui/input";
 import { Segmented } from "@/components/ui/segmented";
+import { Tip } from "@/components/ui/tooltip";
 import {
   addPicks,
   changedFields,
@@ -268,15 +268,29 @@ function Loading({ children }: { children: ReactNode }) {
   );
 }
 
-/** 刮削源的封面直接从刮削源加载，不发送来源页地址。 */
-function RemoteCover({ url, title, className = "h-20 w-14" }: { url: string | null; title: string | null; className?: string }) {
-  return (
+/** 刮削源的封面直接从刮削源加载，不发送来源页地址。showSize 时在下方写出图片的像素尺寸。 */
+function RemoteCover({ url, title, className = "h-20 w-14", showSize = false }: { url: string | null; title: string | null; className?: string; showSize?: boolean }) {
+  const [size, setSize] = useState<string | null>(null);
+  const box = (
     <div className={`flex shrink-0 items-center justify-center overflow-hidden rounded border bg-muted ${className}`}>
       {url ? (
-        <img src={url} alt={`${title ?? ""} 封面`} referrerPolicy="no-referrer" className="h-full w-full object-cover" />
+        <img
+          src={url}
+          alt={`${title ?? ""} 封面`}
+          referrerPolicy="no-referrer"
+          className="h-full w-full object-cover"
+          onLoad={(e) => setSize(`${e.currentTarget.naturalWidth}×${e.currentTarget.naturalHeight}`)}
+        />
       ) : (
         <span className="text-xs text-muted-foreground">无封面</span>
       )}
+    </div>
+  );
+  if (!showSize) return box;
+  return (
+    <div className="flex flex-col items-start gap-1">
+      {box}
+      {size && <span className="text-xs text-muted-foreground tabular-nums">{size}</span>}
     </div>
   );
 }
@@ -365,10 +379,12 @@ const isList = (f: SingleField | ListName): f is ListName => (LISTS as readonly 
 /** 单值字段的显示。 */
 function showValue(f: SingleField, v: unknown, title: string | null): ReactNode {
   if (isEmpty(v)) return null;
-  if (f === "cover") return <RemoteCover url={v as string} title={title} className="h-24 w-16" />;
-  if (f === "intro") return <span className="line-clamp-6 whitespace-pre-wrap">{v as string}</span>;
+  if (f === "cover") return <RemoteCover url={v as string} title={title} className="h-24 w-16" showSize />;
+  // 简介在格子里滚动，长简介也能看全。
+  if (f === "intro") return <div className="max-h-40 overflow-y-auto whitespace-pre-wrap pr-1">{v as string}</div>;
   if (f === "status") return statusText[v as "ongoing" | "completed"];
-  if (f === "wordCount") return formatWordCount(v as number);
+  // 对比时写精确字数：两个源四舍五入到「万字」相同、实际不同时也看得出来。
+  if (f === "wordCount") return `${(v as number).toLocaleString("zh-CN")} 字`;
   if (f === "released") return formatReleased(v as ScrapedBook["released"]);
   if (f === "sourceUpdatedAt") return formatDate(v as string);
   if (f === "mature") return v ? "是" : "否";
@@ -445,40 +461,53 @@ function ScrapeCompare({ target, onApply, onDone, group, first, rescrape, onBack
   const viewError = viewQuery?.isError ? scrapeFailureReason(viewQuery.error) : null;
 
   const iconButton = "inline-flex size-8 items-center justify-center rounded-md pointer-coarse:size-11 aria-disabled:cursor-default";
-  // 两格固定宽：左格「←」或「—」，右格「×」。按钮一直在，没得操作时只是不可用（aria-disabled 仍可聚焦），点完焦点不会丢。
+  // 两格固定宽：左格清空（垃圾桶），右格「←」或「—」，挨着各自作用的那一列。按钮一直在，没得操作时只是不可用（aria-disabled 仍可聚焦），点完焦点不会丢。
   const actions = (field: SingleField | ListName, copy: (() => void) | null, clear: (() => void) | null) => {
     const label = LABELS[field];
+    const list = isList(field);
+    const from = sourceNames[source.source];
+    const copyTip = copy
+      ? list
+        ? `把${from}的${label}加到预览，已有的不重复添加`
+        : `用${from}的${label}替换预览`
+      : `${from}没有可填入的${label}`;
+    const clearTip = clear ? (list ? `清空预览中的全部${label}` : `清空预览中的${label}`) : `预览中的${label}已经是空的`;
     return (
       <div className="grid grid-cols-[2rem_2rem] gap-1 [grid-area:act] pointer-coarse:grid-cols-[2.75rem_2.75rem]">
-        <button
-          type="button"
-          className={cn(iconButton, copy ? "text-primary hover:bg-muted" : "text-muted-foreground")}
-          aria-disabled={!copy || locked}
-          aria-label={copy ? `用${sourceNames[source.source]}的${label}` : `${label}：没有可填入的值`}
-          onClick={() => copy && !locked && copy()}
-        >
-          {copy ? (
-            <>
-              <ArrowLeft aria-hidden className="size-4 max-md:hidden" />
-              <ArrowUp aria-hidden className="size-4 md:hidden" />
-            </>
-          ) : (
-            <Minus aria-hidden className="size-4" />
-          )}
-        </button>
-        {isList(field) || clearable(field) ? (
-          <button
-            type="button"
-            className={cn(iconButton, "text-destructive", clear ? "hover:bg-destructive/10" : "opacity-30")}
-            aria-disabled={!clear || apply.isPending}
-            aria-label={clear ? `清空${label}` : `${label}：已经是空的`}
-            onClick={() => clear && !apply.isPending && clear()}
-          >
-            <X aria-hidden className="size-4" />
-          </button>
+        {list || clearable(field) ? (
+          <Tip text={clearTip}>
+            <button
+              type="button"
+              className={cn(iconButton, "text-destructive", clear ? "hover:bg-destructive/10" : "opacity-30")}
+              aria-disabled={!clear || apply.isPending}
+              aria-label={clear ? `清空${label}` : `${label}：已经是空的`}
+              onClick={() => clear && !apply.isPending && clear()}
+            >
+              <Trash2 aria-hidden className="size-4" />
+            </button>
+          </Tip>
         ) : (
           <span />
         )}
+        <Tip text={copyTip}>
+          <button
+            type="button"
+            data-copy
+            className={cn(iconButton, copy ? "text-primary hover:bg-muted" : "text-muted-foreground")}
+            aria-disabled={!copy || locked}
+            aria-label={copy ? `用${from}的${label}` : `${label}：没有可填入的值`}
+            onClick={() => copy && !locked && copy()}
+          >
+            {copy ? (
+              <>
+                <ArrowLeft aria-hidden className="size-4 max-md:hidden" />
+                <ArrowUp aria-hidden className="size-4 md:hidden" />
+              </>
+            ) : (
+              <Minus aria-hidden className="size-4" />
+            )}
+          </button>
+        </Tip>
       </div>
     );
   };
@@ -533,7 +562,7 @@ function ScrapeCompare({ target, onApply, onDone, group, first, rescrape, onBack
     const removeAndRefocus = (id: string, button: HTMLElement) => {
       const row = button.closest<HTMLElement>("[role=group]");
       remove(id);
-      requestAnimationFrame(() => row?.querySelector<HTMLElement>("[data-chip-remove], button")?.focus());
+      requestAnimationFrame(() => row?.querySelector<HTMLElement>("[data-chip-remove], [data-copy]")?.focus());
     };
     return rowShell(
       name,

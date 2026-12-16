@@ -619,7 +619,12 @@ test("the scrape detail switches sources, keeps per-field picks and picks tags o
   await switcher.getByRole("button", { name: "阅评说" }).click();
   await expect(dialog.getByRole("status").filter({ hasText: "读取阅评说…" })).toBeVisible();
   await expect(dialog.getByText("阅的简介")).toBeVisible();
-  // 「←」把阅评说的简介填进预览；分类仍是 DaoSearch 的；「×」清空、再填回来。
+  // 「←」把阅评说的简介填进预览；分类仍是 DaoSearch 的；垃圾桶清空、再填回来。
+  // 悬停按钮有说明；列表字段写明不重复添加。
+  await dialog.getByRole("button", { name: "用阅评说的简介" }).hover();
+  await expect(page.getByRole("tooltip")).toHaveText("用阅评说的简介替换预览");
+  await dialog.getByRole("button", { name: "用阅评说的标签" }).hover();
+  await expect(page.getByRole("tooltip")).toHaveText("把阅评说的标签加到预览，已有的不重复添加");
   await dialog.getByRole("button", { name: "用阅评说的简介" }).click();
   await expect(dialog.getByText("道的简介")).toHaveCount(0);
   await expect(dialog.getByRole("group", { name: "分类" })).toContainText("玄幻");
