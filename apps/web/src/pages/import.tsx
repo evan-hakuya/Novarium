@@ -73,7 +73,6 @@ const stepTitles = ["原稿", "书目信息", "检查章节", "确认导入"] as
 interface ScrapePick {
   selection: ScrapeSelection;
   books: Partial<Record<ScrapeSourceId, ScrapedBook>>;
-  title: string | null;
   /** 各源作品的书页，空字符串表示没有书页。 */
   urls: Partial<Record<ScrapeSourceId, string>>;
   before: { title: string; author: string; intro: string };
@@ -339,9 +338,8 @@ export function ImportPage() {
       clear: selection.clear.filter((f) => f !== "intro"),
     });
     const allBooks = { ...scrapePick?.books, ...books };
-    const first = Object.keys(selection.refs)[0] as ScrapeSourceId;
     const urls = Object.fromEntries(Object.keys(merged.refs).map((s) => [s, allBooks[s as ScrapeSourceId]?.url ?? ""]));
-    setScrapePick({ selection: merged, books: allBooks, title: allBooks[first]?.title ?? null, urls, before });
+    setScrapePick({ selection: merged, books: allBooks, urls, before });
   };
   // 对比页的「书上现有」：表单的书名、作者、简介，加上已经记下、导入后写入的部分。
   const scrapeBase = { title, author, intro, tags: [], coverUrl: null, ...emptyDescription };
@@ -349,7 +347,7 @@ export function ImportPage() {
   const scrapeTarget = scrapePick
     ? {
         ...applyToTarget(scrapeBase, scrapePick.selection, scrapePick.books),
-        scrapes: Object.entries(scrapePick.selection.refs).map(([source, ref]) => ({ source: source as ScrapeSourceId, ref: ref as string })),
+        scrapes: Object.entries(scrapePick.selection.refs).flatMap(([source, ref]) => (ref ? [{ source: source as ScrapeSourceId, ref }] : [])),
       }
     : scrapeBase;
   const scrapeConfigured = activeSources(scrapeStatus.data).length > 0;
