@@ -280,6 +280,7 @@ function RemoteCover({ url, title, className = "h-20 w-14", showSize = false }: 
           referrerPolicy="no-referrer"
           className="h-full w-full object-cover"
           onLoad={(e) => setSize(`${e.currentTarget.naturalWidth}×${e.currentTarget.naturalHeight}`)}
+          onError={() => setSize(null)}
         />
       ) : (
         <span className="text-xs text-muted-foreground">无封面</span>
@@ -379,9 +380,14 @@ const isList = (f: SingleField | ListName): f is ListName => (LISTS as readonly 
 /** 单值字段的显示。 */
 function showValue(f: SingleField, v: unknown, title: string | null): ReactNode {
   if (isEmpty(v)) return null;
-  if (f === "cover") return <RemoteCover url={v as string} title={title} className="h-24 w-16" showSize />;
-  // 简介在格子里滚动，长简介也能看全。
-  if (f === "intro") return <div className="max-h-40 overflow-y-auto whitespace-pre-wrap pr-1">{v as string}</div>;
+  if (f === "cover") return <RemoteCover key={v as string} url={v as string} title={title} className="h-24 w-16" showSize />;
+  // 简介在格子里滚动，长简介也能看全；可聚焦，只用键盘也能滚。
+  if (f === "intro")
+    return (
+      <div role="region" aria-labelledby="scrape-intro-label" tabIndex={0} className="max-h-40 overflow-y-auto whitespace-pre-wrap pr-1">
+        {v as string}
+      </div>
+    );
   if (f === "status") return statusText[v as "ongoing" | "completed"];
   // 对比时写精确字数：两个源四舍五入到「万字」相同、实际不同时也看得出来。
   if (f === "wordCount") return `${(v as number).toLocaleString("zh-CN")} 字`;

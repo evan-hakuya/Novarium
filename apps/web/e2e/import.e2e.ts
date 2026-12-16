@@ -583,11 +583,14 @@ test("the scrape detail switches sources, keeps per-field picks and picks tags o
     return route.fulfill({
       json: {
         book: source === "daosearch"
-          ? book("daosearch", "qidian/1", { intro: "道的简介", tags: ["悬疑", "仙侠"], genre: "玄幻" })
+          ? book("daosearch", "qidian/1", { intro: "道的简介" + "\n续".repeat(30), tags: ["悬疑", "仙侠"], genre: "玄幻", wordCount: 3695493, coverUrl: "http://cover.test/c.png" })
           : book("ypshuo", "47", { intro: "阅的简介", tags: ["仙侠", "群像"] }),
       },
     });
   });
+  // 1×1 的 PNG：封面下方写出像素尺寸。
+  const png = Buffer.from("iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNk+M9QDwADhgGAWjR9awAAAABJRU5ErkJggg==", "base64");
+  await page.route("http://cover.test/**", (route) => route.fulfill({ contentType: "image/png", body: png }));
   await login(page);
   await page.goto("/import");
   await page.locator("#file").setInputFiles({ name: "归藏.txt", mimeType: "text/plain", buffer: Buffer.from("第一章 开端\n　　正文。") });
@@ -595,6 +598,11 @@ test("the scrape detail switches sources, keeps per-field picks and picks tags o
   const dialog = page.getByRole("dialog");
   await dialog.getByRole("button", { name: "搜索", exact: true }).click();
   await dialog.getByRole("button").filter({ hasText: "无名氏" }).click();
+  // 字数写精确值；封面写像素尺寸；长简介在格子里滚动。
+  await expect(dialog.getByText("3,695,493 字").first()).toBeVisible();
+  await expect(dialog.getByText("1×1").first()).toBeVisible();
+  const intro = dialog.getByRole("region", { name: "简介" }).first();
+  expect(await intro.evaluate((el) => el.scrollHeight > el.clientHeight)).toBe(true);
 
   // 新书：预览整列填优先级最高的源；没有「取自××」。
   const switcher = dialog.getByRole("group", { name: "查看刮削源" });
@@ -641,7 +649,7 @@ test("the scrape detail switches sources, keeps per-field picks and picks tags o
 
   await expect(dialog).toBeHidden();
   await expect(page.locator("#intro")).toHaveValue("阅的简介");
-  await expect(page.getByText(/刮削来源：《归藏》DaoSearch、阅评说。导入后写入标签、分类/)).toBeVisible();
+  await expect(page.getByText(/刮削来源：《归藏》DaoSearch、阅评说。导入后写入标签、封面、分类、源站字数/)).toBeVisible();
 
   // 再次打开：预览是上次记下的结果，没有改动（之前这里会把记下的分类、标签显示为空，#332）。
   await page.getByRole("button", { name: "刮削", exact: true }).click();
