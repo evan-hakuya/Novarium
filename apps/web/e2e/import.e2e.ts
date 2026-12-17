@@ -259,6 +259,12 @@ test("AI settings guide owners to Vercel AI Gateway until it is configured (#340
   await expect(card.getByRole("link", { name: "打开 Worker 设置" })).toBeVisible();
   await expect(card).toContainText("AI_GATEWAY_API_KEY");
   await expect(card.getByRole("link", { name: "Vercel 用量" })).toHaveCount(0);
+  // Docker 部署：第二步是 .env 的一行。
+  await page.route("**/api/health", (route) => route.fulfill({ json: { ok: true, runtime: "node", checks: { db: "ok", storage: "ok" } } }));
+  await page.reload();
+  await expect(card).toContainText("docker compose up -d");
+  await expect(card).toContainText("AI_GATEWAY_API_KEY=");
+  await expect(card.getByRole("link", { name: "打开 Worker 设置" })).toHaveCount(0);
 
   lines = { service: "vercel", model: "liquid/d1.3-ultra", batchSize: 128 };
   await page.reload();

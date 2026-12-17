@@ -148,7 +148,8 @@ export function UsageCard() {
   );
 }
 
-const linkClass = "inline-flex items-center gap-1 font-medium text-foreground underline underline-offset-2";
+/** 控制台外链的样式，AI 设置卡的引导也用。 */
+export const linkClass = "inline-flex items-center gap-1 font-medium text-foreground underline underline-offset-2";
 
 /** 没有配置分析令牌时的两步引导。Cloudflare 控制台不支持用链接预填变量，所以第二步写明要填什么。 */
 function TokenGuide({ cloudflare }: { cloudflare: boolean }) {

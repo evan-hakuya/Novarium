@@ -5,6 +5,7 @@ import { aiFailureReason, aiStatusQueryKey, checkAi, fetchAiStatus, saveAiEnable
 import { describeError } from "@/api/books";
 import { fetchHealth } from "@/api/health";
 import { workerSettingsUrl } from "@/api/usage";
+import { linkClass } from "@/components/usage-card";
 import { Button } from "@/components/ui/button";
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
 import { Checkbox } from "@/components/ui/checkbox";
@@ -17,15 +18,13 @@ const modeText = { binding: "Workers AI 绑定", rest: "Workers AI REST 接口" 
 const GATEWAY_KEYS_URL = "https://vercel.com/d?to=%2F%5Bteam%5D%2F%7E%2Fai-gateway%2Fapi-keys&title=AI+Gateway+API+Keys";
 const GATEWAY_URL = "https://vercel.com/d?to=%2F%5Bteam%5D%2F%7E%2Fai-gateway&title=Go+to+AI+Gateway";
 
-const linkClass = "inline-flex items-center gap-1 font-medium text-foreground underline underline-offset-2";
-
 /** 章节复核还没用 Vercel 时的两步引导（#340）。Cloudflare 控制台不能用链接预填变量，所以写明要填什么。 */
 function GatewayGuide({ cloudflare }: { cloudflare: boolean }) {
   return (
     <div className="flex flex-col gap-2 rounded-md border border-dashed p-3 text-sm text-muted-foreground">
       <p>
         章节复核可以改用 Vercel AI Gateway 的 Liquid d1.3 Ultra：样本实测比 Workers AI 更准，自动采用的结论更少出错；复核一次约 $0.005，每月有 $5
-        免费额度，每分钟最多 5 次请求。元数据识别仍用 Workers AI。原稿片段会发送到 Vercel，Vercel 不承诺不用于训练。
+        免费额度，每分钟最多 5 次请求。元数据识别仍用 Workers AI。原稿片段会发送到 Vercel，Liquid 不承诺不用于训练。
       </p>
       <ol className="flex list-decimal flex-col gap-2 pl-5">
         <li>
