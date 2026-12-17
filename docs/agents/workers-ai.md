@@ -78,7 +78,7 @@ AI 复核（见 GLOSSARY「AI 复核」、ADR 0007）用到的 Cloudflare Worker
 ## Vercel AI Gateway（2026-12-16、17，#338）
 
 - 部署设置 `AI_GATEWAY_API_KEY` 后，章节复核改用 `liquid/d1.3-ultra`（`apps/server/src/ai.ts` 的 `createGatewayAiClient`）。接口 `POST https://ai-gateway.vercel.sh/typesafe/v1/systemone`，请求头 `Authorization: Bearer <key>`，请求体是 clef 的 `{state, questions}` 加 `model`；回答在顶层 `answers.<题号>`，含 `choice`、`confidence`、`probabilities`，与 clef 相同。`/v1/decisions` 是官方推荐的新接口，但格式不同，回答只有 `probabilities`。
-- 错误：429 → `busy`，等待秒数取 `Retry-After` 头，其次取错误文字的「Retry after Ns」，都没有时 60 秒；402 → `quota`；其他 → `unavailable`。账户没绑卡时返回 403 `customer_verification_required`（只绑卡不会转成付费档）。
+- 错误：429 → `busy`，等待秒数取 `Retry-After` 头的秒数，其次取错误文字的「Retry after Ns」，都没有时 60 秒，限在 1–120 秒；402 → `quota`；408、504 或 30 秒超时 → `timeout`；其他 → `unavailable`。设置页「测试连接」会占用 Vercel 本分钟 5 次中的 1 次，失败时不区分是哪个服务。账户没绑卡时返回 403 `customer_verification_required`（只绑卡不会转成付费档）。
 - 免费档：每个团队每月 5 美元额度，只能用部分模型；每个模型每分钟 5 次请求（Snap、Liquid、Drex 实测都是）。买了额度就转为付费档，不再发免费额度。
 - 每批题数上限：Liquid 128（超过返回 400「support 1 to 128 questions per request」）；Drex 没测出来。
 - 对比（568 行，与 clef-2 对比同一套；6 个模型结论不同的 177 行重新人工标注，口径：PS 与正文附注算正文、「前言」算章节；15 行无法判定不计）：

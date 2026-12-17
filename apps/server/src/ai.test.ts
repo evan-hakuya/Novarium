@@ -107,6 +107,20 @@ describe("Vercel AI Gateway 客户端", () => {
     expect(gatewayRetryAfter(null, "Retry after 50s")).toBe(50);
     expect(gatewayRetryAfter(null, undefined)).toBe(60);
     expect(gatewayRetryAfter("soon", undefined)).toBe(60);
+    expect(gatewayRetryAfter("Wed, 21 Oct 2026 07:28:00 GMT", "Retry after 9s")).toBe(9);
+    expect(gatewayRetryAfter("86400", undefined)).toBe(120);
+  });
+
+  it("超时、408/504 归为 timeout；401/403 与网络异常归为 unavailable", async () => {
+    const hang = (() => new Promise<Response>((_, reject) => setTimeout(() => reject(new DOMException("t", "TimeoutError")), 5))) as typeof fetch;
+    await expect(createGatewayAiClient({ apiKey: "vk", fetch: hang }).run("m", {})).rejects.toMatchObject({ kind: "timeout" });
+    for (const [status, kind] of [[408, "timeout"], [504, "timeout"], [401, "unavailable"], [403, "unavailable"]] as const) {
+      await expect(createGatewayAiClient({ apiKey: "vk", fetch: gwFetch(status, {}) }).run("m", {})).rejects.toMatchObject({ kind });
+    }
+    const offline = (async () => {
+      throw new TypeError("fetch failed");
+    }) as typeof fetch;
+    await expect(createGatewayAiClient({ apiKey: "vk", fetch: offline }).run("m", {})).rejects.toMatchObject({ kind: "unavailable" });
   });
 });
 

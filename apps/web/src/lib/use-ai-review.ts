@@ -35,13 +35,14 @@ async function reviewWithRetry(questions: LineQuestion[], signal: AbortSignal, o
       if (wait !== undefined && waits < RATE_LIMIT_WAITS && !signal.aborted) {
         waits++;
         onWait(wait);
-        await sleep(wait * 1000, signal);
+        // 多批同时被限流时错开最多 2 秒重发，免得一起再撞上限流。
+        await sleep(wait * 1000 + Math.random() * 2000, signal);
         onWait(null);
         continue;
       }
       const delay = RETRY_DELAYS_MS[attempt++];
       if (!retryable || delay === undefined || signal.aborted) throw e;
-      await new Promise((resolve) => setTimeout(resolve, delay));
+      await sleep(delay, signal);
     }
   }
 }
@@ -80,6 +81,8 @@ export function useAiReview({
   latest.current = preview;
   const currentHash = useRef(hash);
   currentHash.current = hash;
+  const currentModel = useRef(model);
+  currentModel.current = model;
 
   // 换原稿时计算哈希并读出缓存的结果；每次打开整理页清理一次过期缓存。
   useEffect(() => {
@@ -159,18 +162,25 @@ export function useAiReview({
     const chunks: (typeof batch)[] = [];
     for (let i = 0; i < batch.length; i += lines.batchSize) chunks.push(batch.slice(i, i + lines.batchSize));
     let done = 0;
-    const runChunk = async (chunk: typeof batch) => {
+    // 正在等待限流的批次与各自的秒数：显示最长的，全部等完才清空。
+    const waiting = new Map<number, number>();
+    const runChunk = async (chunk: typeof batch, index: number) => {
       // 取消后不再发送没开始的批次。
       if (controller.signal.aborted) return;
       const got = await reviewWithRetry(
         chunk.map((c) => ({ id: c.id, prev: clip(c.prev), line: clip(c.text), next: clip(c.next), gap: c.gap })),
         controller.signal,
-        (waitSeconds) => setProgress((p) => p && { ...p, waitSeconds }),
+        (seconds) => {
+          if (seconds === null) waiting.delete(index);
+          else waiting.set(index, seconds);
+          const waitSeconds = waiting.size ? Math.max(...waiting.values()) : null;
+          setProgress((p) => p && { ...p, waitSeconds });
+        },
       );
       const fresh = new Map(Object.entries(got));
       await saveCachedResults(cacheKey, hash, fresh).catch(() => {});
-      // 换了原稿时，旧原稿的结果只留在缓存里。
-      if (currentHash.current !== hash) return;
+      // 换了原稿或模型时，旧结果只留在缓存里。
+      if (currentHash.current !== hash || currentModel.current !== lines.model) return;
       setResults((prev) => new Map([...prev, ...fresh]));
       done += chunk.length;
       setProgress((p) => p && { ...p, done });
@@ -181,7 +191,7 @@ export function useAiReview({
         const failed = (await Promise.allSettled(chunks.map(runChunk))).find((r) => r.status === "rejected");
         if (failed) throw failed.reason;
       } else {
-        for (const chunk of chunks) await runChunk(chunk);
+        for (const [i, chunk] of chunks.entries()) await runChunk(chunk, i);
       }
     } catch (e) {
       // 取消时正在进行的一批被中止，不算失败。

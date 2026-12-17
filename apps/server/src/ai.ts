@@ -47,9 +47,9 @@ export function classifyAiError(code: number | undefined, status: number | undef
   return "unavailable";
 }
 
-/** 绑定抛出的错误只有文字，错误码写在开头，例如「3036: You have used up …」。 */
+/** 绑定抛出的错误只有文字，错误码写在开头，例如「3036: You have used up …」或「AiError: 4006: …」。 */
 function codeInMessage(message: string): number | undefined {
-  const match = /\b([345]\d{3})\b/.exec(message);
+  const match = /^(?:\w+: )?(\d{4}):/.exec(message);
   return match ? Number(match[1]) : undefined;
 }
 
@@ -139,10 +139,10 @@ export interface GatewayClient {
   run<T>(model: string, input: Record<string, unknown>): Promise<T>;
 }
 
-/** 429 时等待的秒数：优先取 Retry-After 头，其次取错误文字里的「Retry after Ns」，都没有时等 60 秒（免费档按分钟限流）。 */
+/** 429 时等待的秒数：优先取 Retry-After 头的秒数，其次取错误文字里的「Retry after Ns」，都没有时等 60 秒（免费档按分钟限流）。限在 1–120 秒。 */
 export function gatewayRetryAfter(header: string | null, message: string | undefined): number {
-  const n = Number(header ?? /Retry after (\d+)s/i.exec(message ?? "")?.[1]);
-  return Number.isFinite(n) && n > 0 ? Math.ceil(n) : 60;
+  const seconds = [header, /Retry after (\d+)s/i.exec(message ?? "")?.[1]].map(Number).find((n) => Number.isFinite(n) && n > 0);
+  return Math.min(120, Math.max(1, Math.ceil(seconds ?? 60)));
 }
 
 export function createGatewayAiClient({ apiKey, fetch: doFetch = fetch, timeoutMs = AI_TIMEOUT_MS }: { apiKey: string; fetch?: typeof fetch; timeoutMs?: number }): GatewayClient {

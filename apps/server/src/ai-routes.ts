@@ -57,7 +57,7 @@ export async function requireAi(c: Context<Env>, feature: "metadata" | "lines"):
 /** 把 AiError 转成统一的响应：502 ai_unavailable，带 kind。前端据此提示「AI 不可用，已只用规则识别」。 */
 export function aiErrorResponse(c: Context<Env>, error: unknown) {
   if (!(error instanceof AiError)) throw error;
-  // 只记录类型与 Cloudflare 返回的文字，不记录令牌与原稿内容。
+  // 只记录类型与 Cloudflare 或 Vercel 返回的文字，不记录令牌与原稿内容。
   console.warn(JSON.stringify({ message: "ai request failed", kind: error.kind, detail: error.message.slice(0, 200) }));
   const wait = error.retryAfterSeconds === undefined ? {} : { retryAfterSeconds: error.retryAfterSeconds };
   return c.json({ error: "ai_unavailable", kind: error.kind, ...wait }, 502);

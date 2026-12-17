@@ -223,8 +223,8 @@ test("AI review through Vercel waits out the rate limit and still finishes (#338
   await page.route("**/api/admin/settings/ai", (route) => route.fulfill({ json: { configured: true, mode: null, enabled: true, metadata: false, lines } }));
   let calls = 0;
   await page.route("**/api/admin/ai/lines", async (route) => {
-    // 第一次被限流，要求等 1 秒；之后正常回答。
-    if (calls++ === 0) return route.fulfill({ status: 502, json: { error: "ai_unavailable", kind: "busy", retryAfterSeconds: 1 } });
+    // 第一次被限流，要求等 2 秒；之后正常回答。
+    if (calls++ === 0) return route.fulfill({ status: 502, json: { error: "ai_unavailable", kind: "busy", retryAfterSeconds: 2 } });
     const { questions } = route.request().postDataJSON() as { questions: { id: string; line: string }[] };
     const results = Object.fromEntries(questions.filter((q) => q.line === LINE).map((q) => [q.id, { kind: "notice", confidence: 0.5 }]));
     await route.fulfill({ json: { results } });
@@ -241,7 +241,7 @@ test("AI review through Vercel waits out the rate limit and still finishes (#338
   await expect(aiDialog).toContainText("Vercel AI Gateway（liquid/d1.3-ultra）");
   await expect(aiDialog).toContainText("免费额度");
   await aiDialog.getByRole("button", { name: "开始复核", exact: true }).click();
-  await expect(page.getByRole("status").filter({ hasText: "等待限流，约 1 秒" })).toBeVisible();
+  await expect(page.getByRole("status").filter({ hasText: "等待限流，约 2 秒" })).toBeVisible();
   const panel = page.locator("section").filter({ hasText: "章节异常" });
   await expect(panel.getByText(`「${LINE}」`)).toBeVisible();
   expect(calls).toBe(2);
