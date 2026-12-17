@@ -78,7 +78,7 @@ AI 复核（见 GLOSSARY「AI 复核」、ADR 0007）用到的 Cloudflare Worker
 ## Vercel AI Gateway（2026-12-16、17，#338）
 
 - 部署设置 `AI_GATEWAY_API_KEY` 后，章节复核默认改用 `liquid/d1.3-ultra`，设置页「功能分配」可以改回 Workers AI（#342）（`apps/server/src/ai.ts` 的 `createGatewayAiClient`）。接口 `POST https://ai-gateway.vercel.sh/typesafe/v1/systemone`，请求头 `Authorization: Bearer <key>`，请求体是 clef 的 `{state, questions}` 加 `model`；回答在顶层 `answers.<题号>`，含 `choice`、`confidence`、`probabilities`，与 clef 相同。`/v1/decisions` 是官方推荐的新接口，但格式不同，回答只有 `probabilities`。
-- 错误：429 → `busy`，等待秒数取 `Retry-After` 头的秒数，其次取错误文字的「Retry after Ns」，都没有时 60 秒，限在 1–120 秒；402 → `quota`；408、504 或 30 秒超时 → `timeout`；其他 → `unavailable`。设置页「测试连接」会占用 Vercel 本分钟 5 次中的 1 次，失败时不区分是哪个服务。账户没绑卡时返回 403 `customer_verification_required`（只绑卡不会转成付费档）。
+- 错误：429 → `busy`，等待秒数取 `Retry-After` 头的秒数，其次取错误文字的「Retry after Ns」，都没有时 60 秒，限在 1–120 秒；402 → `quota`；408、504 或 30 秒超时 → `timeout`；其他 → `unavailable`。设置页每张服务商卡片的「测试连接」只测本服务商；测 Vercel 会占用本分钟 5 次中的 1 次（#342）。账户没绑卡时返回 403 `customer_verification_required`（只绑卡不会转成付费档）。
 - 控制台链接（Vercel 官方的跳转格式，设置页引导用，#340）：API Keys `https://vercel.com/d?to=%2F%5Bteam%5D%2F%7E%2Fai-gateway%2Fapi-keys&title=AI+Gateway+API+Keys`；概览与用量 `https://vercel.com/d?to=%2F%5Bteam%5D%2F%7E%2Fai-gateway&title=Go+to+AI+Gateway`。
 - 免费档：每个团队每月 5 美元额度，只能用部分模型；每个模型每分钟 5 次请求（Snap、Liquid、Drex 实测都是）。买了额度就转为付费档，不再发免费额度。
 - 每批题数上限：Liquid 128（超过返回 400「support 1 to 128 questions per request」）；Drex 没测出来。

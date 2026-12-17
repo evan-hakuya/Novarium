@@ -46,8 +46,8 @@ export function createAiMetadataRoutes() {
     if (typeof fileName !== "string" || fileName.length > 255 || typeof head !== "string" || [...head].length > MAX_HEAD_CHARS) {
       return c.json({ error: "invalid_body" }, 400);
     }
-    const denied = await requireAi(c, "metadata");
-    if (denied) return denied;
+    const allowed = await requireAi(c, "metadata");
+    if (allowed instanceof Response) return allowed;
     try {
       const result = await c.get("deps").ai!.run<ClairicAnswers>("clairic", { state: `文件名：${fileName}\n文件开头：\n${head}`, fields: FIELDS });
       if (!result?.answers) throw new AiError("unavailable", "unexpected clairic response");

@@ -68,13 +68,13 @@ export async function getAiStatus(deps: AppDeps): Promise<AiStatus> {
 
 /**
  * 供 AI 功能的路由使用：这项功能没有可用的服务时返回 503 ai_not_configured，未开启返回 409 ai_disabled，
- * 可用时返回 null。
+ * 可用时返回这次读到的状态，路由按它调用，不再读一次设置。
  */
-export async function requireAi(c: Context<Env>, feature: "metadata" | "lines"): Promise<Response | null> {
+export async function requireAi(c: Context<Env>, feature: "metadata" | "lines"): Promise<Response | AiStatus> {
   const status = await getAiStatus(c.get("deps"));
   if (!(feature === "metadata" ? status.metadata : status.lines)) return c.json({ error: "ai_not_configured" }, 503);
   if (!status.enabled) return c.json({ error: "ai_disabled" }, 409);
-  return null;
+  return status;
 }
 
 /** 把 AiError 转成统一的响应：502 ai_unavailable，带 kind。前端据此提示「AI 不可用，已只用规则识别」。 */

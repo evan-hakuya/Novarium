@@ -40,10 +40,10 @@ const selectClass = "h-8 min-w-0 rounded-lg border bg-transparent px-2 text-sm t
 const configured = (s: AiStatus, id: AiProvider) => (id === "vercel" ? s.gateway : s.mode !== null);
 
 /** 不能选的下拉框：禁用的控件不触发鼠标事件，所以由外层可聚焦的 span 接住悬停与聚焦，显示原因。 */
-function LockedSelect({ tip, className, children, ...rest }: { tip: string } & React.ComponentProps<"select">) {
+function LockedSelect({ tip, label, className, children, ...rest }: { tip: string; label: string } & React.ComponentProps<"select">) {
   return (
     <Tip text={tip}>
-      <span tabIndex={0} className="inline-flex w-fit max-w-full rounded-lg focus-visible:ring-3 focus-visible:ring-ring/50 focus-visible:outline-none">
+      <span tabIndex={0} role="group" aria-label={label} className="inline-flex w-fit max-w-full rounded-lg focus-visible:ring-3 focus-visible:ring-ring/50 focus-visible:outline-none">
         <select {...rest} disabled className={`${className} pointer-events-none`}>
           {children}
         </select>
@@ -132,7 +132,7 @@ function ProviderCard({ id, status, cloudflare }: { id: AiProvider; status: AiSt
                   <dt className="text-muted-foreground">{FEATURES[f]}模型</dt>
                   <dd>
                     {/* 保留下拉框：以后适配新模型时直接加选项。 */}
-                    <LockedSelect tip={`暂时只支持 ${MODELS[id][f]}`} className={selectClass} value={MODELS[id][f]} aria-label={`${NAMES[id]}的${FEATURES[f]}模型`}>
+                    <LockedSelect tip={`暂时只支持 ${MODELS[id][f]}`} label={`${NAMES[id]}的${FEATURES[f]}模型`} className={selectClass} value={MODELS[id][f]} aria-label={`${NAMES[id]}的${FEATURES[f]}模型`}>
                       <option>{MODELS[id][f]}</option>
                     </LockedSelect>
                   </dd>
@@ -205,7 +205,7 @@ function AssignRow({ feature, status, value, onChange }: { feature: Feature; sta
       <Label htmlFor={props.id} className="text-muted-foreground">
         {FEATURES[feature]}
       </Label>
-      {usable.length > 1 && onChange ? <select {...props}>{children}</select> : <LockedSelect tip={tip} {...props}>{children}</LockedSelect>}
+      {usable.length > 1 && onChange ? <select {...props}>{children}</select> : <LockedSelect tip={tip} label={FEATURES[feature]} {...props}>{children}</LockedSelect>}
     </div>
   );
 }
@@ -235,7 +235,8 @@ export function AiSettingsCard() {
   const savedLines = s?.lines?.service ?? null;
   const lines = draftLines ?? savedLines;
   const dirty = s !== undefined && (enabled !== savedEnabled || lines !== savedLines);
-  const body = { enabled, ...(lines ? { lines } : {}) };
+  // 只在所有者改过分配时写入：没改时留空，部署以后加了 Vercel 仍按默认改用它。
+  const body = { enabled, ...(draftLines ? { lines: draftLines } : {}) };
   // 开启前确认：说明原稿片段会发给哪些服务。
   const targets = [s?.mode && "Cloudflare", lines === "vercel" && "Vercel"].filter(Boolean).join("、");
 

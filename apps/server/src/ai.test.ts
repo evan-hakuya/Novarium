@@ -196,6 +196,13 @@ describe("AI 设置", () => {
     expect((await put(app, { enabled: true, lines: "vercel" })).status).toBe(503);
   });
 
+  it("只开开关、没分配时不固定服务商：部署以后加了 Vercel 就改用它 (#342)", async () => {
+    const app = createTestApp({ ai: fakeAi(async () => okClef as never) });
+    expect((await put(app, { enabled: true })).status).toBe(200);
+    app.deps.gateway = { run: async () => okClef as never };
+    expect(await get(app)).toMatchObject({ lines: { service: "vercel" } });
+  });
+
   it("测试连接可以只测一个服务商 (#342)", async () => {
     const calls: string[] = [];
     const both = createTestApp({

@@ -275,7 +275,7 @@ test("AI settings: provider cards guide setup, test each provider and assign cha
   // 测试服务器跑在 wrangler 上：第二步是 Worker 设置。
   await expect(vercelCard.getByRole("link", { name: "打开 Worker 设置" })).toBeVisible();
   // 只有 Workers AI 可选：章节复核锁住。
-  await expect(card.getByLabel("章节复核", { exact: true })).toBeDisabled();
+  await expect(card.getByRole("combobox", { name: "章节复核", exact: true })).toBeDisabled();
 
   // Docker 部署：两张卡都写 .env。
   status = { configured: false, mode: null, gateway: false, enabled: false, metadata: false, lines: null };
@@ -290,8 +290,8 @@ test("AI settings: provider cards guide setup, test each provider and assign cha
   // 两个都配置了：章节复核可以改派，保存时一起写入；测试连接只测本卡的服务商。
   status = { configured: true, mode: "rest", gateway: true, enabled: true, metadata: true, lines: vercel };
   await page.reload();
-  await expect(card.getByLabel("章节复核", { exact: true })).toHaveValue("vercel");
-  await card.getByLabel("章节复核", { exact: true }).selectOption("workers-ai");
+  await expect(card.getByRole("combobox", { name: "章节复核", exact: true })).toHaveValue("vercel");
+  await card.getByRole("combobox", { name: "章节复核", exact: true }).selectOption("workers-ai");
   await card.getByRole("button", { name: "保存" }).click();
   await expect(card.getByText("已保存")).toBeVisible();
   expect(puts).toEqual([{ enabled: true, lines: "workers-ai" }]);
