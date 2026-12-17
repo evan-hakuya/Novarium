@@ -587,7 +587,10 @@ export function PreviewBrowser({
           )}
         </div>
         {!editing && editable && entries.length > 0 && (
-          <p className="self-center text-xs whitespace-nowrap text-muted-foreground">{entries.length} 条修改，{applyLabel}后生效</p>
+          // 和按钮同高、在这一行里居中：工具栏顶部对齐，搜索下方出现状态行时这行字不跟着下沉。
+          <p className="flex h-8 items-center text-xs whitespace-nowrap text-muted-foreground pointer-coarse:h-11">
+            {entries.length} 条修改，{applyLabel}后生效
+          </p>
         )}
         {/* 宽屏编辑时用竖线分出三组：编辑与修改记录、查找替换、撤销与保存（#270）。 */}
         {editing && <div aria-hidden className="h-6 w-px self-center bg-border max-md:hidden" />}
