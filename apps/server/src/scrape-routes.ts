@@ -331,25 +331,39 @@ export function createScrapeRoutes() {
     const sources = await getScrapeSources(c.get("deps"));
     if (sources.length === 0) return c.json({ error: "scrape_not_configured" }, 409);
     const failures: { source: ScrapeSourceId; kind: string }[] = [];
-    const lists = await Promise.all(
-      sources.map(async (source): Promise<ScrapeHit[]> => {
-        try {
-          const results = await source.search(q);
-          // 搜索已经完成（可能已扣点），读缓存状态出错时只当作没有缓存，不让整个响应失败。
-          return await Promise.all(
-            results.map(async (r) => ({ ...r, source: source.id, cached: await source.bookStatus(r.ref).catch(() => "none" as const) })),
-          );
-        } catch (error) {
-          // 意外的异常（例如解析出错）也只算这个源失败，不拖垮整次搜索。
-          if (error instanceof ScrapeError) {
-            console.warn(JSON.stringify({ message: "scrape search failed", source: source.id, kind: error.kind, detail: error.message.slice(0, 200) }));
-          } else console.error("scrape search crashed", source.id, error);
-          failures.push({ source: source.id, kind: error instanceof ScrapeError ? error.kind : "unavailable" });
-          return [];
+    /** 搜一个源；失败时记在 failures，返回 null。 */
+    const searchOne = async (source: (typeof sources)[number], query: string): Promise<ScrapeHit[] | null> => {
+      try {
+        const results = await source.search(query);
+        // 搜索已经完成（可能已扣点），读缓存状态出错时只当作没有缓存，不让整个响应失败。
+        return await Promise.all(
+          results.map(async (r) => ({ ...r, source: source.id, cached: await source.bookStatus(r.ref).catch(() => "none" as const) })),
+        );
+      } catch (error) {
+        // 意外的异常（例如解析出错）也只算这个源失败，不拖垮整次搜索。
+        if (error instanceof ScrapeError) {
+          console.warn(JSON.stringify({ message: "scrape search failed", source: source.id, kind: error.kind, detail: error.message.slice(0, 200) }));
+        } else console.error("scrape search crashed", source.id, error);
+        failures.push({ source: source.id, kind: error instanceof ScrapeError ? error.kind : "unavailable" });
+        return null;
+      }
+    };
+    const found = await Promise.all(sources.map((source) => searchOne(source, q)));
+    // 阅评说、推书君只认书名中连续的字，搜索词多了字（如文件名带的后缀）就搜不到；DaoSearch 是模糊搜索。
+    // DaoSearch 搜到时，用它前两个结果的中文书名补搜结果为空的源，搜到即停（#344）。
+    const dao = found[sources.findIndex((s) => s.id === "daosearch")] ?? [];
+    const titles = [...new Set(dao.slice(0, 2).map((h) => h.title?.trim() ?? ""))].filter((t) => t && normalizeName(t) !== normalizeName(q));
+    await Promise.all(
+      sources.map(async (source, i) => {
+        if (source.id === "daosearch" || found[i]?.length !== 0) return;
+        for (const title of titles) {
+          const hits = await searchOne(source, title);
+          found[i] = hits;
+          if (hits === null || hits.length > 0) return;
         }
       }),
     );
-    return c.json({ groups: groupHits(lists, q, author), failures });
+    return c.json({ groups: groupHits(found.map((hits) => hits ?? []), q, author), failures });
   });
 
   // 搜索前提示这次搜索是否消耗点数：只查本地缓存，不请求刮削源。只有 DaoSearch 消耗点数；没有启用 DaoSearch 时 status 为 null。

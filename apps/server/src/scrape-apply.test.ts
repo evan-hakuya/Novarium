@@ -94,16 +94,27 @@ describe("刮削接口", () => {
   let coverResponse: () => Response;
   /** 前几次封面请求一直不回（直到被取消），模拟建连接卡住。 */
   let coverStalls: number;
+  /** 设置后接管阅评说与推书君的搜索：参数是刮削源与搜索词，返回 null 表示出错。 */
+  let freeSearch: ((source: "ypshuo" | "tuishujun", keyword: string) => object[] | null) | null;
 
   const fakeFetch = (async (input: Parameters<typeof fetch>[0], init?: RequestInit) => {
     const url = String(input);
     requests.push({ url, authorization: new Headers(init?.headers).get("authorization") });
     // 阅评说：搜到与 DaoSearch 同一本书；推书君出错。
     const novel = { id: 47, novel_name: "书2", author_name: "无名氏", novel_img: null, synopsis: "阅评说的简介", tags: "西幻", word_number: 10, update_status: 1 };
+    const params = new URL(url).searchParams;
+    if (freeSearch && url.startsWith("https://m.ypshuo.com/api/novel/search?")) {
+      const hits = freeSearch("ypshuo", params.get("keyword")!);
+      return hits ? Response.json({ code: "00", data: { page: "1", pageAll: 1, data: hits } }) : new Response("down", { status: 500 });
+    }
+    if (freeSearch && url.startsWith("https://pre-api.tuishujun.com/api/searchBook?")) {
+      const hits = freeSearch("tuishujun", params.get("search_value")!);
+      return hits ? Response.json({ code: 200, data: { data: hits, total: hits.length } }) : new Response("down", { status: 500 });
+    }
     if (url.startsWith("https://m.ypshuo.com/api/novel/search?")) return Response.json({ code: "00", data: { page: "1", pageAll: 1, data: [novel] } });
     if (url.startsWith("https://m.ypshuo.com/api/novel/getInfo?")) return Response.json({ code: "00", data: novel });
     if (url.startsWith("https://pre-api.tuishujun.com/")) return new Response("down", { status: 500 });
-    if (url.includes("/search?")) return Response.json({ data: [daoBook("1", "别人"), daoBook("2", "无名氏")] });
+    if (url.includes("/search?")) return Response.json({ data: params.get("q") === "查无此书" ? [] : [daoBook("1", "别人"), daoBook("2", "无名氏")] });
     if (url.endsWith("/sources")) return Response.json({ data: [{ source: "qidian", score_scale: null, metrics: [{ key: "monthly_votes", zh: "月票" }] }] });
     if (url.includes("/books/qidian/2")) return Response.json({ data: daoBook("2", "无名氏") });
     // 作品 ID 被合并：fetch 跟随 301 后拿到新 ID 的作品。
@@ -145,6 +156,7 @@ describe("刮削接口", () => {
     requests = [];
     coverResponse = () => new Response(PNG);
     coverStalls = 0;
+    freeSearch = null;
     app = createTestApp({ fetch: fakeFetch });
     cookie = await ownerCookieHeader();
     await addBook(app.deps, BOOK_ID, "归藏试读", "无名氏", [["第一章", "正文\n"]]);
@@ -180,6 +192,66 @@ describe("刮削接口", () => {
       expect(groups[0]![0]).not.toHaveProperty("wordCount");
       expect(failures).toEqual([]);
       expect(requests).toHaveLength(1);
+    });
+
+    describe("用 DaoSearch 的书名补搜阅评说与推书君 (#344)", () => {
+      const novel = { id: 47, novel_name: "书2", author_name: "无名氏", novel_img: null, synopsis: null, tags: "", word_number: 10, update_status: 1 };
+      const keywords = (host: string) => requests.filter((r) => r.url.startsWith(host) && r.url.includes("search")).map((r) => {
+        const p = new URL(r.url).searchParams;
+        return p.get("keyword") ?? p.get("search_value");
+      });
+      const search = async (q: string) =>
+        (await (await call("GET", `/api/admin/scrape/search?q=${encodeURIComponent(q)}`)).json()) as { groups: ScrapeHit[][]; failures: unknown[] };
+      const ypshuo = "https://m.ypshuo.com/";
+      const tuishujun = "https://pre-api.tuishujun.com/";
+
+      beforeEach(async () => {
+        await call("PUT", "/api/admin/settings/scrape/sources", {
+          sources: [
+            { id: "daosearch", enabled: true },
+            { id: "ypshuo", enabled: true },
+            { id: "tuishujun", enabled: true },
+          ],
+        });
+      });
+
+      it("结果为空的源按 DaoSearch 前两个书名依次补搜，搜到即停；再搜一次走缓存", async () => {
+        freeSearch = (source, keyword) => (source === "ypshuo" && keyword === "书2" ? [novel] : []);
+        const { groups, failures } = await search("书2补全");
+        expect(groups.map((g) => g.map((h) => `${h.source}:${h.ref}`))).toContainEqual(["daosearch:qidian/2", "ypshuo:47"]);
+        expect(failures).toEqual([]);
+        expect(keywords(ypshuo)).toEqual(["书2补全", "书1", "书2"]);
+        expect(keywords(tuishujun)).toEqual(["书2补全", "书1", "书2"]);
+        const before = requests.length;
+        await search("书2补全");
+        expect(requests).toHaveLength(before);
+      });
+
+      it("第一个书名就搜到时不再补搜第二个", async () => {
+        freeSearch = (_, keyword) => (keyword === "书1" ? [{ ...novel, id: 1, novel_name: "书1" }] : []);
+        await search("书补全");
+        expect(keywords(ypshuo)).toEqual(["书补全", "书1"]);
+      });
+
+      it("已有结果、出错、或 DaoSearch 没搜到时不补搜；与搜索词相同的书名不再搜", async () => {
+        vi.spyOn(console, "warn").mockImplementation(() => {});
+        freeSearch = (source, keyword) => (source === "tuishujun" ? null : keyword === "书2" ? [novel] : []);
+        const { failures } = await search("书2");
+        expect(keywords(ypshuo)).toEqual(["书2"]);
+        expect(keywords(tuishujun)).toEqual(["书2"]);
+        expect(failures).toEqual([{ source: "tuishujun", kind: "unavailable" }]);
+
+        requests = [];
+        freeSearch = () => [];
+        // 上次推书君出错没有缓存，这次为空：只补搜「书1」，与搜索词相同的「书2」不再搜。
+        await search("书2");
+        expect(keywords(tuishujun)).toEqual(["书2", "书1"]);
+
+        requests = [];
+        await search("查无此书");
+        expect(keywords(ypshuo)).toEqual(["查无此书"]);
+        expect(keywords(tuishujun)).toEqual(["查无此书"]);
+      });
     });
 
     it("同时搜索启用的刮削源：同一本书合为一组，失败的源记在 failures；写入记下各源的来源，scrape_* 只记 DaoSearch", async () => {
