@@ -2190,12 +2190,17 @@ test("undo/redo manual edits, and the edit history drawer lists, jumps, restores
     return new Set([...range.getClientRects()].filter((r) => r.width > 0).map((r) => Math.round(r.top))).size;
   });
   expect(lines).toBe(1);
-  // 搜索下方出现状态行时，这行字不跟着下沉（#348）。
-  const top = (await note.boundingBox())!.y;
+  // 和「修改记录」按钮齐平；搜索下方出现状态行时也不跟着下沉（#348）。
+  const middle = async (l: Locator) => {
+    const b = (await l.boundingBox())!;
+    return b.y + b.height / 2;
+  };
+  const history = page.getByRole("button", { name: "修改记录 (1)" });
+  expect(Math.abs((await middle(note)) - (await middle(history)))).toBeLessThanOrEqual(1);
   await page.getByPlaceholder("搜索章节标题和正文").fill("查无此词");
   await page.getByRole("button", { name: "搜索", exact: true }).click();
   await expect(page.getByText("没有找到「查无此词」")).toBeVisible();
-  expect((await note.boundingBox())!.y).toBe(top);
+  expect(Math.abs((await middle(note)) - (await middle(history)))).toBeLessThanOrEqual(1);
 });
 
 test("restores unsaved edits after a reload, clears them on import, and confirms a large replace-all (#287)", async ({ page }) => {
