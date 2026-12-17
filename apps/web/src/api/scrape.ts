@@ -159,6 +159,8 @@ const platformNames: Record<string, string> = {
   seventeenk: "17K",
   sfacg: "SF 轻小说",
   ciweimao: "刺猬猫",
+  shuqi: "书旗",
+  changpei: "长佩",
 };
 
 export const platformName = (platform: string) => platformNames[platform] ?? platform;
@@ -204,7 +206,7 @@ const valueOnly: Record<string, Record<string, string>> = {
 
 /** 显示名称和值的标记，例如「作家等级 白金」。值的中文只收实测见过的，没见过的显示源站文字。 */
 const named: Record<string, { name: string; values?: Record<string, string> }> = {
-  author_tier: { name: "作家等级", values: { Platinum: "白金" } },
+  author_tier: { name: "作家等级", values: { Platinum: "白金", "Great God": "大神" } },
   pov: { name: "视角", values: { "Female Lead": "女主", "Male Lead": "男主" } },
   theme: { name: "主题", values: { Love: "爱情" } },
   age: { name: "年龄" },
