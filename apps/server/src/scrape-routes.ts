@@ -331,8 +331,8 @@ export function createScrapeRoutes() {
     const sources = await getScrapeSources(c.get("deps"));
     if (sources.length === 0) return c.json({ error: "scrape_not_configured" }, 409);
     const failures: { source: ScrapeSourceId; kind: string }[] = [];
-    /** 搜一个源；失败时记在 failures，返回 null。 */
-    const searchOne = async (source: (typeof sources)[number], query: string): Promise<ScrapeHit[] | null> => {
+    /** 搜一个源；失败时返回 null，report 为 true 时记在 failures。 */
+    const searchOne = async (source: (typeof sources)[number], query: string, report = true): Promise<ScrapeHit[] | null> => {
       try {
         const results = await source.search(query);
         // 搜索已经完成（可能已扣点），读缓存状态出错时只当作没有缓存，不让整个响应失败。
@@ -344,22 +344,30 @@ export function createScrapeRoutes() {
         if (error instanceof ScrapeError) {
           console.warn(JSON.stringify({ message: "scrape search failed", source: source.id, kind: error.kind, detail: error.message.slice(0, 200) }));
         } else console.error("scrape search crashed", source.id, error);
-        failures.push({ source: source.id, kind: error instanceof ScrapeError ? error.kind : "unavailable" });
+        if (report) failures.push({ source: source.id, kind: error instanceof ScrapeError ? error.kind : "unavailable" });
         return null;
       }
     };
     const found = await Promise.all(sources.map((source) => searchOne(source, q)));
     // 阅评说、推书君只认书名中连续的字，搜索词多了字（如文件名带的后缀）就搜不到；DaoSearch 是模糊搜索。
     // DaoSearch 搜到时，用它前两个结果的中文书名补搜结果为空的源，搜到即停（#344）。
+    // 只用含汉字的书名（zh 缺失时 title 是英文）；规范化后相同的书名只搜一次。
     const dao = found[sources.findIndex((s) => s.id === "daosearch")] ?? [];
-    const titles = [...new Set(dao.slice(0, 2).map((h) => h.title?.trim() ?? ""))].filter((t) => t && normalizeName(t) !== normalizeName(q));
+    const titles = new Map<string, string>();
+    for (const h of dao.slice(0, 2)) {
+      const t = h.title?.trim() ?? "";
+      const key = normalizeName(t);
+      if (/\p{Script=Han}/u.test(t) && key !== normalizeName(q) && !titles.has(key)) titles.set(key, t);
+    }
     await Promise.all(
       sources.map(async (source, i) => {
         if (source.id === "daosearch" || found[i]?.length !== 0) return;
-        for (const title of titles) {
-          const hits = await searchOne(source, title);
+        for (const title of titles.values()) {
+          // 补搜出错只写日志：第一次搜索是成功的，不把这个源标成不可用。
+          const hits = await searchOne(source, title, false);
+          if (hits === null) return;
           found[i] = hits;
-          if (hits === null || hits.length > 0) return;
+          if (hits.length > 0) return;
         }
       }),
     );

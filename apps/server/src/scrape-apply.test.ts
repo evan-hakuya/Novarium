@@ -227,6 +227,14 @@ describe("刮削接口", () => {
         expect(requests).toHaveLength(before);
       });
 
+      it("补搜出错时保留第一次的空结果，不记为失败", async () => {
+        vi.spyOn(console, "warn").mockImplementation(() => {});
+        freeSearch = (_, keyword) => (keyword === "书1" ? null : []);
+        const { failures } = await search("书补全");
+        expect(failures).toEqual([]);
+        expect(keywords(ypshuo)).toEqual(["书补全", "书1"]);
+      });
+
       it("第一个书名就搜到时不再补搜第二个", async () => {
         freeSearch = (_, keyword) => (keyword === "书1" ? [{ ...novel, id: 1, novel_name: "书1" }] : []);
         await search("书补全");
