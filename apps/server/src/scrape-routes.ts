@@ -214,22 +214,24 @@ async function readCapped(res: Response, max: number): Promise<Uint8Array | null
   return bytes;
 }
 
-/** 下载刮削源的封面。不带刮削源密钥：封面可能在其他站点上。沿用封面上传的大小与格式校验。 */
-async function downloadCover(doFetch: typeof fetch, url: string): Promise<{ bytes: Uint8Array; type: string } | null> {
-  if (!/^https:\/\//.test(url)) return null;
+/** 下载刮削源的封面。不带刮削源密钥：封面可能在其他站点上。沿用封面上传的大小与格式校验。失败时返回原因，供日志使用。 */
+async function downloadCover(doFetch: typeof fetch, url: string): Promise<{ bytes: Uint8Array; type: string } | { failure: string }> {
+  if (!/^https:\/\//.test(url)) return { failure: "not_https" };
   try {
     const res = await hedgedFetch(doFetch, url, { headers: { "user-agent": DAOSEARCH_USER_AGENT } }, COVER_TIMEOUT_MS, COVER_HEDGE_MS);
-    if (!res.ok || Number(res.headers.get("content-length")) > MAX_COVER_BYTES) {
+    const tooLarge = Number(res.headers.get("content-length")) > MAX_COVER_BYTES;
+    if (!res.ok || tooLarge) {
       // 不读的响应体要取消，否则占着连接。
       void res.body?.cancel();
-      return null;
+      return { failure: tooLarge ? "too_large" : `http_${res.status}` };
     }
     const bytes = await readCapped(res, MAX_COVER_BYTES);
-    if (!bytes || bytes.byteLength === 0) return null;
+    if (!bytes) return { failure: "too_large" };
+    if (bytes.byteLength === 0) return { failure: "empty" };
     const type = sniffImageType(bytes);
-    return type ? { bytes, type } : null;
-  } catch {
-    return null;
+    return type ? { bytes, type } : { failure: "not_image" };
+  } catch (error) {
+    return { failure: error instanceof Error && error.name === "TimeoutError" ? "timeout" : "network" };
   }
 }
 
@@ -538,15 +540,23 @@ export function createScrapeRoutes() {
       stale = [current.coverKey];
       queries.push(...staleFileEntries(db, stale));
     }
+    // 封面下载失败只跳过封面，其余照常写入（#346）：有些图床从边缘建连偶尔超时，不该让整次写入落空。
+    let coverFailed = false;
     if (coverUrl) {
       const cover = await downloadCover(deps.fetch ?? fetch, coverUrl);
-      if (!cover) return c.json({ error: "cover_download_failed" }, 502);
-      const key = coverKey(bookId, crypto.randomUUID());
-      await deps.storage.put(key, cover.bytes);
-      set.coverKey = key;
-      set.coverType = cover.type;
-      stale = current.coverKey ? [current.coverKey] : [];
-      queries.push(...staleFileEntries(db, stale));
+      if ("failure" in cover) {
+        coverFailed = true;
+        // 只记主机名：链接的查询参数可能带签名。
+        const host = URL.canParse(coverUrl) ? new URL(coverUrl).host : null;
+        console.warn(JSON.stringify({ message: "scrape cover download failed", host, reason: cover.failure }));
+      } else {
+        const key = coverKey(bookId, crypto.randomUUID());
+        await deps.storage.put(key, cover.bytes);
+        set.coverKey = key;
+        set.coverType = cover.type;
+        stale = current.coverKey ? [current.coverKey] : [];
+        queries.push(...staleFileEntries(db, stale));
+      }
     }
     if (lists.tags) {
       const tags = mergeTags([], resolve("tags", currentTags, (b) => b.tags));
@@ -564,7 +574,7 @@ export function createScrapeRoutes() {
     }
     await batch([db.update(books).set(set).where(eq(books.id, bookId)), ...queries]);
     await deleteStaleFiles(deps, stale);
-    return c.json({ ok: true });
+    return c.json(coverFailed ? { ok: true, coverFailed: true } : { ok: true });
   });
 
   return app;

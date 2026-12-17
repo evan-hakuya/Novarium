@@ -759,9 +759,10 @@ test("the scrape detail switches sources, keeps per-field picks and picks tags o
 
   // 导入后写入的请求：分类取 DaoSearch；标签是最终列表，每项带着来源，点掉的不在里面。
   let sent: { refs: object; fields: Record<string, string>; lists: { tags: { source: string; id: string }[] } } | null = null;
+  let coverFailed = false;
   await page.route("**/api/admin/books/*/scrape", (route) => {
     sent = route.request().postDataJSON();
-    return route.fulfill({ json: { ok: true } });
+    return route.fulfill({ json: coverFailed ? { ok: true, coverFailed: true } : { ok: true } });
   });
   await page.locator("#title").fill("混选刮削测试");
   await page.getByRole("button", { name: "导入这本书", exact: true }).click();
@@ -769,6 +770,15 @@ test("the scrape detail switches sources, keeps per-field picks and picks tags o
   expect(sent).toMatchObject({ refs: { daosearch: "qidian/1", ypshuo: "47" }, fields: { genre: "daosearch" } });
   expect(sent!.fields).not.toHaveProperty("intro");
   expect(sent!.lists.tags).toEqual([{ source: "daosearch", id: "仙侠" }, { source: "ypshuo", id: "群像" }]);
+
+  // 书页重新刮削：封面没下载下来时，其余照常写入，只提示封面（#346）。
+  coverFailed = true;
+  await page.locator("section").getByRole("button", { name: "刮削", exact: true }).click();
+  await dialog.getByRole("button", { name: "搜索", exact: true }).click();
+  await dialog.getByRole("button").filter({ hasText: "无名氏" }).click();
+  await dialog.getByRole("button", { name: /^写入（/ }).click();
+  await expect(dialog).toBeHidden();
+  await expect(page.getByRole("alert").filter({ hasText: "封面下载失败，其他刮削信息已写入" })).toBeVisible();
 });
 
 test("the header stays on one line on phones", async ({ page }) => {

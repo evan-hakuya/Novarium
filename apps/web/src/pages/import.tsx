@@ -291,18 +291,20 @@ export function ImportPage() {
    */
   async function applyPickAfterImport(bookId: string): Promise<boolean> {
     if (!scrapePick) return true;
-    try {
-      await applyScrape(bookId, scrapePick.selection);
-      await queryClient.invalidateQueries({ queryKey: booksQueryKey });
-      return true;
-    } catch (e) {
-      const late = lateText(scrapePick.selection);
-      const what = late ? `写入刮削的${late}` : "记下刮削来源";
+    const fail = (what: string, reason: string) => {
       reset();
       setSource(null);
       setScrapePick(null);
-      setScrapeFailure({ bookId, what, reason: scrapeFailureReason(e) });
+      setScrapeFailure({ bookId, what, reason });
       return false;
+    };
+    try {
+      const { coverFailed } = await applyScrape(bookId, scrapePick.selection);
+      await queryClient.invalidateQueries({ queryKey: booksQueryKey });
+      return coverFailed ? fail("写入刮削的封面", "封面下载失败，其他刮削信息已写入") : true;
+    } catch (e) {
+      const late = lateText(scrapePick.selection);
+      return fail(late ? `写入刮削的${late}` : "记下刮削来源", scrapeFailureReason(e));
     }
   }
 

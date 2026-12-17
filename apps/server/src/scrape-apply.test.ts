@@ -505,21 +505,28 @@ describe("刮削接口", () => {
     });
 
     it.each([
-      ["不是图片", () => new Response("<html>")],
-      ["404", () => new Response(PNG, { status: 404 })],
-      ["声明超过 5 MB", () => new Response(PNG, { headers: { "content-length": String(6 * 1024 * 1024) } })],
-      ["实际超过 5 MB", () => new Response(new Uint8Array(5 * 1024 * 1024 + 1).fill(0x89))],
-      ["网络错误", (): Response => {
+      ["不是图片", "not_image", () => new Response("<html>")],
+      ["404", "http_404", () => new Response(PNG, { status: 404 })],
+      ["声明超过 5 MB", "too_large", () => new Response(PNG, { headers: { "content-length": String(6 * 1024 * 1024) } })],
+      ["实际超过 5 MB", "too_large", () => new Response(new Uint8Array(5 * 1024 * 1024 + 1).fill(0x89))],
+      ["为空", "empty", () => new Response(new Uint8Array(0))],
+      ["网络错误", "network", (): Response => {
         throw new TypeError("fetch failed");
       }],
-    ])("封面%s时整次写入失败，书不变", async (_name, response) => {
+    ])("封面%s时只跳过封面：其余照常写入，原封面保留，日志写明原因 (#346)", async (name, reason, response) => {
+      expect((await call("POST", `/api/admin/books/${BOOK_ID}/scrape`, pick("daosearch", "qidian/2", ["cover"]))).status).toBe(200);
+      const { coverKey } = await detail();
+      expect(coverKey).not.toBeNull();
+      requests = [];
+      const warn = vi.spyOn(console, "warn").mockImplementation(() => {});
       coverResponse = response;
       const res = await call("POST", `/api/admin/books/${BOOK_ID}/scrape`, pick("daosearch", "qidian/2", ["title", "cover"]));
-      expect(res.status).toBe(502);
-      expect(await res.json()).toEqual({ error: "cover_download_failed" });
-      expect(await detail()).toMatchObject({ title: "归藏试读", coverKey: null, scrapeRef: null });
+      expect(res.status).toBe(200);
+      expect(await res.json()).toEqual({ ok: true, coverFailed: true });
+      expect(await detail()).toMatchObject({ title: "书2", coverKey, coverType: "image/png", scrapeRef: "qidian/2" });
+      expect(warn).toHaveBeenCalledWith(JSON.stringify({ message: "scrape cover download failed", host: "img.example", reason }));
       // 网络错误时立即补发，共 4 次（1 次加 3 次对冲）；有回应的只请求一次。
-      expect(requests.filter((r) => r.url.startsWith("https://img.example/"))).toHaveLength(_name === "网络错误" ? 4 : 1);
+      expect(requests.filter((r) => r.url.startsWith("https://img.example/"))).toHaveLength(name === "网络错误" ? 4 : 1);
     });
 
     it("拒绝无效的请求体；DaoSearch 找不到作品时返回 not_found", async () => {
