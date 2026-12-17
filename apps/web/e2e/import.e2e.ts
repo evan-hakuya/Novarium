@@ -247,30 +247,60 @@ test("AI review through Vercel waits out the rate limit and still finishes (#338
   expect(calls).toBe(2);
 });
 
-test("AI settings guide owners to Vercel AI Gateway until it is configured (#340)", async ({ page }) => {
-  let lines: object = { service: "workers-ai", model: "clef-2", batchSize: 64 };
-  await page.route("**/api/admin/settings/ai", (route) => route.fulfill({ json: { configured: true, mode: "binding", enabled: false, metadata: true, lines } }));
+test("AI settings: provider cards guide setup, test each provider and assign chapter review (#340, #342)", async ({ page }) => {
+  const workers = { service: "workers-ai", model: "clef-2", batchSize: 64 };
+  const vercel = { service: "vercel", model: "liquid/d1.3-ultra", batchSize: 128 };
+  let status: object = { configured: true, mode: "binding", gateway: false, enabled: true, metadata: true, lines: workers };
+  const puts: unknown[] = [];
+  const checks: unknown[] = [];
+  await page.route("**/api/admin/settings/ai", async (route) => {
+    if (route.request().method() === "PUT") {
+      const body = route.request().postDataJSON() as { lines: string };
+      puts.push(body);
+      status = { ...status, lines: body.lines === "workers-ai" ? workers : vercel };
+    }
+    await route.fulfill({ json: status });
+  });
+  await page.route("**/api/admin/settings/ai/check", async (route) => {
+    checks.push(route.request().postDataJSON());
+    await route.fulfill({ json: { ok: true, mode: null } });
+  });
   await login(page);
   await page.goto("/settings");
-  const card = page.locator("[data-slot=card]").filter({ hasText: "AI 复核" });
-  const keyLink = card.getByRole("link", { name: "创建 API key" });
-  await expect(keyLink).toHaveAttribute("href", /ai-gateway%2Fapi-keys/);
+  const card = page.locator("[data-slot=card]").filter({ hasText: "AI 功能" });
+  const vercelCard = card.locator("details").filter({ hasText: "Vercel AI Gateway" });
+  await expect(vercelCard.locator("summary")).toContainText("未配置");
+  await vercelCard.locator("summary").click();
+  await expect(vercelCard.getByRole("link", { name: "创建 API key" })).toHaveAttribute("href", /ai-gateway%2Fapi-keys/);
   // 测试服务器跑在 wrangler 上：第二步是 Worker 设置。
-  await expect(card.getByRole("link", { name: "打开 Worker 设置" })).toBeVisible();
-  await expect(card).toContainText("AI_GATEWAY_API_KEY");
-  await expect(card.getByRole("link", { name: "Vercel 用量" })).toHaveCount(0);
-  // Docker 部署：第二步是 .env 的一行。
+  await expect(vercelCard.getByRole("link", { name: "打开 Worker 设置" })).toBeVisible();
+  // 只有 Workers AI 可选：章节复核锁住。
+  await expect(card.getByLabel("章节复核", { exact: true })).toBeDisabled();
+
+  // Docker 部署：两张卡都写 .env。
+  status = { configured: false, mode: null, gateway: false, enabled: false, metadata: false, lines: null };
   await page.route("**/api/health", (route) => route.fulfill({ json: { ok: true, runtime: "node", checks: { db: "ok", storage: "ok" } } }));
   await page.reload();
-  await expect(card).toContainText("docker compose up -d");
+  await expect(card.locator("details").first()).toHaveAttribute("open", "");
+  await expect(card).toContainText("WORKERS_AI_TOKEN=");
   await expect(card).toContainText("AI_GATEWAY_API_KEY=");
+  await expect(card.getByRole("link", { name: "创建 API 令牌" })).toHaveAttribute("href", /workers_ai/);
   await expect(card.getByRole("link", { name: "打开 Worker 设置" })).toHaveCount(0);
 
-  lines = { service: "vercel", model: "liquid/d1.3-ultra", batchSize: 128 };
+  // 两个都配置了：章节复核可以改派，保存时一起写入；测试连接只测本卡的服务商。
+  status = { configured: true, mode: "rest", gateway: true, enabled: true, metadata: true, lines: vercel };
   await page.reload();
-  await expect(card).toContainText("章节复核：Vercel AI Gateway（liquid/d1.3-ultra）");
-  await expect(card.getByRole("link", { name: "Vercel 用量" })).toBeVisible();
-  await expect(keyLink).toHaveCount(0);
+  await expect(card.getByLabel("章节复核", { exact: true })).toHaveValue("vercel");
+  await card.getByLabel("章节复核", { exact: true }).selectOption("workers-ai");
+  await card.getByRole("button", { name: "保存" }).click();
+  await expect(card.getByText("已保存")).toBeVisible();
+  expect(puts).toEqual([{ enabled: true, lines: "workers-ai" }]);
+  await vercelCard.locator("summary").click();
+  await expect(vercelCard).toContainText("环境变量（API key）");
+  await expect(vercelCard.getByRole("link", { name: "Vercel 用量" })).toBeVisible();
+  await vercelCard.getByRole("button", { name: "测试连接" }).click();
+  await expect(vercelCard.getByText("连接正常")).toBeVisible();
+  expect(checks).toEqual([{ service: "vercel" }]);
 });
 
 test("an AI review item jumps to and highlights its line", async ({ page }) => {

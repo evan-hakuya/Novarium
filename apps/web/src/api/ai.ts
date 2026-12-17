@@ -7,25 +7,36 @@ export interface AiStatus {
   configured: boolean;
   /** Workers AI 的调用方式；没有配置 Workers AI 时为 null。 */
   mode: "binding" | "rest" | null;
+  /** 是否配置了 Vercel AI Gateway。 */
+  gateway: boolean;
   enabled: boolean;
   /** 元数据识别只用 Workers AI。 */
   metadata: boolean;
-  /** 章节复核用的服务：配置了 Vercel AI Gateway 时用它（#338）。 */
-  lines: { service: "workers-ai" | "vercel"; model: string; batchSize: number } | null;
+  /** 章节复核实际用的服务：所有者分配的；没分配时配置了 Vercel AI Gateway 就用它（#338、#342）。 */
+  lines: { service: AiProvider; model: string; batchSize: number } | null;
 }
 
 export const aiStatusQueryKey = ["settings", "ai"] as const;
 
 export const fetchAiStatus = () => request<AiStatus>("/api/admin/settings/ai");
 
-export const saveAiEnabled = (enabled: boolean) =>
+export type AiProvider = "workers-ai" | "vercel";
+
+/** 保存 AI 开关；lines 是章节复核分配给的服务商，不写时不改。 */
+export const saveAiSettings = (body: { enabled: boolean; lines?: AiProvider }) =>
   request<AiStatus>("/api/admin/settings/ai", {
     method: "PUT",
     headers: { "content-type": "application/json" },
-    body: JSON.stringify({ enabled }),
+    body: JSON.stringify(body),
   });
 
-export const checkAi = () => request<{ ok: true; mode: AiStatus["mode"] }>("/api/admin/settings/ai/check", { method: "POST" });
+/** 测试一个服务商的连接。 */
+export const checkAi = (service: AiProvider) =>
+  request<{ ok: true; mode: AiStatus["mode"] }>("/api/admin/settings/ai/check", {
+    method: "POST",
+    headers: { "content-type": "application/json" },
+    body: JSON.stringify({ service }),
+  });
 
 /** AI 识别元数据的结果。null 表示 AI 没有给出建议。 */
 export interface MetadataSuggestion {

@@ -1,7 +1,7 @@
 import { Hono } from "hono";
 import type { LineKind } from "@novarium/core/validate";
 import { AiError } from "./ai";
-import { aiErrorResponse, lineService, requireAi } from "./ai-routes";
+import { aiErrorResponse, getAiStatus, requireAi } from "./ai-routes";
 import type { AppDeps } from "./app";
 
 type Env = { Variables: { deps: AppDeps } };
@@ -83,12 +83,12 @@ export function createAiLineRoutes() {
     const deps = c.get("deps");
     const denied = await requireAi(c, "lines");
     if (denied) return denied;
-    const { model, batchSize } = lineService(deps)!;
+    const { service, model, batchSize } = (await getAiStatus(deps)).lines!;
     const questions = parseQuestions(body?.questions, batchSize);
     if (!questions) return c.json({ error: "invalid_body" }, 400);
     try {
       const input = buildClefInput(questions);
-      const result = deps.gateway ? await deps.gateway.run<ClefResult>(model, input) : await deps.ai!.run<ClefResult>("clef-2", input);
+      const result = service === "vercel" ? await deps.gateway!.run<ClefResult>(model, input) : await deps.ai!.run<ClefResult>("clef-2", input);
       if (!result?.answers) throw new AiError("unavailable", "unexpected clef response");
       return c.json({ results: parseClefAnswers(questions, result) });
     } catch (error) {
