@@ -117,6 +117,8 @@ describe("刮削接口", () => {
     if (url.includes("/search?")) return Response.json({ data: params.get("q") === "查无此书" ? [] : [daoBook("1", "别人"), daoBook("2", "无名氏")] });
     if (url.endsWith("/sources")) return Response.json({ data: [{ source: "qidian", score_scale: null, metrics: [{ key: "monthly_votes", zh: "月票" }] }] });
     if (url.includes("/books/qidian/2")) return Response.json({ data: daoBook("2", "无名氏") });
+    // 封面链接是 http 的作品。
+    if (url.includes("/books/qidian/plain")) return Response.json({ data: { ...daoBook("plain", "无名氏"), cover_url: "http://img.example/plain.png" } });
     // 作品 ID 被合并：fetch 跟随 301 后拿到新 ID 的作品。
     if (url.includes("/books/qidian/old2")) return Response.json({ data: daoBook("2", "无名氏") });
     // 源站资料被删掉的作品：只读字段都为空；别名里有书名。
@@ -513,6 +515,10 @@ describe("刮削接口", () => {
       ["网络错误", "network", (): Response => {
         throw new TypeError("fetch failed");
       }],
+      // 总时限到时 hedgedFetch 拒绝的错误。
+      ["超时", "timeout", (): Response => {
+        throw new DOMException("The operation was aborted due to timeout", "TimeoutError");
+      }],
     ])("封面%s时只跳过封面：其余照常写入，原封面保留，日志写明原因 (#346)", async (name, reason, response) => {
       expect((await call("POST", `/api/admin/books/${BOOK_ID}/scrape`, pick("daosearch", "qidian/2", ["cover"]))).status).toBe(200);
       const { coverKey } = await detail();
@@ -525,8 +531,19 @@ describe("刮削接口", () => {
       expect(await res.json()).toEqual({ ok: true, coverFailed: true });
       expect(await detail()).toMatchObject({ title: "书2", coverKey, coverType: "image/png", scrapeRef: "qidian/2" });
       expect(warn).toHaveBeenCalledWith(JSON.stringify({ message: "scrape cover download failed", host: "img.example", reason }));
-      // 网络错误时立即补发，共 4 次（1 次加 3 次对冲）；有回应的只请求一次。
-      expect(requests.filter((r) => r.url.startsWith("https://img.example/"))).toHaveLength(name === "网络错误" ? 4 : 1);
+      // 抛错时立即补发，共 4 次（1 次加 3 次对冲）；有回应的只请求一次。
+      expect(requests.filter((r) => r.url.startsWith("https://img.example/"))).toHaveLength(name === "网络错误" || name === "超时" ? 4 : 1);
+      warn.mockRestore();
+    });
+
+    it("封面链接不是 https 时不下载，只跳过封面 (#346)", async () => {
+      const warn = vi.spyOn(console, "warn").mockImplementation(() => {});
+      const res = await call("POST", `/api/admin/books/${BOOK_ID}/scrape`, pick("daosearch", "qidian/plain", ["title", "cover"]));
+      expect(await res.json()).toEqual({ ok: true, coverFailed: true });
+      expect(await detail()).toMatchObject({ title: "书plain", coverKey: null });
+      expect(warn).toHaveBeenCalledWith(JSON.stringify({ message: "scrape cover download failed", host: "img.example", reason: "not_https" }));
+      expect(requests.some((r) => r.url.startsWith("http://img.example/"))).toBe(false);
+      warn.mockRestore();
     });
 
     it("拒绝无效的请求体；DaoSearch 找不到作品时返回 not_found", async () => {

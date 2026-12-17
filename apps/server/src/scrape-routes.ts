@@ -231,7 +231,8 @@ async function downloadCover(doFetch: typeof fetch, url: string): Promise<{ byte
     const type = sniffImageType(bytes);
     return type ? { bytes, type } : { failure: "not_image" };
   } catch (error) {
-    return { failure: error instanceof Error && error.name === "TimeoutError" ? "timeout" : "network" };
+    // 总时限到时拒绝的是 AbortSignal.timeout 的 DOMException；只看 name，不依赖运行时里它是不是 Error 的实例。
+    return { failure: (error as { name?: unknown } | null)?.name === "TimeoutError" ? "timeout" : "network" };
   }
 }
 
