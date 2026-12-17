@@ -397,8 +397,9 @@ export function BookMetadataPanel({
         target={{ ...book, coverUrl: coverUrl(book) }}
         onApply={async (selection) => {
           setCoverError(null);
-          await applyScrape(book.id, selection);
+          const { coverFailed } = await applyScrape(book.id, selection);
           await refresh();
+          if (coverFailed) setCoverError("封面下载失败，其他刮削信息已写入。可以重新刮削封面。");
         }}
         open={scraping}
         onOpenChange={setScraping}

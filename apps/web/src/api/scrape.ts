@@ -141,8 +141,9 @@ export interface ScrapeSelection {
   lists: Partial<Record<"tags" | "aliases" | "facets" | "alsoOn", { source: ScrapeSourceId | "book"; id: string }[]>>;
 }
 
+/** 写入刮削结果。coverFailed：封面没下载下来，其余已写入，原封面保留（#346）。 */
 export const applyScrape = (bookId: string, selection: ScrapeSelection) =>
-  request<{ ok: true }>(`/api/admin/books/${bookId}/scrape`, {
+  request<{ ok: true; coverFailed?: true }>(`/api/admin/books/${bookId}/scrape`, {
     method: "POST",
     headers: { "content-type": "application/json" },
     body: JSON.stringify(selection),
