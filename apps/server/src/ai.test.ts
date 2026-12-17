@@ -136,11 +136,12 @@ describe("AI 设置", () => {
     app.fetchApi("/api/admin/settings/ai", { headers: { cookie } }).then((r) => r.json() as Promise<{ enabled: boolean }>);
   const put = (app: ReturnType<typeof createTestApp>, body: unknown) =>
     app.fetchApi("/api/admin/settings/ai", { method: "PUT", headers: { cookie, "content-type": "application/json" }, body: JSON.stringify(body) });
-  const check = (app: ReturnType<typeof createTestApp>) => app.fetchApi("/api/admin/settings/ai/check", { method: "POST", headers: { cookie } });
+  const check = (app: ReturnType<typeof createTestApp>, body?: unknown) =>
+    app.fetchApi("/api/admin/settings/ai/check", { method: "POST", headers: { cookie, "content-type": "application/json" }, body: body === undefined ? undefined : JSON.stringify(body) });
 
   it("未配置时显示未配置，不能开启，也不能测试", async () => {
     const app = createTestApp();
-    expect(await get(app)).toEqual({ configured: false, mode: null, enabled: false, metadata: false, lines: null });
+    expect(await get(app)).toEqual({ configured: false, mode: null, gateway: false, enabled: false, metadata: false, lines: null });
     expect((await put(app, { enabled: true })).status).toBe(503);
     expect((await check(app)).status).toBe(503);
   });
@@ -148,9 +149,9 @@ describe("AI 设置", () => {
   it("已配置时默认关闭，可以开启与关闭", async () => {
     const app = createTestApp({ ai: fakeAi(async () => okClef as never) });
     const workers = { service: "workers-ai", model: "clef-2", batchSize: 64 };
-    expect(await get(app)).toEqual({ configured: true, mode: "binding", enabled: false, metadata: true, lines: workers });
+    expect(await get(app)).toEqual({ configured: true, mode: "binding", gateway: false, enabled: false, metadata: true, lines: workers });
     expect((await put(app, { enabled: true })).status).toBe(200);
-    expect(await get(app)).toEqual({ configured: true, mode: "binding", enabled: true, metadata: true, lines: workers });
+    expect(await get(app)).toEqual({ configured: true, mode: "binding", gateway: false, enabled: true, metadata: true, lines: workers });
     expect((await put(app, { enabled: false })).status).toBe(200);
     expect((await get(app)).enabled).toBe(false);
     expect((await put(app, { enabled: "yes" })).status).toBe(400);
@@ -179,6 +180,41 @@ describe("AI 设置", () => {
     const only = createTestApp({ gateway });
     expect(await get(only)).toMatchObject({ configured: true, mode: null, metadata: false, lines: { service: "vercel" } });
     expect((await put(only, { enabled: true })).status).toBe(200);
+  });
+
+  it("章节复核可以分配给任一已配置的服务商；没配置的不能选；服务商不再配置时回到默认 (#342)", async () => {
+    const gateway = { run: async () => okClef as never };
+    const app = createTestApp({ ai: fakeAi(async () => okClef as never), gateway });
+    expect((await put(app, { enabled: true, lines: "workers-ai" })).status).toBe(200);
+    expect(await get(app)).toMatchObject({ gateway: true, lines: { service: "workers-ai", model: "clef-2" } });
+    expect((await put(app, { enabled: true, lines: "openai" })).status).toBe(400);
+    // 同一个数据库，部署改了配置：保存的服务商不在时回到默认。
+    app.deps.ai = null;
+    expect(await get(app)).toMatchObject({ lines: { service: "vercel" } });
+    app.deps.ai = fakeAi(async () => okClef as never);
+    app.deps.gateway = null;
+    expect((await put(app, { enabled: true, lines: "vercel" })).status).toBe(503);
+  });
+
+  it("只开开关、没分配时不固定服务商：部署以后加了 Vercel 就改用它 (#342)", async () => {
+    const app = createTestApp({ ai: fakeAi(async () => okClef as never) });
+    expect((await put(app, { enabled: true })).status).toBe(200);
+    app.deps.gateway = { run: async () => okClef as never };
+    expect(await get(app)).toMatchObject({ lines: { service: "vercel" } });
+  });
+
+  it("测试连接可以只测一个服务商 (#342)", async () => {
+    const calls: string[] = [];
+    const both = createTestApp({
+      ai: fakeAi(async () => (calls.push("workers-ai"), okClef as never)),
+      gateway: { run: async () => (calls.push("vercel"), okClef as never) },
+    });
+    expect(await (await check(both, { service: "vercel" })).json()).toEqual({ ok: true, mode: null });
+    expect(calls).toEqual(["vercel"]);
+    expect(await (await check(both, { service: "workers-ai" })).json()).toEqual({ ok: true, mode: "binding" });
+    expect(calls).toEqual(["vercel", "workers-ai"]);
+    expect((await check(both, { service: "x" })).status).toBe(400);
+    expect((await check(createTestApp({ ai: fakeAi(async () => okClef as never) }), { service: "vercel" })).status).toBe(503);
   });
 
   it("需要所有者登录", async () => {

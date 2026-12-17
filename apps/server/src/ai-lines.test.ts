@@ -98,4 +98,20 @@ describe("AI 复核章节接口", () => {
     limited = true;
     expect(await (await post(app, { questions: [q("a", "甲")] })).json()).toEqual({ error: "ai_unavailable", kind: "busy", retryAfterSeconds: 12 });
   });
+
+  it("章节复核分配给 Workers AI 时不调用 Vercel，每批最多 64 题 (#342)", async () => {
+    let vercel = 0;
+    const app = createTestApp({
+      ai: fakeAi(() => ({ answers: { L0: { choice: "chapter", confidence: 0.9 } } })),
+      gateway: { run: async () => (vercel++, { answers: {} }) as never },
+    });
+    await app.fetchApi("/api/admin/settings/ai", {
+      method: "PUT",
+      headers: { cookie, "content-type": "application/json" },
+      body: JSON.stringify({ enabled: true, lines: "workers-ai" }),
+    });
+    expect(await (await post(app, { questions: [q("a", "第一章")] })).json()).toEqual({ results: { a: { kind: "chapter", confidence: 0.9 } } });
+    expect(vercel).toBe(0);
+    expect((await post(app, { questions: Array.from({ length: 65 }, (_, i) => q(`${i}`, "甲")) })).status).toBe(400);
+  });
 });

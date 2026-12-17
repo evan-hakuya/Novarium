@@ -9,18 +9,38 @@ type Env = { Variables: { deps: AppDeps } };
 
 /** AI 总开关在 settings 表中的键。默认关闭（ADR 0007）。 */
 const AI_ENABLED_KEY = "ai_enabled";
+/** 章节复核用哪个服务商（#342）。没有保存或那个服务商已不再配置时，按默认选。 */
+const AI_LINES_SERVICE_KEY = "ai_lines_service";
 
-/** 章节复核用的服务：配置了 Vercel AI Gateway 时用它，否则用 Workers AI（#338）。 */
+export type LineServiceId = "workers-ai" | "vercel";
+const isLineServiceId = (v: unknown): v is LineServiceId => v === "workers-ai" || v === "vercel";
+
 export interface LineService {
-  service: "workers-ai" | "vercel";
+  service: LineServiceId;
   model: string;
   batchSize: number;
 }
 
-export function lineService(deps: AppDeps): LineService | null {
-  if (deps.gateway) return { service: "vercel", model: GATEWAY_LINE_MODEL, batchSize: GATEWAY_BATCH_SIZE };
-  if (deps.ai) return { service: "workers-ai", model: "clef-2", batchSize: AI_LINE_BATCH_SIZE };
-  return null;
+const LINE_SERVICES: Record<LineServiceId, LineService> = {
+  vercel: { service: "vercel", model: GATEWAY_LINE_MODEL, batchSize: GATEWAY_BATCH_SIZE },
+  "workers-ai": { service: "workers-ai", model: "clef-2", batchSize: AI_LINE_BATCH_SIZE },
+};
+
+const lineConfigured = (deps: AppDeps, id: LineServiceId) => (id === "vercel" ? !!deps.gateway : !!deps.ai);
+
+/** 章节复核用的服务：所有者分配的服务商可用时用它；否则配置了 Vercel AI Gateway 时用它，再否则用 Workers AI（#338）。 */
+export function lineService(deps: AppDeps, preferred?: LineServiceId | null): LineService | null {
+  const id = [preferred, "vercel", "workers-ai"].find((s) => isLineServiceId(s) && lineConfigured(deps, s)) as LineServiceId | undefined;
+  return id ? LINE_SERVICES[id] : null;
+}
+
+async function readSetting(deps: AppDeps, key: string) {
+  return (await deps.db.select().from(settings).where(eq(settings.key, key)).get())?.value;
+}
+
+async function writeSetting(deps: AppDeps, key: string, value: unknown) {
+  const now = new Date();
+  await deps.db.insert(settings).values({ key, value, updatedAt: now }).onConflictDoUpdate({ target: settings.key, set: { value, updatedAt: now } });
 }
 
 export interface AiStatus {
@@ -30,28 +50,31 @@ export interface AiStatus {
   mode: AiMode | null;
   /** 所有者是否开启了 AI。未配置时总是 false。 */
   enabled: boolean;
+  /** 是否配置了 Vercel AI Gateway。 */
+  gateway: boolean;
   /** 元数据识别只用 Workers AI。 */
   metadata: boolean;
+  /** 章节复核实际用的服务。 */
   lines: LineService | null;
 }
 
 export async function getAiStatus(deps: AppDeps): Promise<AiStatus> {
-  const lines = lineService(deps);
-  const base = { mode: deps.ai?.mode ?? null, metadata: !!deps.ai, lines };
+  const preferred = await readSetting(deps, AI_LINES_SERVICE_KEY);
+  const lines = lineService(deps, isLineServiceId(preferred) ? preferred : null);
+  const base = { mode: deps.ai?.mode ?? null, gateway: !!deps.gateway, metadata: !!deps.ai, lines };
   if (!lines) return { configured: false, enabled: false, ...base };
-  const row = await deps.db.select().from(settings).where(eq(settings.key, AI_ENABLED_KEY)).get();
-  return { configured: true, enabled: row?.value === true, ...base };
+  return { configured: true, enabled: (await readSetting(deps, AI_ENABLED_KEY)) === true, ...base };
 }
 
 /**
  * 供 AI 功能的路由使用：这项功能没有可用的服务时返回 503 ai_not_configured，未开启返回 409 ai_disabled，
- * 可用时返回 null。
+ * 可用时返回这次读到的状态，路由按它调用，不再读一次设置。
  */
-export async function requireAi(c: Context<Env>, feature: "metadata" | "lines"): Promise<Response | null> {
+export async function requireAi(c: Context<Env>, feature: "metadata" | "lines"): Promise<Response | AiStatus> {
   const status = await getAiStatus(c.get("deps"));
   if (!(feature === "metadata" ? status.metadata : status.lines)) return c.json({ error: "ai_not_configured" }, 503);
   if (!status.enabled) return c.json({ error: "ai_disabled" }, 409);
-  return null;
+  return status;
 }
 
 /** 把 AiError 转成统一的响应：502 ai_unavailable，带 kind。前端据此提示「AI 不可用，已只用规则识别」。 */
@@ -73,18 +96,22 @@ export function createAiRoutes() {
     const deps = c.get("deps");
     const body = await c.req.json().catch(() => null);
     if (typeof body?.enabled !== "boolean") return c.json({ error: "invalid_body" }, 400);
+    if (body.lines !== undefined && !isLineServiceId(body.lines)) return c.json({ error: "invalid_body" }, 400);
     if (!lineService(deps)) return c.json({ error: "ai_not_configured" }, 503);
-    const now = new Date();
-    await deps.db
-      .insert(settings)
-      .values({ key: AI_ENABLED_KEY, value: body.enabled, updatedAt: now })
-      .onConflictDoUpdate({ target: settings.key, set: { value: body.enabled, updatedAt: now } });
+    if (body.lines && !lineConfigured(deps, body.lines)) return c.json({ error: "ai_not_configured" }, 503);
+    await writeSetting(deps, AI_ENABLED_KEY, body.enabled);
+    if (body.lines) await writeSetting(deps, AI_LINES_SERVICE_KEY, body.lines);
     return c.json(await getAiStatus(deps));
   });
 
-  // 测试连接：用一道与原稿无关的小题调用每个配置了的服务，开关关闭时也可以测试。
+  // 测试连接：用一道与原稿无关的小题调用服务，开关关闭时也可以测试。body 写 service 时只测这个服务商，否则测每个配置了的。
   app.post("/settings/ai/check", async (c) => {
-    const { ai, gateway } = c.get("deps");
+    const body = await c.req.json().catch(() => null);
+    const only = body?.service;
+    if (only !== undefined && !isLineServiceId(only)) return c.json({ error: "invalid_body" }, 400);
+    const deps = c.get("deps");
+    const ai = only === "vercel" ? null : deps.ai;
+    const gateway = only === "workers-ai" ? null : deps.gateway;
     if (!ai && !gateway) return c.json({ error: "ai_not_configured" }, 503);
     const input = {
       state: "第一章 开端",

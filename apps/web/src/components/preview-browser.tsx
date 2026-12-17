@@ -519,11 +519,11 @@ export function PreviewBrowser({
         note={
           leaveNoteCount > 0 ? (
             <p className="text-xs text-muted-foreground">
-              正文中发现 {leaveNoteCount} 处疑似请假条或作者公告短行，未开启 AI 复核时会保留在正文中；可在
+              正文中发现 {leaveNoteCount} 处疑似请假条或作者公告短行，未开启 AI 功能时会保留在正文中；可在
               <Link to="/settings" className="underline underline-offset-2 hover:text-foreground">
                 设置
               </Link>
-              中开启 AI 复核，将其拆分为作者公告章节。
+              中开启 AI 功能，将其拆分为作者公告章节。
             </p>
           ) : undefined
         }
