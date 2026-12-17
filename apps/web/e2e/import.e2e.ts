@@ -247,6 +247,26 @@ test("AI review through Vercel waits out the rate limit and still finishes (#338
   expect(calls).toBe(2);
 });
 
+test("AI settings guide owners to Vercel AI Gateway until it is configured (#340)", async ({ page }) => {
+  let lines: object = { service: "workers-ai", model: "clef-2", batchSize: 64 };
+  await page.route("**/api/admin/settings/ai", (route) => route.fulfill({ json: { configured: true, mode: "binding", enabled: false, metadata: true, lines } }));
+  await login(page);
+  await page.goto("/settings");
+  const card = page.locator("[data-slot=card]").filter({ hasText: "AI 复核" });
+  const keyLink = card.getByRole("link", { name: "创建 API key" });
+  await expect(keyLink).toHaveAttribute("href", /ai-gateway%2Fapi-keys/);
+  // 测试服务器跑在 wrangler 上：第二步是 Worker 设置。
+  await expect(card.getByRole("link", { name: "打开 Worker 设置" })).toBeVisible();
+  await expect(card).toContainText("AI_GATEWAY_API_KEY");
+  await expect(card.getByRole("link", { name: "Vercel 用量" })).toHaveCount(0);
+
+  lines = { service: "vercel", model: "liquid/d1.3-ultra", batchSize: 128 };
+  await page.reload();
+  await expect(card).toContainText("章节复核：Vercel AI Gateway（liquid/d1.3-ultra）");
+  await expect(card.getByRole("link", { name: "Vercel 用量" })).toBeVisible();
+  await expect(keyLink).toHaveCount(0);
+});
+
 test("an AI review item jumps to and highlights its line", async ({ page }) => {
   const LINE = "请假一天";
   // 第 2 章很长（分成多页），被复核的行在第 2 页。
