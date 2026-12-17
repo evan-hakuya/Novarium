@@ -7,7 +7,7 @@ AI 复核（见 GLOSSARY「AI 复核」、ADR 0007）用到的 Cloudflare Worker
 - Cloudflare 部署：Worker 的 `ai` 绑定，`env.AI.run("@cf/cloudflare/clef-2", body)`。
 - Docker 部署：`POST https://api.cloudflare.com/client/v4/accounts/{account_id}/ai/run/@cf/cloudflare/{model}`，请求头 `Authorization: Bearer <API 令牌>`（令牌需 Workers AI 权限）。响应外层 `{success, errors, result}`。账户 ID 与令牌来自环境变量 `WORKERS_AI_ACCOUNT_ID`、`WORKERS_AI_TOKEN`。
 - 只能从服务端调用，令牌不下发到网页。
-- 客户端在 `apps/server/src/ai.ts`。错误按 [Workers AI 错误码](https://developers.cloudflare.com/workers-ai/platform/errors/) 归类：3036 额度用完 → `quota`；3040 或 HTTP 429 → `busy`；3007、3008、408 或 30 秒超时 → `timeout`；其他（含 5035 需要付费版）→ `unavailable`。AI 路由用 `requireAi` 检查开关，用 `aiErrorResponse` 返回 502 `ai_unavailable`。
+- 客户端在 `apps/server/src/ai.ts`。错误按 [Workers AI 错误码](https://developers.cloudflare.com/workers-ai/platform/errors/) 归类：3036 或 4006（绑定实测，2026-12-17）额度用完 → `quota`；3040 或 HTTP 429 → `busy`；3007、3008、408 或 30 秒超时 → `timeout`；其他（含 5035 需要付费版）→ `unavailable`。AI 路由用 `requireAi` 检查开关，用 `aiErrorResponse` 返回 502 `ai_unavailable`。
 
 ## 模型
 
@@ -74,6 +74,28 @@ AI 复核（见 GLOSSARY「AI 复核」、ADR 0007）用到的 Cloudflare Worker
 - 按应用的自动采用规则（置信度 ≥0.8 且与规则不一致；规则判卷名、AI 判章节算一致）：clef 自动采用 41 条、0 错，待确认 92 条；clef-2 自动采用 58 条、1 错（一行单独的外文单词判成章节），待确认 71 条。
 - clef-2 的高置信错误集中在带圈数字卷名后紧跟章节时判成章节；规则判卷名时按一致处理，不影响结果。
 - 9 批请求的累计耗时：clef 16.1 秒，clef-2 6.1 秒。花费约 0.08 美元。
+
+## Vercel AI Gateway（2026-12-16、17，#338）
+
+- 部署设置 `AI_GATEWAY_API_KEY` 后，章节复核改用 `liquid/d1.3-ultra`（`apps/server/src/ai.ts` 的 `createGatewayAiClient`）。接口 `POST https://ai-gateway.vercel.sh/typesafe/v1/systemone`，请求头 `Authorization: Bearer <key>`，请求体是 clef 的 `{state, questions}` 加 `model`；回答在顶层 `answers.<题号>`，含 `choice`、`confidence`、`probabilities`，与 clef 相同。`/v1/decisions` 是官方推荐的新接口，但格式不同，回答只有 `probabilities`。
+- 错误：429 → `busy`，等待秒数取 `Retry-After` 头的秒数，其次取错误文字的「Retry after Ns」，都没有时 60 秒，限在 1–120 秒；402 → `quota`；408、504 或 30 秒超时 → `timeout`；其他 → `unavailable`。设置页「测试连接」会占用 Vercel 本分钟 5 次中的 1 次，失败时不区分是哪个服务。账户没绑卡时返回 403 `customer_verification_required`（只绑卡不会转成付费档）。
+- 免费档：每个团队每月 5 美元额度，只能用部分模型；每个模型每分钟 5 次请求（Snap、Liquid、Drex 实测都是）。买了额度就转为付费档，不再发免费额度。
+- 每批题数上限：Liquid 128（超过返回 400「support 1 to 128 questions per request」）；Drex 没测出来。
+- 对比（568 行，与 clef-2 对比同一套；6 个模型结论不同的 177 行重新人工标注，口径：PS 与正文附注算正文、「前言」算章节；15 行无法判定不计）：
+
+| 模型 | 准确率 | 置信度 ≥0.8 | 其中正确 | 自动采用 / 错 | 待确认 | 9 批耗时 | 花费 |
+|---|---|---|---|---|---|---|---|
+| liquid/d1.3-ultra | 91.5% | 57% | 99.4% | 17 / 0 | 63 | 10.9 秒 | $0.0040 |
+| nace-ai/drex-max-v2 | 91.1% | 86% | 95.3% | 70 / 7 | 40 | 12.6 秒 | $0.0034 |
+| clef-2 | 86.3% | 74% | 93.9% | 58 / 16 | 72 | 6.1 秒 | 约 $0.028 |
+| subquadratic/subq-snap-1.3 | 85.0% | 84% | 92.0% | 72 / 18 | 51 | 46.7 秒 | $0 |
+
+- 每批 128 题：Liquid 89.9%、Drex 90.2%，单批最慢约 2.9 秒。经本地服务实测（2026-12-17）：568 行分 5 批同时发出，2.8 秒全部返回，89.9%；第 6 次请求返回 `busy`、等待 11 秒。
+- 估算：每行约 170 个输入 token，Liquid 每百万 0.042 美元，640 行约 0.0046 美元，约占每月免费额度 0.1%。
+
+## 实测前先估算用量
+
+实测新模型或整批调用前，先按「行数 × 每行 token × 单价」或「行数 × 每行占每日额度」估算，写给所有者，确认不会超过免费额度再调用；能用 1 题的「测试连接」验证的，不跑整批。Workers AI 判断 640 行约占每日免费额度 29%。
 
 ## 额度
 

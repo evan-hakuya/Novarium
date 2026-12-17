@@ -1,7 +1,7 @@
 import { Hono } from "hono";
-import { AI_LINE_BATCH_SIZE, type LineKind } from "@novarium/core/validate";
+import type { LineKind } from "@novarium/core/validate";
 import { AiError } from "./ai";
-import { aiErrorResponse, requireAi } from "./ai-routes";
+import { aiErrorResponse, lineService, requireAi } from "./ai-routes";
 import type { AppDeps } from "./app";
 
 type Env = { Variables: { deps: AppDeps } };
@@ -61,8 +61,8 @@ export function parseClefAnswers(questions: readonly LineQuestion[], result: Cle
   return out;
 }
 
-function parseQuestions(value: unknown): LineQuestion[] | null {
-  if (!Array.isArray(value) || value.length === 0 || value.length > AI_LINE_BATCH_SIZE) return null;
+function parseQuestions(value: unknown, max: number): LineQuestion[] | null {
+  if (!Array.isArray(value) || value.length === 0 || value.length > max) return null;
   const ok = (s: unknown): s is string => typeof s === "string" && s.length <= MAX_LINE_CHARS;
   const ids = new Set<string>();
   for (const q of value as Record<string, unknown>[]) {
@@ -80,12 +80,15 @@ export function createAiLineRoutes() {
 
   app.post("/ai/lines", async (c) => {
     const body = (await c.req.json().catch(() => null)) as { questions?: unknown } | null;
-    const questions = parseQuestions(body?.questions);
+    const deps = c.get("deps");
+    const denied = await requireAi(c, "lines");
+    if (denied) return denied;
+    const { model, batchSize } = lineService(deps)!;
+    const questions = parseQuestions(body?.questions, batchSize);
     if (!questions) return c.json({ error: "invalid_body" }, 400);
-    const ai = await requireAi(c);
-    if (ai instanceof Response) return ai;
     try {
-      const result = await ai.run<ClefResult>("clef-2", buildClefInput(questions));
+      const input = buildClefInput(questions);
+      const result = deps.gateway ? await deps.gateway.run<ClefResult>(model, input) : await deps.ai!.run<ClefResult>("clef-2", input);
       if (!result?.answers) throw new AiError("unavailable", "unexpected clef response");
       return c.json({ results: parseClefAnswers(questions, result) });
     } catch (error) {

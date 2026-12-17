@@ -5,8 +5,13 @@ import { ApiError, request } from "./books";
 /** AI 复核的状态（ADR 0007）。configured：部署配置了 AI；enabled：所有者开启了 AI。 */
 export interface AiStatus {
   configured: boolean;
+  /** Workers AI 的调用方式；没有配置 Workers AI 时为 null。 */
   mode: "binding" | "rest" | null;
   enabled: boolean;
+  /** 元数据识别只用 Workers AI。 */
+  metadata: boolean;
+  /** 章节复核用的服务：配置了 Vercel AI Gateway 时用它（#338）。 */
+  lines: { service: "workers-ai" | "vercel"; model: string; batchSize: number } | null;
 }
 
 export const aiStatusQueryKey = ["settings", "ai"] as const;
@@ -53,10 +58,16 @@ export const reviewLines = (questions: LineQuestion[], signal?: AbortSignal) =>
     signal,
   }).then((r) => r.results);
 
-/** 整理页用：AI 已配置且已开启时才显示 AI 按钮。 */
-export function useAiAvailable(): boolean {
+/** 整理页用：AI 已开启时，返回章节复核用的服务；没有时返回 null。 */
+export function useAiLines(): AiStatus["lines"] {
   const status = useQuery({ queryKey: aiStatusQueryKey, queryFn: fetchAiStatus, staleTime: 60_000 });
-  return !!status.data?.configured && status.data.enabled;
+  return status.data?.enabled ? status.data.lines : null;
+}
+
+/** 整理页用：AI 已开启且配置了 Workers AI 时才显示「AI 识别元数据」。 */
+export function useAiMetadataAvailable(): boolean {
+  const status = useQuery({ queryKey: aiStatusQueryKey, queryFn: fetchAiStatus, staleTime: 60_000 });
+  return !!status.data?.enabled && status.data.metadata;
 }
 
 /** AI 调用失败时的提示。整理不受影响，只用规则继续。 */
@@ -64,7 +75,7 @@ export const AI_FALLBACK_TEXT = "AI 不可用，已只用规则识别";
 
 const kindText: Record<string, string> = {
   quota: "今日免费额度已用完",
-  busy: "Cloudflare 繁忙",
+  busy: "AI 服务繁忙或限流",
   timeout: "请求超时",
   unavailable: "调用失败",
 };
