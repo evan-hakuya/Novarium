@@ -52,7 +52,7 @@ DaoSearch 中文书页的标签区先显示平台标记，再显示普通标签�
 
 | 平台 | key=原值（value_label） | 中文 |
 |---|---|---|
-| 起点 | audience=male (Male)、signed=true、author_tier=Platinum 或 Great God、editors_pick=true | 男频、签约、作家等级 白金 / 大神、编辑推荐 |
+| 起点 | audience=male (Male)、signed=true、author_tier=Platinum；2026-12-17 生产缓存另见 author_tier=Great God、editors_pick=true（#350） | 男频、签约、作家等级 白金 / 大神、编辑推荐 |
 | 晋江 | theme=Love、pov=女主 (Female Lead)、age=13+、signed=true、access=paid (Paid (VIP)) | 主题 爱情、视角 女主、年龄 13+、签约、VIP付费 |
 | 七猫 | audience=male、licensed_from=Chinese Online | 男频、版权方 中文在线 |
 | SF 轻小说 | paid_vip=true、first_published=2019-12 (Dec 2019) | VIP付费（首发月份 DaoSearch 书页不显示） |
