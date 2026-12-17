@@ -221,11 +221,12 @@ export function ChapterBrowser({
           );
         })}
       </ol>
+      {/* relative 作为包含块：对照视图里的 sr-only 状态行等绝对定位节点留在滚动框内，展开正文后不撑长整页（#352）。 */}
       <article
         ref={articleRef}
         data-chapter-scroll
         className={cn(
-          "scroll-mt-4 px-4 pt-4 md:overflow-y-auto md:px-6 md:pt-6 [&:has([data-chapter-footer])>[data-fallback-back]]:hidden",
+          "relative scroll-mt-4 px-4 pt-4 md:overflow-y-auto md:px-6 md:pt-6 [&:has([data-chapter-footer])>[data-fallback-back]]:hidden",
           !reading && "max-md:hidden",
         )}
       >

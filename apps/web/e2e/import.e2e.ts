@@ -595,6 +595,22 @@ test("jumping from a numbering anomaly shows the neighbouring chapters around it
   await expect(toggle).toHaveCount(0);
 });
 
+test("expanding a long folded middle in the compare view keeps the page height (#352)", async ({ page }) => {
+  const paras = (tag: string, n: number) => Array.from({ length: n }, (_, i) => `　　${tag}${i + 1}。`);
+  const text = ["第一章 起", ...paras("甲", 8), "第二章 承", ...paras("乙", 300), "第二章 转", ...paras("丙", 8), "第三章 合", ...paras("丁", 2)].join("\n");
+  await login(page);
+  await page.goto("/import");
+  await page.locator("#file").setInputFiles({ name: "长折叠测试.txt", mimeType: "text/plain", buffer: Buffer.from(text) });
+  await expect(page.getByText("4 章 · 整理后")).toBeVisible({ timeout: 60_000 });
+  await page.locator("section").filter({ hasText: "章节异常" }).getByRole("button", { name: "第二章 承", exact: true }).click();
+  // 中间超过 200 段，一次展开 200 段。
+  await page.locator("article").getByRole("button", { name: /^展开 200 段/ }).click();
+  await expect(page.locator("article")).toContainText("乙150。");
+  // 下一章开头里的 sr-only 状态行不能按整页定位，把页面撑出一大块空白。
+  const heights = await page.evaluate(() => ({ doc: document.documentElement.scrollHeight, body: document.body.scrollHeight }));
+  expect(heights.doc).toBeLessThanOrEqual(heights.body);
+});
+
 test("the scrape dialog groups sources and tells which requests cost points", async ({ page }) => {
   // 只拦截本应用的刮削接口：看起来已配置 DaoSearch 与阅评说；「归藏」的搜索已缓存，其他没有；第一个候选的详情已缓存；推书君出错。
   const sources = [
