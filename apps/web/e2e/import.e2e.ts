@@ -2181,9 +2181,21 @@ test("undo/redo manual edits, and the edit history drawer lists, jumps, restores
   await expect(page.getByRole("button", { name: "修改记录 (1)" })).toBeVisible();
   // 退出编辑后写明修改还没生效（#268）。
   await editToggle(page).click();
-  await expect(page.getByText("1 条修改，导入这本书后生效")).toBeVisible();
-  // 一行写完，不折成窄列（#274）。
-  expect((await page.getByText("1 条修改，导入这本书后生效").boundingBox())!.height).toBeLessThan(24);
+  const note = page.getByText("1 条修改，导入这本书后生效");
+  await expect(note).toBeVisible();
+  // 一行写完，不折成窄列（#274）：文字的行框只有一个。
+  const lines = await note.evaluate((el) => {
+    const range = document.createRange();
+    range.selectNodeContents(el);
+    return new Set([...range.getClientRects()].filter((r) => r.width > 0).map((r) => Math.round(r.top))).size;
+  });
+  expect(lines).toBe(1);
+  // 搜索下方出现状态行时，这行字不跟着下沉（#348）。
+  const top = (await note.boundingBox())!.y;
+  await page.getByPlaceholder("搜索章节标题和正文").fill("查无此词");
+  await page.getByRole("button", { name: "搜索", exact: true }).click();
+  await expect(page.getByText("没有找到「查无此词」")).toBeVisible();
+  expect((await note.boundingBox())!.y).toBe(top);
 });
 
 test("restores unsaved edits after a reload, clears them on import, and confirms a large replace-all (#287)", async ({ page }) => {
