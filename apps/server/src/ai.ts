@@ -15,7 +15,7 @@ export interface AiClient {
 
 /**
  * AI 调用失败的统一类型。
- * - quota：每日免费额度已用完（3036）。
+ * - quota：每日免费额度已用完（3036；绑定实测返回 4006）。
  * - busy：容量不足或请求过多（3040、429）。
  * - timeout：超时（3007、3008、408，或本地计时器）。
  * - unavailable：其他错误，包括令牌无效、模型不可用、响应格式不对。
@@ -24,10 +24,13 @@ export type AiErrorKind = "quota" | "busy" | "timeout" | "unavailable";
 
 export class AiError extends Error {
   readonly kind: AiErrorKind;
-  constructor(kind: AiErrorKind, message: string) {
+  /** 服务要求等待的秒数（Vercel 限流时有值）。 */
+  readonly retryAfterSeconds?: number;
+  constructor(kind: AiErrorKind, message: string, retryAfterSeconds?: number) {
     super(message);
     this.name = "AiError";
     this.kind = kind;
+    this.retryAfterSeconds = retryAfterSeconds;
   }
 }
 
@@ -38,7 +41,7 @@ const modelId = (model: AiModel) => `@cf/cloudflare/${model}`;
 
 /** 按 Workers AI 的内部错误码与 HTTP 状态归类。 */
 export function classifyAiError(code: number | undefined, status: number | undefined): AiErrorKind {
-  if (code === 3036) return "quota";
+  if (code === 3036 || code === 4006) return "quota";
   if (code === 3040 || status === 429) return "busy";
   if (code === 3007 || code === 3008 || status === 408) return "timeout";
   return "unavailable";
@@ -46,7 +49,7 @@ export function classifyAiError(code: number | undefined, status: number | undef
 
 /** 绑定抛出的错误只有文字，错误码写在开头，例如「3036: You have used up …」。 */
 function codeInMessage(message: string): number | undefined {
-  const match = /\b(3\d{3}|5\d{3})\b/.exec(message);
+  const match = /\b([345]\d{3})\b/.exec(message);
   return match ? Number(match[1]) : undefined;
 }
 
@@ -122,4 +125,50 @@ export function createAiClient(options: { binding?: AiBinding; accountId?: strin
   if (options.binding) return createBindingAiClient(options.binding);
   if (options.accountId && options.token) return createRestAiClient({ accountId: options.accountId, token: options.token });
   return null;
+}
+
+/** Vercel AI Gateway 上用于章节判断的模型（#338，实测见 docs/agents/workers-ai.md）。 */
+export const GATEWAY_LINE_MODEL = "liquid/d1.3-ultra";
+/** Liquid 每次最多 128 题。 */
+export const GATEWAY_BATCH_SIZE = 128;
+/** TypeSafe 兼容接口：请求与回答的格式与 clef 相同。 */
+export const GATEWAY_URL = "https://ai-gateway.vercel.sh/typesafe/v1/systemone";
+
+export interface GatewayClient {
+  /** 调用决策模型，返回 `{answers}`。出错时抛出 AiError。 */
+  run<T>(model: string, input: Record<string, unknown>): Promise<T>;
+}
+
+/** 429 时等待的秒数：优先取 Retry-After 头，其次取错误文字里的「Retry after Ns」，都没有时等 60 秒（免费档按分钟限流）。 */
+export function gatewayRetryAfter(header: string | null, message: string | undefined): number {
+  const n = Number(header ?? /Retry after (\d+)s/i.exec(message ?? "")?.[1]);
+  return Number.isFinite(n) && n > 0 ? Math.ceil(n) : 60;
+}
+
+export function createGatewayAiClient({ apiKey, fetch: doFetch = fetch, timeoutMs = AI_TIMEOUT_MS }: { apiKey: string; fetch?: typeof fetch; timeoutMs?: number }): GatewayClient {
+  return {
+    async run<T>(model: string, input: Record<string, unknown>) {
+      let res: Response;
+      try {
+        res = await doFetch(GATEWAY_URL, {
+          method: "POST",
+          headers: { authorization: `Bearer ${apiKey}`, "content-type": "application/json" },
+          body: JSON.stringify({ model, ...input }),
+          signal: AbortSignal.timeout(timeoutMs),
+        });
+      } catch (error) {
+        const name = error instanceof Error ? error.name : "";
+        if (name === "TimeoutError" || name === "AbortError") throw new AiError("timeout", `AI request timed out after ${timeoutMs} ms`);
+        throw new AiError("unavailable", error instanceof Error ? error.message : String(error));
+      }
+      const body = (await res.json().catch(() => null)) as { answers?: unknown; error?: { message?: string } } | null;
+      if (res.ok && body?.answers) return body as T;
+      const message = body?.error?.message ?? `HTTP ${res.status}`;
+      if (res.status === 429) throw new AiError("busy", message, gatewayRetryAfter(res.headers.get("retry-after"), message));
+      // 402：额度或预算用完。
+      if (res.status === 402) throw new AiError("quota", message);
+      if (res.status === 408 || res.status === 504) throw new AiError("timeout", message);
+      throw new AiError("unavailable", message);
+    },
+  };
 }

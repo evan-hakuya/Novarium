@@ -5,7 +5,7 @@ import { fileURLToPath } from "node:url";
 import Database from "better-sqlite3";
 import { drizzle } from "drizzle-orm/better-sqlite3";
 import { migrate } from "drizzle-orm/better-sqlite3/migrator";
-import type { AiClient } from "./ai";
+import type { AiClient, GatewayClient } from "./ai";
 import { createApi, type AppDeps } from "./app";
 import { createSessionValue, SESSION_COOKIE } from "./auth";
 import * as schema from "./db/schema";
@@ -19,7 +19,7 @@ export const PASSWORD = "test-password";
 const migrationsFolder = fileURLToPath(new URL("../migrations", import.meta.url));
 
 export function createTestApp(
-  options: { ai?: AiClient | null; fetch?: typeof fetch; analytics?: AppDeps["usage"]["analytics"] } = {},
+  options: { ai?: AiClient | null; gateway?: GatewayClient | null; fetch?: typeof fetch; analytics?: AppDeps["usage"]["analytics"] } = {},
 ) {
   const sqlite = new Database(":memory:");
   const db = drizzle(sqlite, { schema });
@@ -29,6 +29,7 @@ export function createTestApp(
     db,
     storage: createFsStorage(mkdtempSync(join(tmpdir(), "novarium-test-"))),
     ai: options.ai ?? null,
+    gateway: options.gateway ?? null,
     fetch: options.fetch,
     usage: { databaseBytes: async () => 4096, analytics: options.analytics ?? null },
     ownerPassword: PASSWORD,

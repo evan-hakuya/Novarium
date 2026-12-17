@@ -1,7 +1,7 @@
 import { useState } from "react";
 import { useMutation } from "@tanstack/react-query";
 import { manuscriptHead } from "@novarium/core";
-import { describeAiFailure, suggestMetadata, useAiAvailable, type MetadataSuggestion } from "@/api/ai";
+import { describeAiFailure, suggestMetadata, useAiMetadataAvailable, type MetadataSuggestion } from "@/api/ai";
 import { Button } from "@/components/ui/button";
 
 /**
@@ -9,7 +9,7 @@ import { Button } from "@/components/ui/button";
  * 换原稿时用新的 key 重新挂载，清空旧建议。
  */
 export function useAiMetadata(source: { file: File; bytes: ArrayBuffer } | null) {
-  const available = useAiAvailable();
+  const available = useAiMetadataAvailable();
   const [suggestion, setSuggestion] = useState<MetadataSuggestion | null>(null);
   const [sourceKey, setSourceKey] = useState<File | null>(null);
   const mutation = useMutation({

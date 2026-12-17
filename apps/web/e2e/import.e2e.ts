@@ -216,13 +216,45 @@ test("flags in-batch duplicates and retries a failed batch import", async ({ pag
   await expect(d).toContainText("已导入", { timeout: 60_000 });
 });
 
+test("AI review through Vercel waits out the rate limit and still finishes (#338)", async ({ page }) => {
+  const LINE = "请假一天";
+  const text = ["第1章 测试", "　　正文。", LINE, "　　后面的正文。", "第2章 测试", "　　正文。"].join("\n");
+  const lines = { service: "vercel", model: "liquid/d1.3-ultra", batchSize: 128 };
+  await page.route("**/api/admin/settings/ai", (route) => route.fulfill({ json: { configured: true, mode: null, enabled: true, metadata: false, lines } }));
+  let calls = 0;
+  await page.route("**/api/admin/ai/lines", async (route) => {
+    // 第一次被限流，要求等 1 秒；之后正常回答。
+    if (calls++ === 0) return route.fulfill({ status: 502, json: { error: "ai_unavailable", kind: "busy", retryAfterSeconds: 1 } });
+    const { questions } = route.request().postDataJSON() as { questions: { id: string; line: string }[] };
+    const results = Object.fromEntries(questions.filter((q) => q.line === LINE).map((q) => [q.id, { kind: "notice", confidence: 0.5 }]));
+    await route.fulfill({ json: { results } });
+  });
+  await login(page);
+  await page.goto("/import");
+  await page.locator("#file").setInputFiles({ name: "限流测试.txt", mimeType: "text/plain", buffer: Buffer.from(text) });
+  await expect(page.getByText("2 章 · 整理后")).toBeVisible({ timeout: 60_000 });
+  // 只有 Vercel：没有「AI 识别元数据」。
+  await expect(page.getByRole("button", { name: "AI 识别元数据" })).toHaveCount(0);
+
+  await page.getByRole("button", { name: /^复核全部/ }).click();
+  const aiDialog = page.getByRole("dialog", { name: "开始 AI 复核？" });
+  await expect(aiDialog).toContainText("Vercel AI Gateway（liquid/d1.3-ultra）");
+  await expect(aiDialog).toContainText("免费额度");
+  await aiDialog.getByRole("button", { name: "开始复核", exact: true }).click();
+  await expect(page.getByRole("status").filter({ hasText: "等待限流，约 1 秒" })).toBeVisible();
+  const panel = page.locator("section").filter({ hasText: "章节异常" });
+  await expect(panel.getByText(`「${LINE}」`)).toBeVisible();
+  expect(calls).toBe(2);
+});
+
 test("an AI review item jumps to and highlights its line", async ({ page }) => {
   const LINE = "请假一天";
   // 第 2 章很长（分成多页），被复核的行在第 2 页。
   const long = Array.from({ length: 800 }, (_, k) => `　　这是第2章的第${k + 1}段，用来测试跳转到异常所在的行。`);
   const text = ["第1章 测试", "　　正文。", "第2章 测试", ...long, LINE, "　　后面的正文。", "第3章 测试", "　　正文。"].join("\n");
   // 只拦截 AI 接口：部署看起来配置并开启了 AI；这一行判为作者公告，置信度不够自动修复，留作待处理。
-  await page.route("**/api/admin/settings/ai", (route) => route.fulfill({ json: { configured: true, mode: "rest", enabled: true } }));
+  const workers = { service: "workers-ai", model: "clef-2", batchSize: 64 };
+  await page.route("**/api/admin/settings/ai", (route) => route.fulfill({ json: { configured: true, mode: "rest", enabled: true, metadata: true, lines: workers } }));
   await page.route("**/api/admin/ai/lines", async (route) => {
     const { questions } = route.request().postDataJSON() as { questions: { id: string; line: string }[] };
     const results = Object.fromEntries(questions.filter((q) => q.line === LINE).map((q) => [q.id, { kind: "notice", confidence: 0.5 }]));

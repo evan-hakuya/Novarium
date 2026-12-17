@@ -9,7 +9,7 @@ import { Hono } from "hono";
 import { serve } from "@hono/node-server";
 import { getConnInfo } from "@hono/node-server/conninfo";
 import { serveStatic } from "@hono/node-server/serve-static";
-import { createAiClient } from "./ai";
+import { createAiClient, createGatewayAiClient } from "./ai";
 import { createApi, type AppDeps } from "./app";
 import { cleanupScrapeCache, cleanupStaleUploads, STALE_UPLOAD_MS } from "./cleanup";
 import * as schema from "./db/schema";
@@ -37,6 +37,8 @@ const deps: AppDeps = {
   storage: createFsStorage(join(dataDir, "books")),
   // 设置 WORKERS_AI_ACCOUNT_ID 与 WORKERS_AI_TOKEN 后，经 REST 接口调用 Workers AI。
   ai: createAiClient({ accountId: process.env.WORKERS_AI_ACCOUNT_ID, token: process.env.WORKERS_AI_TOKEN }),
+  // 设置 AI_GATEWAY_API_KEY 后，章节复核改用 Vercel AI Gateway（#338）。
+  gateway: process.env.AI_GATEWAY_API_KEY ? createGatewayAiClient({ apiKey: process.env.AI_GATEWAY_API_KEY }) : null,
   usage: {
     // 数据库文件加上 WAL 与共享内存文件。
     databaseBytes: async () =>

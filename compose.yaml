@@ -15,6 +15,8 @@ services:
       # 可选：Workers AI 的账户 ID 与 API 令牌，用于 AI 复核。不设置时后台不显示 AI 功能。
       WORKERS_AI_ACCOUNT_ID: ${WORKERS_AI_ACCOUNT_ID:-}
       WORKERS_AI_TOKEN: ${WORKERS_AI_TOKEN:-}
+      # 可选：Vercel AI Gateway 的 API key，设置后章节复核改用 Liquid d1.3 Ultra（#338）。
+      AI_GATEWAY_API_KEY: ${AI_GATEWAY_API_KEY:-}
       # 可选：Cloudflare 账户 ID 与只读的账户分析令牌，用于在设置页显示 Workers AI 用量。
       CLOUDFLARE_ACCOUNT_ID: ${CLOUDFLARE_ACCOUNT_ID:-}
       CLOUDFLARE_ANALYTICS_TOKEN: ${CLOUDFLARE_ANALYTICS_TOKEN:-}

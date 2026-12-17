@@ -75,4 +75,27 @@ describe("AI 复核章节接口", () => {
     expect(res.status).toBe(502);
     expect(await res.json()).toEqual({ error: "ai_unavailable", kind: "busy" });
   });
+
+  it("配置了 Vercel 时用 Liquid 判断，每批最多 128 题，限流时带等待秒数", async () => {
+    const models: string[] = [];
+    let limited = false;
+    const app = createTestApp({
+      ai: fakeAi(() => ({ answers: {} })),
+      gateway: {
+        run: async (model, input) => {
+          if (limited) throw new AiError("busy", "rate limit", 12);
+          models.push(model);
+          inputs.push(input);
+          return { answers: { L0: { choice: "volume", confidence: 0.95 } } } as never;
+        },
+      },
+    });
+    await enable(app);
+    const res = await post(app, { questions: Array.from({ length: 128 }, (_, i) => q(`${i}`, "甲")) });
+    expect(await res.json()).toEqual({ results: { "0": { kind: "volume", confidence: 0.95 } } });
+    expect(models).toEqual(["liquid/d1.3-ultra"]);
+    expect((await post(app, { questions: Array.from({ length: 129 }, (_, i) => q(`${i}`, "甲")) })).status).toBe(400);
+    limited = true;
+    expect(await (await post(app, { questions: [q("a", "甲")] })).json()).toEqual({ error: "ai_unavailable", kind: "busy", retryAfterSeconds: 12 });
+  });
 });

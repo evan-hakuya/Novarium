@@ -1,7 +1,7 @@
 import { Hono, type Context } from "hono";
 import { sql } from "drizzle-orm";
 import { getCookie } from "hono/cookie";
-import type { AiClient } from "./ai";
+import type { AiClient, GatewayClient } from "./ai";
 import { createAiRoutes } from "./ai-routes";
 import { createAiMetadataRoutes } from "./ai-metadata";
 import { createAiLineRoutes } from "./ai-lines";
@@ -33,6 +33,8 @@ export interface AppDeps {
   storage: StorageProvider;
   /** Workers AI 客户端；部署没有配置 AI 时为 null（ADR 0007）。 */
   ai: AiClient | null;
+  /** Vercel AI Gateway 客户端，只用于章节复核；没有设置 AI_GATEWAY_API_KEY 时为 null（#338）。 */
+  gateway?: GatewayClient | null;
   /** 调用刮削源等外部服务用的 fetch。不提供时用全局 fetch；测试注入假的响应。 */
   fetch?: typeof fetch;
   /** 设置页「用量」的数据来源。 */

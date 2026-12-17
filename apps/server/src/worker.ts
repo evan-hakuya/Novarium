@@ -1,12 +1,12 @@
 import { drizzle } from "drizzle-orm/d1";
-import { createBindingAiClient } from "./ai";
+import { createBindingAiClient, createGatewayAiClient } from "./ai";
 import { createApi, type AppDeps } from "./app";
 import { cleanupScrapeCache, cleanupStaleUploads } from "./cleanup";
 import * as schema from "./db/schema";
 import { createR2Storage } from "./storage/r2";
 
 /** 可选的 secret：没有写进 wrangler.jsonc，所以生成的 Env 类型里没有。 */
-type OptionalSecrets = { CLOUDFLARE_ACCOUNT_ID?: string; CLOUDFLARE_ANALYTICS_TOKEN?: string };
+type OptionalSecrets = { CLOUDFLARE_ACCOUNT_ID?: string; CLOUDFLARE_ANALYTICS_TOKEN?: string; AI_GATEWAY_API_KEY?: string };
 
 function createDeps(env: Env & OptionalSecrets): AppDeps {
   const db = drizzle(env.DB, { schema });
@@ -15,6 +15,7 @@ function createDeps(env: Env & OptionalSecrets): AppDeps {
     db,
     storage: createR2Storage(env.BOOKS),
     ai: env.AI ? createBindingAiClient(env.AI) : null,
+    gateway: env.AI_GATEWAY_API_KEY ? createGatewayAiClient({ apiKey: env.AI_GATEWAY_API_KEY }) : null,
     usage: {
       databaseBytes: async () => (await env.DB.prepare("select 1").run()).meta.size_after ?? null,
       analytics:

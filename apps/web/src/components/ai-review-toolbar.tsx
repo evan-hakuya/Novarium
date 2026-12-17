@@ -22,6 +22,7 @@ export function AiReviewToolbar({ ai, disabled }: { ai: AiReview; disabled?: boo
           <div className="h-full bg-primary transition-all" style={{ width: `${percent}%` }} />
         </div>
         AI 复核中 {ai.progress.done}/{ai.progress.total}
+        {ai.progress.waitSeconds !== null && <span role="status">等待限流，约 {ai.progress.waitSeconds} 秒</span>}
         <Button size="xs" variant="outline" onClick={ai.cancel}>
           取消
         </Button>
