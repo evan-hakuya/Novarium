@@ -43,7 +43,7 @@ const PNG = Buffer.from("iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR
 const page = (body: string) => `<?xml version="1.0" encoding="utf-8"?><html xmlns="http://www.w3.org/1999/xhtml"><head><title>x</title></head><body>${body}</body></html>`;
 
 /**
- * 测试用 EPUB：两层 NCX 目录（一卷两章），带封面与简介。第 2 章正文里有一行像标题的「第九章 这不是标题」：
+ * 测试用 EPUB：两层 NCX 目录（一卷两章），带封面、简介和第 1 章里的一张插图。第 2 章正文里有一行像标题的「第九章 这不是标题」：
  * 按目录分章时它是正文，按规则识别时它成为一章。
  */
 export function testEpub({ oneTocEntry = false, title = "EPUB 测试书" } = {}): Buffer {
@@ -70,7 +70,8 @@ export function testEpub({ oneTocEntry = false, title = "EPUB 测试书" } = {})
     "OEBPS/toc.ncx": `<ncx><navMap>${toc}</navMap></ncx>`,
     "OEBPS/cover.png": PNG,
     "OEBPS/v.xhtml": page(`<h1>第一卷 序幕</h1>`),
-    "OEBPS/a.xhtml": page(`<h2>第1章 起点</h2><p>风吹过山岗。</p>`),
+    "OEBPS/Images/pic.png": PNG,
+    "OEBPS/a.xhtml": page(`<h2>第1章 起点</h2><p>风吹过山岗。</p><p><img src="Images/pic.png" alt=""/></p>`),
     "OEBPS/b.xhtml": page(`<h2>第2章 旅途</h2><p>雨落在城里。</p><p>第九章 这不是标题</p><p>天终于亮了。</p>`),
   });
 }

@@ -3,6 +3,7 @@ import { MAX_TEXT_EDIT_LENGTH, type TitleKind } from "@novarium/core";
 import { ArrowLeftIcon, ChevronRightIcon, ChevronsUpDownIcon, ChevronUpIcon, ChevronDownIcon, FoldVerticalIcon, InfoIcon, TriangleAlertIcon } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { RowMenu, type MenuAction } from "@/components/row-menu";
+import { useWithImages } from "@/lib/epub-images";
 import { foldRange, paragraphs } from "@/lib/number-review";
 import { cn } from "@/lib/utils";
 
@@ -377,6 +378,7 @@ export function ChapterText({
   editDisabled?: boolean;
 }) {
   const backToList = useContext(BackToListContext);
+  const withImages = useWithImages();
   const starts = useMemo(() => pageStarts(text), [text]);
   const hit = useMemo(() => {
     if (!highlight) return null;
@@ -477,14 +479,14 @@ export function ChapterText({
       <div className="whitespace-pre-wrap pb-6 leading-8">
         {marked ? (
           <>
-            {text.slice(pageStart, hit.start)}
+            {withImages(text.slice(pageStart, hit.start))}
             <mark data-highlight tabIndex={-1} className="md:scroll-mt-[calc(var(--edit-bar-h,0px)+1rem)] rounded-sm bg-amber-200 px-0.5 text-foreground outline-none dark:bg-amber-500/40">
               {text.slice(hit.start, hit.end)}
             </mark>
-            {text.slice(hit.end, pageEnd)}
+            {withImages(text.slice(hit.end, pageEnd))}
           </>
         ) : (
-          body
+          withImages(body)
         )}
       </div>
       {footer}

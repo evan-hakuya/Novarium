@@ -9,7 +9,7 @@ import {
   type NumberAnomalyKind,
 } from "@novarium/core/validate";
 import type { AppDeps } from "./app";
-import { assembleText } from "./assemble-text";
+import { assembleText, dropImageLines } from "./assemble-text";
 import { books, bookScrapeSources, bookTags, chapters, pendingUploads, versions } from "./db/schema";
 import { deleteStaleFiles, getTags, MAX_INTRO_LENGTH, staleFileEntries } from "./metadata";
 import { currentOriginalKey, isUuid, originalKey, replacementOriginalKey, versionTextKey } from "./storage/keys";
@@ -261,7 +261,8 @@ export function createBookRoutes() {
     if (!stream) return c.json({ error: "text_missing" }, 500);
     const head = `${book.title}\n${book.author ? `作者：${book.author}\n` : ""}`;
     const name = `${book.title}${book.author ? ` - ${book.author}` : ""}.txt`;
-    return new Response(assembleText(stream, head, list), {
+    // 插图行在拼好之后再去掉：章节索引的字节区间按原正文计算。
+    return new Response(dropImageLines(assembleText(stream, head, list)), {
       headers: {
         "content-type": "text/plain; charset=utf-8",
         "content-disposition": `attachment; filename*=UTF-8''${encodeURIComponent(name)}`,
@@ -424,7 +425,7 @@ export async function readChapter(
   { db, storage }: Pick<AppDeps, "db" | "storage">,
   bookId: string,
   orderParam: string,
-): Promise<{ order: number; title: string; content: string } | "not_found" | "text_missing"> {
+): Promise<{ order: number; title: string; content: string; versionId: string } | "not_found" | "text_missing"> {
   const order = Number(orderParam);
   if (!/^\d+$/.test(orderParam) || !Number.isSafeInteger(order)) return "not_found";
   for (let attempt = 0; attempt < 2; attempt++) {
@@ -441,12 +442,13 @@ export async function readChapter(
       .where(and(eq(books.id, bookId), eq(chapters.ord, order)))
       .get();
     if (!chapter) return "not_found";
-    if (chapter.byteLength === 0) return { order: chapter.ord, title: chapter.title, content: "" };
+    const head = { order: chapter.ord, title: chapter.title, versionId: chapter.versionId };
+    if (chapter.byteLength === 0) return { ...head, content: "" };
     const stream = await storage.get(versionTextKey(bookId, chapter.versionId), {
       offset: chapter.byteOffset,
       length: chapter.byteLength,
     });
-    if (stream) return { order: chapter.ord, title: chapter.title, content: await new Response(stream).text() };
+    if (stream) return { ...head, content: await new Response(stream).text() };
   }
   return "text_missing";
 }

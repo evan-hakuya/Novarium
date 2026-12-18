@@ -419,6 +419,12 @@ test("imports an EPUB, splits chapters by its table of contents and can switch t
   await expect(page.getByText("2 章 · 1 卷 · 整理后")).toBeVisible({ timeout: 60_000 });
   await expect(notTitle).toHaveCount(0);
 
+  // 插图从浏览器里的 EPUB 字节显示（#360）。
+  const picture = page.locator("img[data-epub-image]");
+  await page.getByRole("button", { name: "第1章 起点", exact: true }).click();
+  await expect(picture).toBeVisible();
+  await expect.poll(() => picture.evaluate((img: HTMLImageElement) => img.naturalWidth)).toBe(1);
+
   await page.getByRole("button", { name: "导入这本书", exact: true }).click();
   await expect(page).toHaveURL(/\/books\/[^/]+$/, { timeout: 60_000 });
   // EPUB 的封面在导入后写入；分章依据记在版本的整理选项里。
@@ -429,6 +435,11 @@ test("imports an EPUB, splits chapters by its table of contents and can switch t
   };
   expect(detail.book.coverKey).toBeTruthy();
   expect(detail.version.options.chapterSource).toBe("toc");
+
+  // 书页的插图由服务端按当前版本给出。
+  await page.getByRole("button", { name: "第1章 起点", exact: true }).click();
+  await expect(picture).toHaveAttribute("src", new RegExp(`^/api/images/${bookId}/[^/]+/OEBPS/Images/pic\\.png$`));
+  await expect.poll(() => picture.evaluate((img: HTMLImageElement) => img.naturalWidth)).toBe(1);
 
   // 重新整理时再转换一次原稿 EPUB，分章依据沿用已保存的选项。
   await page.goto(`/books/${bookId}/reprocess`);

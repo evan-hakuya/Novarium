@@ -17,6 +17,7 @@ import { BookMetadataPanel } from "@/components/book-metadata";
 import { ItemText } from "@/components/number-review-panel";
 import { STEPS } from "@/components/process-options-form";
 import { Button, buttonVariants } from "@/components/ui/button";
+import { ImageSourceContext, serverImageSource } from "@/lib/epub-images";
 import { clearJustImported, peekJustImported } from "@/lib/import-notice";
 import { isAdvisory, itemKind, pendingOrders, reviewNumbers, type ReviewKind } from "@/lib/number-review";
 
@@ -67,6 +68,7 @@ function BookDetail({ bookId, data }: { bookId: string; data: BookDetailData }) 
   // 空章节与书库健康度一致：只有标题的作者公告不算。
   const empty = useMemo(() => chapters.filter((c) => c.byteLength === 0 && !c.notice).map((c) => c.order), [chapters]);
   const noted = useMemo(() => new Set([...pendingOrders(advisory), ...empty]), [advisory, empty]);
+  const images = useMemo(() => serverImageSource(bookId, version.id), [bookId, version.id]);
 
   return (
     <div className="flex flex-col gap-4">
@@ -149,7 +151,11 @@ function BookDetail({ bookId, data }: { bookId: string; data: BookDetailData }) 
         noted={noted}
         revealKey={reveal}
         revealTarget="list"
-        renderContent={(c) => <RemoteChapter bookId={bookId} order={c.order} />}
+        renderContent={(c) => (
+          <ImageSourceContext.Provider value={images}>
+            <RemoteChapter bookId={bookId} order={c.order} />
+          </ImageSourceContext.Provider>
+        )}
       />
     </div>
   );

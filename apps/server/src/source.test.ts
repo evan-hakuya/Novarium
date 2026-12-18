@@ -1,6 +1,9 @@
 import { eq } from "drizzle-orm";
 import { beforeEach, describe, expect, it } from "vitest";
+import { zip } from "../../../packages/core/src/test-helpers";
+import { MAX_IMAGE_BYTES } from "./epub-image";
 import * as schema from "./db/schema";
+import { originalKey } from "./storage/keys";
 import { addBook, createTestApp, ORIGIN, ownerCookieHeader } from "./test-app";
 
 // 书源契约测试：按 Legado 的方式使用导出的书源 JSON——
@@ -350,5 +353,61 @@ describe("书源", () => {
     await app.fetchApi(`/api/admin/tokens/${token.id}/revoke`, { method: "POST", headers: { cookie: ownerCookie } });
     expect((await app.fetchApi(importUrl)).status).toBe(404);
     expect((await app.fetchApi("/api/book-sources/nvr_wrong")).status).toBe(404);
+  });
+
+  describe("EPUB 插图", () => {
+    const id = "33333333-3333-4333-8333-333333333333";
+    const PNG = Uint8Array.from(atob("iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mP8z8BQDwAEhQGAhKmMIQAAAABJRU5ErkJggg=="), (ch) => ch.charCodeAt(0));
+    let versionId: string;
+
+    beforeEach(async () => {
+      await addBook(app.deps, id, "插图书", "某人", [
+        ["第1章 起点", '第1章 起点\n　　风。\n<img src="OEBPS/Images/图 1.png">\n\n<img src="https://x.test/b.jpg">\n　　雨。\n'],
+      ]);
+      versionId = (await app.deps.db.select().from(schema.books).where(eq(schema.books.id, id)).get())!.currentVersionId;
+      const svg = new TextEncoder().encode('<svg xmlns="http://www.w3.org/2000/svg"><script>alert(1)</script></svg>');
+      await app.deps.storage.put(originalKey(id), await zip({ mimetype: "application/epub+zip", "OEBPS/Images/图 1.png": PNG, "OEBPS/x.svg": svg }));
+    });
+
+    const image = (path: string, version = versionId) => app.fetchApi(`/api/images/${id}/${version}/${path}`);
+
+    it("书源正文把相对路径的插图行改写成完整地址，https 插图行不变；地址不需要访问令牌", async () => {
+      const headers = JSON.parse((await createToken("手机")).bookSource.header) as Record<string, string>;
+      const res = await app.fetchApi(`/api/source/books/${id}/chapters/0`, { headers });
+      const { content } = (await res.json()) as { content: string };
+      const url = `${ORIGIN}/api/images/${id}/${versionId}/OEBPS/Images/%E5%9B%BE%201.png`;
+      expect(content).toBe(`第1章 起点\n　　风。\n<img src="${url}">\n\n<img src="https://x.test/b.jpg">\n　　雨。\n`);
+
+      const img = await app.fetchApi(url);
+      expect(img.status).toBe(200);
+      expect(img.headers.get("content-type")).toBe("image/png");
+      expect(img.headers.get("x-content-type-options")).toBe("nosniff");
+      expect(new Uint8Array(await img.arrayBuffer())).toEqual(PNG);
+    });
+
+    it("不存在的条目、非图片（svg）、旧版本、坏编码和 TXT 原稿都返回 404", async () => {
+      expect((await image("OEBPS/none.png")).status).toBe(404);
+      expect((await image("OEBPS/x.svg")).status).toBe(404);
+      expect((await image("OEBPS/Images/%E5%9B%BE%201.png", crypto.randomUUID())).status).toBe(404);
+      expect((await image("OEBPS/%E0%A4%A.png")).status).toBe(404);
+      expect((await image("OEBPS/Images/%E5%9B%BE%201.png", "not-a-uuid")).status).toBe(404);
+      await app.deps.storage.put(originalKey(id), new TextEncoder().encode("第1章\n纯文本原稿"));
+      expect((await image("OEBPS/Images/%E5%9B%BE%201.png")).status).toBe(404);
+    });
+
+    it("拒绝解压后超过上限的条目", async () => {
+      const big = new Uint8Array(MAX_IMAGE_BYTES + 1);
+      big.set(PNG);
+      await app.deps.storage.put(originalKey(id), await zip({ "big.png": big, "ok.png": PNG }));
+      expect((await image("big.png")).status).toBe(404);
+      expect((await image("ok.png")).status).toBe(200);
+    });
+
+    it("下载整理稿时去掉相对路径的插图行", async () => {
+      const res = await app.fetchApi(`/api/admin/books/${id}/text`, { headers: { cookie: ownerCookie } });
+      const text = await res.text();
+      expect(text).not.toContain("OEBPS");
+      expect(text).toContain('　　风。\n\n<img src="https://x.test/b.jpg">\n　　雨。');
+    });
   });
 });

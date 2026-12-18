@@ -1,10 +1,15 @@
 import { Hono } from "hono";
 import { desc, eq, or, sql } from "drizzle-orm";
+import { imageLinePath } from "@novarium/core/image-line";
+import { ZipError } from "@novarium/core/zip";
 import { formatWordCount } from "@novarium/core/word-count";
 import type { AppDeps } from "./app";
 import { readChapter } from "./books";
 import { bookTags, books, chapters, versions } from "./db/schema";
-import { serveCover } from "./metadata";
+import { readEpubEntry } from "./epub-image";
+import { serveCover, sniffImageType } from "./metadata";
+import { currentOriginalKey, isUuid } from "./storage/keys";
+import { publicOrigin } from "./tokens";
 
 type Env = { Variables: { deps: AppDeps } };
 
@@ -14,6 +19,8 @@ export const SOURCE_BASE = "/api/source";
 export const IMPORT_BASE = "/api/book-sources";
 /** 封面地址的路径前缀，后接书 ID 与封面上传 ID（见 ADR 0005）。 */
 export const COVER_BASE = "/api/covers";
+/** EPUB 插图地址的路径前缀，后接书 ID、版本 ID 与插图在 EPUB 内的路径（ADR 0010）。 */
+export const IMAGE_BASE = "/api/images";
 const SEARCH_PAGE_SIZE = 20;
 
 const bookUrl = (id: string) => `${SOURCE_BASE}/books/${id}`;
@@ -96,6 +103,22 @@ export function buildBookSource({
       content: "$.content",
     },
   };
+}
+
+/** 插图地址：路径逐段编码，保留斜杠。 */
+export const imageUrl = (bookId: string, versionId: string, path: string) =>
+  `${IMAGE_BASE}/${bookId}/${versionId}/${path.split("/").map(encodeURIComponent).join("/")}`;
+
+/** 把正文里的 EPUB 插图行改写成带完整地址的 <img>，阅读客户端据此显示插图。其他行（含 TXT 的 https 插图）不变。 */
+export function rewriteImageLines(content: string, origin: string, bookId: string, versionId: string): string {
+  if (!content.includes("<img ")) return content;
+  return content
+    .split("\n")
+    .map((line) => {
+      const path = imageLinePath(line);
+      return path === null ? line : `<img src="${origin}${imageUrl(bookId, versionId, path)}">`;
+    })
+    .join("\n");
 }
 
 /** Legado 的分类字段：多个值用英文逗号分隔。值里的英文逗号换成中文逗号，避免被拆开；重复的值只保留一次。 */
@@ -246,7 +269,8 @@ export function createSourceRoutes() {
     const result = await readChapter(c.get("deps"), c.req.param("bookId"), c.req.param("order"));
     if (result === "not_found") return c.json({ error: "not_found" }, 404);
     if (result === "text_missing") return c.json({ error: "version_text_missing" }, 500);
-    return c.json({ title: result.title, content: result.content });
+    const content = rewriteImageLines(result.content, publicOrigin(c), c.req.param("bookId"), result.versionId);
+    return c.json({ title: result.title, content });
   });
 
   return app;
@@ -264,6 +288,52 @@ export function createCoverRoutes() {
     const book = await db.select({ coverKey: books.coverKey }).from(books).where(eq(books.id, bookId)).get();
     if (!book?.coverKey || book.coverKey.split("/").pop() !== uploadId) return c.json({ error: "not_found" }, 404);
     return serveCover(c.get("deps"), bookId);
+  });
+  return app;
+}
+
+/**
+ * EPUB 插图，不需要访问令牌，理由同封面：地址里的版本 ID 是随机 UUID，只有它是书的当前版本时才返回图片。
+ * 只返回 jpeg/png/gif/webp；svg 能带脚本，不返回。
+ */
+export function createImageRoutes() {
+  const app = new Hono<Env>();
+  app.get("/:bookId/:versionId/*", async (c) => {
+    const { bookId, versionId } = c.req.param();
+    const notFound = () => c.json({ error: "not_found" }, 404);
+    if (!isUuid(bookId) || !isUuid(versionId)) return notFound();
+    const prefix = `${IMAGE_BASE}/${bookId}/${versionId}/`;
+    const raw = new URL(c.req.url).pathname;
+    if (!raw.startsWith(prefix)) return notFound();
+    let path: string;
+    try {
+      path = raw.slice(prefix.length).split("/").map(decodeURIComponent).join("/");
+    } catch {
+      return notFound();
+    }
+    const { db, storage } = c.get("deps");
+    const book = await db
+      .select({ id: books.id, originalKey: books.originalKey, currentVersionId: books.currentVersionId })
+      .from(books)
+      .where(eq(books.id, bookId))
+      .get();
+    if (!book || book.currentVersionId !== versionId) return notFound();
+    let bytes: Uint8Array | null;
+    try {
+      bytes = await readEpubEntry(storage, currentOriginalKey(book), path);
+    } catch (error) {
+      if (error instanceof ZipError) return notFound();
+      throw error;
+    }
+    const type = bytes && sniffImageType(bytes);
+    if (!bytes || !type) return notFound();
+    return new Response(bytes as Uint8Array<ArrayBuffer>, {
+      headers: {
+        "content-type": type,
+        "cache-control": "private, max-age=31536000, immutable",
+        "x-content-type-options": "nosniff",
+      },
+    });
   });
   return app;
 }

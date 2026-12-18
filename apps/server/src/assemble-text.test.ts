@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { assembleText, type AssembleChapter } from "./assemble-text";
+import { assembleText, dropImageLines, type AssembleChapter } from "./assemble-text";
 
 const encoder = new TextEncoder();
 
@@ -48,5 +48,22 @@ describe("assembleText", () => {
     const list = [at(src, "　　卷首语。\n", "第一卷 起", "第一卷 起"), at(src, "　　正文一。", "第1章 开端", "第一卷 起")];
     const out = await new Response(assembleText(streamOf(src, 4), "书名\n", list)).text();
     expect(out).toBe("书名\n\n第一卷 起\n\n　　卷首语。\n\n第1章 开端\n\n　　正文一。");
+  });
+});
+
+describe("dropImageLines", () => {
+  it("章末插图去掉后，下一章标题前仍有空行", async () => {
+    const src = '　　正文一。\n<img src="a.jpg">\n第2章 继续\n　　正文二。';
+    const list = [at(src, '　　正文一。\n<img src="a.jpg">\n', "第1章 开端"), at(src, "　　正文二。", "第2章 继续")];
+    const out = await new Response(dropImageLines(assembleText(streamOf(src, 3), "书名\n", list))).text();
+    expect(out).toBe("书名\n\n第1章 开端\n\n　　正文一。\n\n第2章 继续\n\n　　正文二。");
+  });
+
+  it("去掉相对路径的插图行，https 插图行和章间空行保留，不论怎么切块", async () => {
+    const src = '甲\n<img src="OEBPS/a.jpg">\n\n乙\n<img src="https://x.test/b.jpg">\n丙\n　　<img src="c.png">';
+    for (const size of [1, 3, 7, 1000]) {
+      const out = await new Response(dropImageLines(streamOf(src, size))).text();
+      expect(out, `size ${size}`).toBe('甲\n\n乙\n<img src="https://x.test/b.jpg">\n丙\n');
+    }
   });
 });
