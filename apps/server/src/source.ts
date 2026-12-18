@@ -1,6 +1,7 @@
 import { Hono } from "hono";
 import { desc, eq, or, sql } from "drizzle-orm";
 import { imageLinePath } from "@novarium/core/image-line";
+import { notesAsText } from "@novarium/core/note";
 import { ZipError } from "@novarium/core/zip";
 import { formatWordCount } from "@novarium/core/word-count";
 import type { AppDeps } from "./app";
@@ -269,7 +270,8 @@ export function createSourceRoutes() {
     const result = await readChapter(c.get("deps"), c.req.param("bookId"), c.req.param("order"));
     if (result === "not_found") return c.json({ error: "not_found" }, 404);
     if (result === "text_missing") return c.json({ error: "version_text_missing" }, 500);
-    const content = rewriteImageLines(result.content, publicOrigin(c), c.req.param("bookId"), result.versionId);
+    // shortcut: 注脚先写成文字，#366 改为按书源选项显示图标与注释面板
+    const content = notesAsText(rewriteImageLines(result.content, publicOrigin(c), c.req.param("bookId"), result.versionId));
     return c.json({ title: result.title, content });
   });
 

@@ -1,4 +1,4 @@
-import { imageLinePath, openZip } from "@novarium/core";
+import { imageLinePath, notesAsText, openZip } from "@novarium/core";
 import { createContext, useContext, useEffect, useMemo, useState, type ReactNode } from "react";
 
 /** 由 EPUB 内的路径取插图地址；取不到时为 null（ADR 0010）。 */
@@ -67,11 +67,14 @@ function EpubImage({ path, line, source }: { path: string; line: string; source:
 // 独占一行的插图行（含行尾换行）。
 const IMAGE_LINES = /^([^\S\n]*<img src="[^"\n]+">[^\S\n]*)(?:\n|$)/m;
 
-/** 把正文里的 EPUB 插图行换成图片，其他文字原样输出。没有插图来源时原样返回文字。 */
+/**
+ * 把正文里的 EPUB 插图行换成图片，其他文字原样输出。没有插图来源时原样返回文字。
+ * shortcut: 注脚先显示成「〔注：…〕」，#367 改为上标「注」与弹出注释。
+ */
 export function useWithImages(): (text: string) => ReactNode {
   const source = useContext(ImageSourceContext);
   return (text) => {
-    if (!source || !text.includes("<img ")) return text;
+    if (!source || !text.includes("<img ")) return notesAsText(text);
     const out: ReactNode[] = [];
     let rest = text;
     let plain = "";
@@ -80,14 +83,14 @@ export function useWithImages(): (text: string) => ReactNode {
       plain += rest.slice(0, m.index);
       if (path === null) plain += m[0];
       else {
-        if (plain) out.push(plain);
+        if (plain) out.push(notesAsText(plain));
         plain = "";
         out.push(<EpubImage key={out.length} path={path} line={m[0]} source={source} />);
       }
       rest = rest.slice(m.index + m[0].length);
     }
     plain += rest;
-    if (plain) out.push(plain);
+    if (plain) out.push(notesAsText(plain));
     return out;
   };
 }

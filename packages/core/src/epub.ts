@@ -108,6 +108,22 @@ function decodeXml(bytes: Uint8Array): string {
 
 type Item = string | { anchor: string };
 
+/** 注脚：`path#id` → 注释文字。 */
+type Notes = Map<string, string>;
+
+const classes = (a: Record<string, string>) => (a.class ?? "").split(/\s+/);
+const epubTypes = (a: Record<string, string>) => (a["epub:type"] ?? "").split(/\s+/);
+/** 正文里指向注释的链接：多看 `a.duokan-footnote`，EPUB3 `epub:type="noteref"`。 */
+const isNoteRef = (a: Record<string, string>) => classes(a).includes("duokan-footnote") || epubTypes(a).includes("noteref");
+const NOTE_TYPES = ["footnote", "footnotes", "endnote", "endnotes", "rearnote", "rearnotes"];
+/** 注释本身或注释列表：不当正文输出。 */
+const isNoteBlock = (a: Record<string, string>) =>
+  classes(a).some((c) => c === "duokan-footnote-content" || c === "duokan-footnote-item") ||
+  epubTypes(a).some((t) => NOTE_TYPES.includes(t));
+/** 一条注释（有 id，可被链接指向）。 */
+const isNoteItem = (a: Record<string, string>) =>
+  a.id !== undefined && (classes(a).includes("duokan-footnote-item") || epubTypes(a).some((t) => NOTE_TYPES.includes(t)));
+
 const HEADING = /^h[1-6]$/;
 const SKIPPED = new Set(["head", "script", "style"]);
 const BLOCK = new Set([
@@ -116,15 +132,41 @@ const BLOCK = new Set([
 ]);
 const TOKEN = /<!--[\s\S]*?-->|<!\[CDATA\[([\s\S]*?)\]\]>|<[!?][^>]*>|<(\/?)([a-zA-Z][\w:.-]*)([^>]*)>|([^<]+)/g;
 
+/** 收集一个文件里的注释文字，键为 `path#id`。注释里的尖括号换成全角，保证 `<note>` 标记不被截断。 */
+function collectNotes(html: string, path: string, notes: Notes) {
+  const open: { name: string; id: string; start: number; depth: number }[] = [];
+  for (const m of html.matchAll(TOKEN)) {
+    const [, , closing, rawName, rest] = m;
+    if (!rawName) continue;
+    const name = rawName.slice(rawName.lastIndexOf(":") + 1).toLowerCase();
+    if (rest.endsWith("/")) continue;
+    for (const o of open) if (o.name === name) o.depth += closing ? -1 : 1;
+    const done = open.findIndex((o) => o.depth === 0);
+    if (done >= 0) {
+      const o = open.splice(done, 1)[0]!;
+      const text = plainText(html.slice(o.start, m.index)).replace(/\s+/g, " ").replace(/</g, "＜").replace(/>/g, "＞").trim();
+      if (text) notes.set(`${path}#${o.id}`, text);
+    }
+    if (!closing && rest.includes("id")) {
+      const a = attrs(rest);
+      if (isNoteItem(a)) open.push({ name, id: a.id!, start: m.index! + m[0].length, depth: 1 });
+    }
+  }
+}
+
 /**
  * XHTML 转成行：标题标签与段落元素各成一行，标题内的 <br> 合成空格，插图单独一行。
  * anchors 中的 id 在所在元素之前输出成 { anchor }。
+ * 注脚链接在原位置写成 `<note>注释文字</note>`（标题里的去掉），注释列表本身不输出。
  */
-function xhtmlItems(html: string, path: string, anchors: Set<string>): Item[] {
+function xhtmlItems(html: string, path: string, anchors: Set<string>, notes?: Notes): Item[] {
   const items: Item[] = [];
   let line = "";
   let heading = 0;
   let skipped = 0;
+  // 正在跳过的注释列表（元素名与同名嵌套深度）与注脚链接（a 的嵌套深度）
+  let hidden: { name: string; depth: number } | null = null;
+  let inRef = 0;
   const flush = () => {
     const text = collapse(line);
     if (text) items.push(text);
@@ -133,18 +175,45 @@ function xhtmlItems(html: string, path: string, anchors: Set<string>): Item[] {
   for (const m of html.matchAll(TOKEN)) {
     const [, cdata, closing, rawName, rest, text] = m;
     if (text !== undefined || cdata !== undefined) {
-      if (!skipped) line += cdata ?? decodeEntities(text);
+      if (!skipped && !hidden && !inRef) line += cdata ?? decodeEntities(text);
       continue;
     }
     if (!rawName) continue;
     const name = rawName.slice(rawName.lastIndexOf(":") + 1).toLowerCase();
     const selfClosing = rest.endsWith("/");
+    if (hidden) {
+      if (name === hidden.name && !selfClosing) hidden.depth += closing ? -1 : 1;
+      if (hidden.depth === 0) hidden = null;
+      continue;
+    }
+    if (inRef) {
+      if (name === "a" && !selfClosing) inRef += closing ? -1 : 1;
+      continue;
+    }
     if (SKIPPED.has(name)) {
       if (closing) skipped = Math.max(0, skipped - 1);
       else if (!selfClosing) skipped++;
       continue;
     }
     if (skipped) continue;
+    if (notes && !closing && (name === "a" || rest.includes("class") || rest.includes("type"))) {
+      const a = attrs(rest);
+      if (isNoteBlock(a)) {
+        if (!selfClosing) {
+          if (!heading) flush();
+          hidden = { name, depth: 1 };
+        }
+        continue;
+      }
+      if (name === "a" && isNoteRef(a)) {
+        const href = a.href ?? "";
+        const target = href.startsWith("#") ? path : resolvePath(path, href);
+        const note = target !== null ? notes.get(`${target}#${fragmentOf(href)}`) : undefined;
+        if (note && !heading) line += `<note>${note}</note>`;
+        if (!selfClosing) inRef = 1;
+        continue;
+      }
+    }
     if (!closing && anchors.size && rest.includes("id")) {
       const id = attrs(rest).id;
       if (id !== undefined && anchors.has(id)) {
@@ -364,12 +433,20 @@ async function convert(bytes: Uint8Array, useToc: boolean): Promise<EpubManuscri
   const lines: string[] = [];
   const titleAt = new Map<number, "chapter" | "volume">();
   let imageCount = 0;
+  // 注释可能在章末，也可能在单独的注释文件里：先收集全部注释，再转换正文。
+  const htmls = new Map<string, string>();
+  const notes: Notes = new Map();
   for (const path of spine) {
     const html = await readText(path);
     if (html === null) throw new EpubError("broken", `EPUB 文件损坏：缺少正文文件 ${path}`);
+    htmls.set(path, html);
+    if (html.includes("footnote") || html.includes("endnote") || html.includes("rearnote")) collectNotes(html, path, notes);
+  }
+  for (const path of spine) {
+    const html = htmls.get(path)!;
     const entries = toc.filter((e) => e.path === path);
     const anchors = new Set(entries.map((e) => e.fragment).filter(Boolean));
-    const fileItems = xhtmlItems(html, path, anchors);
+    const fileItems = xhtmlItems(html, path, anchors, notes);
     const found = new Set(fileItems.flatMap((i) => (typeof i === "string" ? [] : [i.anchor])));
     let i = 0;
     const placed = new Set<string>();

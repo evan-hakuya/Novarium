@@ -424,6 +424,8 @@ test("imports an EPUB, splits chapters by its table of contents and can switch t
   await page.getByRole("button", { name: "第1章 起点", exact: true }).click();
   await expect(picture).toBeVisible();
   await expect.poll(() => picture.evaluate((img: HTMLImageElement) => img.naturalWidth)).toBe(1);
+  // 注脚在段内原位置，注释列表不进正文；预览先显示成文字（#365）。
+  await expect(page.getByText("风吹过山岗〔注：山岗：低矮的山。〕。")).toBeVisible();
 
   await page.getByRole("button", { name: "导入这本书", exact: true }).click();
   await expect(page).toHaveURL(/\/books\/[^/]+$/, { timeout: 60_000 });

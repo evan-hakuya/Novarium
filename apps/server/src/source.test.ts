@@ -362,7 +362,7 @@ describe("书源", () => {
 
     beforeEach(async () => {
       await addBook(app.deps, id, "插图书", "某人", [
-        ["第1章 起点", '第1章 起点\n　　风。\n<img src="OEBPS/Images/图 1.png">\n\n<img src="https://x.test/b.jpg">\n　　雨。\n'],
+        ["第1章 起点", '第1章 起点\n　　风。\n<img src="OEBPS/Images/图 1.png">\n\n<img src="https://x.test/b.jpg">\n　　雨<note>细雨</note>。\n'],
       ]);
       versionId = (await app.deps.db.select().from(schema.books).where(eq(schema.books.id, id)).get())!.currentVersionId;
       const svg = new TextEncoder().encode('<svg xmlns="http://www.w3.org/2000/svg"><script>alert(1)</script></svg>');
@@ -376,7 +376,7 @@ describe("书源", () => {
       const res = await app.fetchApi(`/api/source/books/${id}/chapters/0`, { headers });
       const { content } = (await res.json()) as { content: string };
       const url = `${ORIGIN}/api/images/${id}/${versionId}/OEBPS/Images/%E5%9B%BE%201.png`;
-      expect(content).toBe(`第1章 起点\n　　风。\n<img src="${url}">\n\n<img src="https://x.test/b.jpg">\n　　雨。\n`);
+      expect(content).toBe(`第1章 起点\n　　风。\n<img src="${url}">\n\n<img src="https://x.test/b.jpg">\n　　雨〔注：细雨〕。\n`);
 
       const img = await app.fetchApi(url);
       expect(img.status).toBe(200);
@@ -403,11 +403,11 @@ describe("书源", () => {
       expect((await image("ok.png")).status).toBe(200);
     });
 
-    it("下载整理稿时去掉相对路径的插图行", async () => {
+    it("下载整理稿时去掉相对路径的插图行，注脚写成文字", async () => {
       const res = await app.fetchApi(`/api/admin/books/${id}/text`, { headers: { cookie: ownerCookie } });
       const text = await res.text();
       expect(text).not.toContain("OEBPS");
-      expect(text).toContain('　　风。\n\n<img src="https://x.test/b.jpg">\n　　雨。');
+      expect(text).toContain('　　风。\n\n<img src="https://x.test/b.jpg">\n　　雨〔注：细雨〕。');
     });
   });
 });

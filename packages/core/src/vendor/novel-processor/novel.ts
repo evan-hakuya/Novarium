@@ -418,7 +418,8 @@ export const formatNovelText = async (text: string, opts: NovelFormatOptions): P
         continue;
       }
 
-      const previousLine = i > 0 ? processedLines[i - 1].trim() : "";
+      // 行尾的 EPUB 注脚 <note>…</note> 不算行末字符（#365）
+      const previousLine = i > 0 ? processedLines[i - 1].trim().replace(/(?:<note>[^<]*<\/note>)+$/, "") : "";
       const isChapterOrNumber =
         isTitleLine(currentLine, chapterUnit) || pureNumberRegex.test(currentLine) || !!opts.isExtraTitleLine?.(currentLine);
       const isSpecialStart = novelSectionHeaderRegex.test(currentLine) || specialStartRegex?.test(currentLine.trim()) || (opts.specialStart && previousLine.startsWith(opts.specialStart));

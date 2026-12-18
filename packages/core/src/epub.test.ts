@@ -168,6 +168,32 @@ describe("convertEpub", () => {
     ]);
   });
 
+  it("注脚：多看与 EPUB3 写成段内 <note>，注释列表不进正文；找不到注释、标题里的注脚去掉", async () => {
+    const ref = (href: string) => `<sup><a class="duokan-footnote" href="${href}"><img src="../Images/note.png"/></a></sup>`;
+    const book = await convertEpub(
+      await epub2({
+        "OEBPS/Text/c1b.xhtml": page(
+          `<p>卡哇伊${ref("#n1")}！评论席传来惊叹。</p><p>段末注脚${ref("#n2")}</p><p>没有注释${ref("#nx")}。</p>` +
+            `<p>跨文件<a epub:type="noteref" href="c2.xhtml#e1">1</a>。</p>` +
+            `<ol class="duokan-footnote-content"><li class="duokan-footnote-item" id="n1"><a href="#r1">日语，<b>好可爱</b>。</a></li>` +
+            `<li class="duokan-footnote-item" id="n2"><a href="#r2">a&lt;b&gt;</a></li></ol>`,
+        ),
+        "OEBPS/Text/c2.xhtml": page(
+          `<h2>第2章 归来${ref("c1b.xhtml#n1")}</h2><p>正文</p><aside epub:type="footnote" id="e1"><p>尾注<br/>两行</p></aside>`,
+        ),
+      }),
+    );
+    expect(book.text.split("\n").slice(7)).toEqual([
+      "卡哇伊<note>日语，好可爱。</note>！评论席传来惊叹。",
+      "段末注脚<note>a＜b＞</note>",
+      "没有注释。",
+      "跨文件<note>尾注 两行</note>。",
+      "第2章 归来",
+      "正文",
+    ]);
+    expect(book.images).toBe(1);
+  });
+
   it("nav 没有可用目录时改用 NCX", async () => {
     const book = await convertEpub(
       await epub2({
