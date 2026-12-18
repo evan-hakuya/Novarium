@@ -9,9 +9,11 @@ type Scope = Parameters<AiReview["start"]>[0];
  * 章节异常面板右上的 AI 复核操作：复核可疑行（主要）、复核全部（次要）、进度与取消、撤销全部 AI 修正。
  * AI 未开启时不显示。
  */
-export function AiReviewToolbar({ ai, disabled }: { ai: AiReview; disabled?: boolean }) {
+export function AiReviewToolbar({ ai, disabled, byToc }: { ai: AiReview; disabled?: boolean; byToc?: boolean }) {
   const [scope, setScope] = useState<Scope | null>(null);
   if (!ai.available) return null;
+  // 按 EPUB 目录分章时标题已由目录定下（ADR 0010）。
+  if (byToc && !ai.progress) return <span className="text-xs text-muted-foreground">按 EPUB 目录分章，不做 AI 复核章节</span>;
   const description = scope ? ai.confirmText(scope) : null;
   if (scope && description === null) setScope(null);
   if (ai.progress) {

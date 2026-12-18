@@ -28,7 +28,7 @@ export function cleaningKey(options: ProcessOptions): string {
 }
 
 /** 按整理选项清洗解码后的文本：统一换行、去杂质与广告、整理段落和章节标题格式。 */
-export function cleanText(text: string, options: ProcessOptions): Promise<string> {
+export function cleanText(text: string, options: ProcessOptions, keep?: (line: string) => boolean): Promise<string> {
   const custom = customTitleMatcher(options.chapterPattern);
   const forcedTitles = forcedTitleLines(options);
   return formatNovelText(text, {
@@ -44,6 +44,9 @@ export function cleanText(text: string, options: ProcessOptions): Promise<string
     enableIndent: options.indent,
     specialStart: options.specialStart,
     // 本书正则命中的标题行与卷标题行不与正文合并，否则分章时找不到它们。疑似作者公告或标题的短行也不合并，留给 AI 判断。
-    isExtraTitleLine: (line) => isVolumeTitleLine(line) || !!custom?.(line) || forcedTitles.has(line.trim()) || isKeptShortLine(line),
+    // keep：EPUB 的目录标题行与插图行（ADR 0010）。
+    isExtraTitleLine: (line) =>
+      isVolumeTitleLine(line) || !!custom?.(line) || forcedTitles.has(line.trim()) || isKeptShortLine(line) || !!keep?.(line),
+    isProtectedLine: keep,
   });
 }

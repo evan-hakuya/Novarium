@@ -1,5 +1,6 @@
 import { expect, test, type Locator } from "@playwright/test";
 import { OWNER_PASSWORD } from "./env.ts";
+import { testEpub } from "./epub.ts";
 import { manuscript } from "./manuscript.ts";
 
 const CHAPTERS = 1200;
@@ -385,6 +386,83 @@ test("the book page downloads the original and the processed text", async ({ pag
   const processed = await read("下载整理稿");
   expect(processed.file).toBe("下载测试 - 某人.txt");
   expect(processed.text).toBe("下载测试\n作者：某人\n\n第一卷 风起\n\n第1章 开端\n\n　　风吹过山岗。\n\n第2章 继续\n\n　　雨落在城里。\n\n第二卷 云涌\n\n第3章 天明\n\n　　天终于亮了。");
+});
+
+test("imports an EPUB, splits chapters by its table of contents and can switch to rules (#359)", async ({ page }) => {
+  await login(page);
+  await page.goto("/import");
+  await page.locator("#file").setInputFiles({ name: "随便的文件名.epub", mimeType: "application/epub+zip", buffer: testEpub() });
+  // 书名、作者、简介取自 EPUB，不是文件名。
+  await expect(page.locator("#title")).toHaveValue("EPUB 测试书");
+  await expect(page.locator("#author")).toHaveValue("测试作者");
+  await expect(page.locator("#intro")).toHaveValue("一段测试简介。");
+
+  const source = page.getByRole("group", { name: "分章依据" });
+  const byToc = source.getByRole("button", { name: "EPUB 目录" });
+  const byRules = source.getByRole("button", { name: "规则识别" });
+  const notTitle = page.getByRole("button", { name: "第九章 这不是标题", exact: true });
+  await expect(page.getByText("2 章 · 1 卷 · 整理后")).toBeVisible({ timeout: 60_000 });
+  await expect(byToc).toHaveAttribute("aria-pressed", "true");
+  await expect(page.getByRole("button", { name: "第2章 旅途", exact: true })).toBeVisible();
+  await expect(notTitle).toHaveCount(0);
+  await page.getByText("整理选项").click();
+  await expect(page.getByText("按 EPUB 目录分章时不用章节正则", { exact: false })).toBeVisible();
+  const regex = page.locator("summary", { hasText: "章节正则（高级）" });
+  await expect(regex).toHaveCount(0);
+
+  await byRules.click();
+  await expect(page.getByText("3 章 · 1 卷 · 整理后")).toBeVisible({ timeout: 60_000 });
+  await expect(notTitle).toBeVisible();
+  await expect(regex).toBeVisible();
+
+  await byToc.click();
+  await expect(page.getByText("2 章 · 1 卷 · 整理后")).toBeVisible({ timeout: 60_000 });
+  await expect(notTitle).toHaveCount(0);
+
+  await page.getByRole("button", { name: "导入这本书", exact: true }).click();
+  await expect(page).toHaveURL(/\/books\/[^/]+$/, { timeout: 60_000 });
+  // EPUB 的封面在导入后写入；分章依据记在版本的整理选项里。
+  const bookId = new URL(page.url()).pathname.split("/").pop()!;
+  const detail = (await (await page.request.get(`/api/admin/books/${bookId}`)).json()) as {
+    book: { coverKey: string | null };
+    version: { options: { chapterSource: string } };
+  };
+  expect(detail.book.coverKey).toBeTruthy();
+  expect(detail.version.options.chapterSource).toBe("toc");
+
+  // 重新整理时再转换一次原稿 EPUB，分章依据沿用已保存的选项。
+  await page.goto(`/books/${bookId}/reprocess`);
+  await expect(page.getByText("当前 2 章 · 1 卷 → 新版本 2 章 · 1 卷", { exact: false })).toBeVisible({ timeout: 60_000 });
+  await expect(page.getByRole("group", { name: "分章依据" }).getByRole("button", { name: "EPUB 目录" })).toHaveAttribute("aria-pressed", "true");
+});
+
+test("batch import takes EPUB metadata; a one-entry TOC falls back to rules (#359)", async ({ page }) => {
+  await login(page);
+  await page.goto("/import");
+  await page.locator("#file").setInputFiles([
+    { name: "批量一.epub", mimeType: "application/epub+zip", buffer: testEpub({ title: "EPUB 批量书" }) },
+    { name: "批量二.txt", mimeType: "text/plain", buffer: Buffer.from("第1章 开端\n　　正文。\n\n第2章 结尾\n　　正文。") },
+  ]);
+  const item = page.getByRole("list", { name: "批量导入的书" }).getByRole("listitem", { name: "批量一.epub" });
+  await expect(item).toContainText("可导入", { timeout: 60_000 });
+  await expect(item.getByRole("textbox", { name: "书名：批量一.epub" })).toHaveValue("EPUB 批量书");
+  await page.getByRole("button", { name: /^导入全部可导入的/ }).click();
+  await expect(item).toContainText("已导入", { timeout: 60_000 });
+  const { books } = (await (await page.request.get("/api/admin/books")).json()) as { books: { id: string; title: string; coverKey: string | null }[] };
+  const book = books.find((b) => b.title === "EPUB 批量书")!;
+  expect(book.coverKey).toBeTruthy();
+  const detail = (await (await page.request.get(`/api/admin/books/${book.id}`)).json()) as { book: { author: string; intro: string } };
+  expect(detail.book).toMatchObject({ author: "测试作者", intro: "一段测试简介。" });
+
+  // 目录只有 1 项：分章依据锁在规则识别，并提示。
+  await page.goto("/import");
+  await page.locator("#file").setInputFiles({ name: "单项目录.epub", mimeType: "application/epub+zip", buffer: testEpub({ oneTocEntry: true, title: "单项目录" }) });
+  await expect(page.getByText("这本 EPUB 的目录不足 2 项，已改用规则识别。")).toBeVisible({ timeout: 60_000 });
+  const source = page.getByRole("group", { name: "分章依据" });
+  await expect(source.getByRole("button", { name: "规则识别" })).toHaveAttribute("aria-pressed", "true");
+  await expect(source.getByRole("button", { name: "EPUB 目录" })).toBeDisabled();
+  // 规则识别下第 2 章正文里像标题的行成为一章。
+  await expect(page.getByRole("button", { name: "第九章 这不是标题", exact: true })).toBeVisible();
 });
 
 test("volumes fold their chapters and unfold on a jump", async ({ page }) => {
@@ -1335,7 +1413,7 @@ test("imports several TXT files in one batch", async ({ page }) => {
   await page.locator("#file").setInputFiles(files);
 
   await expect(page.getByRole("heading", { name: "批量导入 2 本" })).toBeVisible();
-  await expect(page.getByText("封面.jpg：不是 TXT 文件")).toBeVisible();
+  await expect(page.getByText("封面.jpg：不是 TXT 或 EPUB 文件")).toBeVisible();
   const list = page.getByRole("list", { name: "批量导入的书" });
   const a = list.getByRole("listitem", { name: "批量甲.txt" });
   const b = list.getByRole("listitem", { name: "批量乙.txt" });

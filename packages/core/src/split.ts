@@ -34,6 +34,8 @@ export interface SplitOptions {
   lineOverrides?: readonly string[];
   /** 手动的正文修改：改过的行不交给 AI 复核（ADR 0008）。 */
   textEdits?: readonly TextEdit[];
+  /** 按 EPUB 目录分章（ADR 0010）：目录给出的标题行（行级修正 key）。有这一项时不按规则识别，行级修正仍然优先。 */
+  tocTitles?: readonly string[];
 }
 
 /** 第一个章节标题之前有正文时，这段正文作为一个章节，使用此标题。 */
@@ -151,6 +153,7 @@ export const isVolumeTitleLine = volumeMatcher(null);
  */
 /** 只按规则（不含行级修正）判断的标题行：行下标 → 章节或卷。 */
 function ruleTitleLines(lines: string[], options: SplitOptions): { kinds: Map<number, TitleKind>; demoted: number[] } {
+  if (options.tocTitles) return { kinds: new Map(), demoted: [] };
   // 一次整理里分章与找候选行各算一次，同一份正文只算一次（#235）。返回副本：调用方会修改 kinds。
   const hit = lastRuleTitles;
   if (
@@ -334,7 +337,9 @@ export function findCandidateLines(text: string, options: SplitOptions, chapters
 function chapterSegments(lines: string[], options: SplitOptions): Segment[] {
   const { kinds } = ruleTitleLines(lines, options);
   // 行级修正优先于规则：可以把正文行设为章节或卷，也可以把标题行设为正文。
-  const overrides = lineOverrideMap(options.lineOverrides);
+  // 按目录分章时只认手动修改：规则识别时留下的 AI 修正不再生效（ADR 0010）。
+  const own = options.tocTitles ? (options.lineOverrides ?? []).filter((key) => parseLineOverrideKey(key)?.manual) : options.lineOverrides;
+  const overrides = lineOverrideMap([...(options.tocTitles ?? []), ...(own ?? [])]);
   if (overrides.size > 0) {
     lineIds(lines).forEach((id, i) => {
       const kind = id ? overrides.get(id) : undefined;
@@ -385,8 +390,24 @@ function chapterSegments(lines: string[], options: SplitOptions): Segment[] {
  * 按所有者选择的修复调整正文，返回调整后的正文：先改写序号笔误章节标题中的序号，
  * 再调整乱序章节的位置（规则见 applyNumberFixes）。
  */
-export function applyNumberFixesToText(text: string, options: SplitOptions, fixes: readonly string[]): string {
+/** 同一位置的行 id 变了（标题改写、整章移动）时，目录标题行的 key 跟着改（ADR 0010）。 */
+function followIds(keys: readonly string[], from: readonly (string | null)[], to: readonly (string | null)[]): string[] {
+  const moved = new Map<string, string>();
+  from.forEach((id, i) => id && to[i] && id !== to[i] && moved.set(id, to[i]!));
+  return keys.map((key) => {
+    const bar = key.indexOf("|");
+    return `${key.slice(0, bar)}|${moved.get(key.slice(bar + 1)) ?? key.slice(bar + 1)}`;
+  });
+}
+
+/** 套用序号修复。按 EPUB 目录分章时同时返回跟着改过的目录标题行。 */
+export function applyNumberFixesToText(
+  text: string,
+  options: SplitOptions,
+  fixes: readonly string[],
+): { text: string; tocTitles?: readonly string[] } {
   const lines = text.split("\n");
+  const before = options.tocTitles ? lineIds(lines) : null;
   const asChapters = (segments: Segment[]) =>
     segments.map((s, i) => ({ order: i, title: s.title, number: s.number, volume: s.volume, volumeStart: s.volumeStart }));
   let segments = chapterSegments(lines, options);
@@ -399,9 +420,19 @@ export function applyNumberFixesToText(text: string, options: SplitOptions, fixe
     // 用函数替换：标题中的「$&」等不会被当作替换模式。
     lines[at] = lines[at]!.replace(a.title, () => next);
   }
-  if (typos.length > 0) segments = chapterSegments(lines, options);
+  let current = options;
+  if (typos.length > 0) {
+    // 改写后的标题行文字变了，目录标题行的 key 要跟过去，否则这一章找不到标题。
+    if (before) current = { ...options, tocTitles: followIds(options.tocTitles!, before, lineIds(lines)) };
+    segments = chapterSegments(lines, current);
+  }
   const order = applyNumberFixes(asChapters(segments), fixes);
-  return order.map((i) => lines.slice(segments[i]!.from, segments[i]!.to).join("\n")).join("\n");
+  const origin = order.flatMap((i) => Array.from({ length: segments[i]!.to - segments[i]!.from }, (_, k) => segments[i]!.from + k));
+  const out = origin.map((k) => lines[k]!);
+  if (!current.tocTitles) return { text: out.join("\n") };
+  // 整章移动会改变同文字行的出现次序。
+  const mid = lineIds(lines);
+  return { text: out.join("\n"), tocTitles: followIds(current.tocTitles, origin.map((k) => mid[k]!), lineIds(out)) };
 }
 
 /**

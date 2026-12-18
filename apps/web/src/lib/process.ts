@@ -9,6 +9,8 @@ export interface ProcessedVersion {
   candidates: CandidateLine[];
   /** 失效的手动修改（ADR 0008）。 */
   orphans: VersionDraft["orphans"];
+  /** EPUB 原稿的目录信息（ADR 0010）；TXT 为 null。 */
+  epub: VersionDraft["epub"];
 }
 
 /** Worker 脚本加载不到：多半是页面打开后部署了新版本，旧脚本已被替换。 */
@@ -53,7 +55,9 @@ export function createProcessWorker() {
       const data = event.data;
       const job = running;
       running = null;
-      if (data.ok) job?.resolve({ text: new Uint8Array(data.text), chapters: data.chapters, candidates: data.candidates, orphans: data.orphans });
+      if (data.ok) {
+        job?.resolve({ text: new Uint8Array(data.text), chapters: data.chapters, candidates: data.candidates, orphans: data.orphans, epub: data.epub });
+      }
       else job?.reject(new Error(data.error));
       const next = queued;
       queued = null;

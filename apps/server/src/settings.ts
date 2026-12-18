@@ -19,6 +19,7 @@ export async function getDefaultProcessOptions(db: AppDeps["db"]): Promise<Proce
 const BOOK_ONLY = {
   chapterPattern: null,
   chapterPatternMode: "extend" as const,
+  chapterSource: "toc" as const,
   numberFixes: [],
   numberIgnores: [],
   lineOverrides: [],

@@ -249,14 +249,15 @@ export const stripAdLines = (text: string): string => {
 
 // 合并同章重复标题：相邻（"同章标题 / 同章标题"）或隔一行（"同章标题 / 单行 / 同章标题"）两种形态，
 // 删除多余行，保留较长（更完整）的标题，等长留靠前者。在"去空行后"的序列上判断（忽略空行），贪心吸收链式重复。
-export const collapseDuplicateChapterTitles = (lines: string[]): string[] => {
+// Novarium 本地补充：protect 命中的行（EPUB 的目录标题行与插图行，ADR 0010）不删除。
+export const collapseDuplicateChapterTitles = (lines: string[], protect?: (line: string) => boolean): string[] => {
   const unit = detectChapterUnit(lines);
   const nonEmpty = lines.map((l, i) => ({ l, i })).filter(({ l }) => l.trim());
   const drop = new Set<number>();
   // 将 from..to（含）之间所有原始行索引加入 drop，但跳过 except
   const dropRange = (from: number, to: number, except: number) => {
     for (let k = from; k <= to; k++) {
-      if (k !== except) drop.add(k);
+      if (k !== except && !protect?.(lines[k])) drop.add(k);
     }
   };
   let p = 0;
@@ -335,6 +336,8 @@ export interface NovelFormatOptions {
   specialStart: string;
   /** Novarium 本地补充：本书章节正则命中的行，与内置标题一样独立成段，不与前后行合并。 */
   isExtraTitleLine?: (line: string) => boolean;
+  /** Novarium 本地补充：合并重复章节标题时不删除的行。 */
+  isProtectedLine?: (line: string) => boolean;
 }
 
 // 小说文本处理主管线（繁简转换在调用方完成后传入）：规范化 → 清杂质 → 半角 → 章节标记/分割/筛选/行尾数字 → 智能分段 → 行级去冗余 → 智能排版/压缩换行。
@@ -388,7 +391,7 @@ export const formatNovelText = async (text: string, opts: NovelFormatOptions): P
   }
 
   // 合并重复章节标题（噪声/分隔符处理已并入 smart 循环，非 smart 分支单独处理）
-  const prepared = opts.mergeDuplicateChapterTitles ? collapseDuplicateChapterTitles(lines) : lines;
+  const prepared = opts.mergeDuplicateChapterTitles ? collapseDuplicateChapterTitles(lines, opts.isProtectedLine) : lines;
 
   // 删除相邻重复行
   const processedLines = opts.removeDuplicateLines ? dedupeAdjacentLines(prepared) : prepared;

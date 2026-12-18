@@ -83,7 +83,7 @@ export function BooksPage() {
         <Card>
           <CardHeader>
             <CardTitle>书库还是空的</CardTitle>
-            <CardDescription>点「导入」上传第一本 TXT。</CardDescription>
+            <CardDescription>点「导入」上传第一本 TXT 或 EPUB。</CardDescription>
           </CardHeader>
         </Card>
       )}
