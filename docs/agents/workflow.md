@@ -6,7 +6,7 @@ GitHub enforces this. A ruleset on `main` requires a PR and requires the `check`
 
 ## Steps
 
-1. **Branch.** `git switch main && git pull`, then `git switch -c codex/<issue>-<slug>` (no issue: `codex/<slug>`).
+1. **Branch.** `git switch main && git pull`, then `git switch -c codex/<issue>-<slug>` (no issue: `codex/<slug>`). A visible UI change needs the owner's OK on a preview first (`ui-preview.md`).
 2. **Build.** Write tests with the code. Keep temporary files in `/tmp/novarium-tickets/`, never in the repo. Done when `pnpm typecheck` and `pnpm test` pass locally.
 3. **Verify behaviour.** Done when the evidence for every acceptance criterion is in hand.
    - **E2E first.** Repeatable owner UI checks go in `apps/web/e2e/*.e2e.ts` (Playwright). Extend the existing spec when a change touches import or preview. `pnpm --filter @novarium/web e2e` builds the web app and starts its own server on port 8788 with a fresh data directory; CI runs it as the `e2e` job.

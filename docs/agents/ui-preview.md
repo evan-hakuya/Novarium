@@ -1,0 +1,38 @@
+# UI preview gate
+
+A change to how the owner-facing UI looks or behaves is agreed on a preview before any code is written. A round in a preview takes a minute; a round after deploy takes a whole PR cycle.
+
+## When the gate applies
+
+- **Applies:** new or changed layout, copy, colour, component, control or interaction; moving something; adding or removing a visible element. The owner's wording does not matter ("调整一下", "优化", "感觉不对" all count).
+- **Skips:** bug fixes that restore the intended look (misalignment, overflow, blank space), and changes the owner has already described down to the exact element and text. Say in one line that you are skipping the preview and why.
+- When unsure, preview.
+
+## Steps
+
+1. **Inspect.** Read the component and the data it renders (API types, server route) so the preview shows real states, not guesses. Done when you can list every state the screen has (empty, unconfigured, loading, error, long text, phone).
+2. **Preview.** Build the harness below. Done when the owner can open one URL and see, per state, the current screen next to the proposal.
+   - **Owner unsure what they want** (vague request, "我也不确定"): show 2–3 distinct options side by side, not one guess. Name each option by what differs.
+   - Show light and dark, desktop and 390 px phone. Look at the screenshots yourself before sending.
+   - Mark changes on the proposal: green outline for new, amber for changed, none for kept.
+3. **Iterate.** Each round of feedback changes the preview only. Record each decision in `/tmp/novarium-tickets/design/<slug>/meta.json` (`versions[]` with the feedback that caused each version, `decisions[]`, and `dataModel[]` facts with their source file). Done when the owner says OK to a specific version.
+4. **Implement.** Open the issue with the approved decisions, then follow `workflow.md`. A visible deviation from the approved preview goes back to step 3.
+5. **Verify.** Before opening the PR, screenshot the real page in the same states and viewports (an `apps/web/e2e/zz-*.e2e.ts` script, moved to `/tmp/novarium-tickets/trash/` afterwards) and compare with the approved preview. Report every difference: promised changes present, nothing else moved. Put the screenshots in the PR evidence.
+6. **Clean up.** Move the preview files to `/tmp/novarium-tickets/design/<slug>/` and stop the preview server.
+
+## Harness
+
+`apps/web/preview/` is git-ignored. Put `<slug>.html` and `<slug>.tsx` there and run `npx vite --port 5179 --strictPort --host 127.0.0.1` in `apps/web`; open `http://127.0.0.1:5179/preview/<slug>.html`. Vite serves any HTML file, so no config change is needed, and the page uses the real `@/` components and `@/index.css`.
+
+- **Current screen:** render the real component. Seed its queries so it needs no backend:
+
+  ```tsx
+  const client = new QueryClient({ defaultOptions: { queries: { staleTime: Infinity, retry: false } } });
+  client.setQueryData(aiStatusQueryKey, status);
+  <QueryClientProvider client={client}><AiSettingsCard /></QueryClientProvider>
+  ```
+
+- **Proposal:** a copy of the component in the preview file, edited, taking the state as props. Reuse `components/ui/*`; never restyle by hand what a house component already does.
+- **Options:** one proposal component per option, rendered side by side, or behind a `Segmented` switcher when they are wide.
+- **Theme:** a `Segmented` bound to `useTheme` (`lib/theme.ts`) in a sticky top bar; `?theme=dark|light` sets the start value for screenshots.
+- Typecheck with `npx tsc --noEmit -p .` in `apps/web`; screenshot with `@playwright/test`'s `chromium` from a script under `/tmp/novarium-tickets/`. Radix tooltips close on scroll: scroll, then hover, then take a full-page shot.
