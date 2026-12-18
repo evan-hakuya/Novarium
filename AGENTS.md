@@ -36,6 +36,10 @@ Before and after changing a chapter rule, run the sample eval and compare with i
 
 Rounds of `/impeccable critique`: screenshots, assessment templates and snapshots are in `docs/agents/critique.md`.
 
+### UI changes
+
+Before writing code that changes how the UI looks or behaves, get the owner's OK on a design preview of real components. Gate, harness and verify step: `docs/agents/ui-preview.md`.
+
 ## Workflow
 
 Every change goes branch → Conventional Commit → PR → review → squash merge → deploy; `main` only receives squash merges, which keeps its commits Verified. A review subagent checks each PR against `CODING_STANDARDS.md`; the agent then merges and deploys its own PRs. Follow the steps in `docs/agents/workflow.md` for any code or doc change.

@@ -9,6 +9,8 @@ data/
 test-results/
 playwright-report/
 .DS_Store
+# UI 预览页只在讨论设计时用，定稿后移到 /tmp（docs/agents/ui-preview.md）。
+apps/web/preview/
 .impeccable/config.local.json
 .impeccable/hook.cache.json
 # 评审快照与 live 会话只在本机有用；ignore.md 是评审排除项，要提交。
