@@ -1,4 +1,4 @@
-import { Fragment, useEffect, useId, useMemo, useRef, useState } from "react";
+import { Fragment, useEffect, useId, useMemo, useRef, useState, type ReactNode } from "react";
 import { ChevronDownIcon, ChevronUpIcon, ListIcon, SearchIcon, XIcon } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { ConfirmDialog } from "@/components/ui/dialog";
@@ -22,8 +22,11 @@ export function TextSearch({
   textOf,
   onJump,
   replace,
+  before,
 }: {
   chapters: readonly { order: number; title: string }[];
+  /** 放在搜索框前面，与它同一行（如搜索范围切换，#356）。 */
+  before?: ReactNode;
   /** 传入稳定的函数，否则每次渲染都会重新搜索。 */
   textOf: (order: number) => string;
   /** keepFocus：从「上一处 / 下一处」或「替换并查找下一个」跳转，焦点留在按钮上。 */
@@ -191,6 +194,7 @@ export function TextSearch({
             setOpen(true);
           }}
         >
+          {before}
           <Input
             type="search"
             aria-label="搜索章节标题和正文"
