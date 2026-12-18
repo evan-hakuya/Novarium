@@ -38,7 +38,7 @@ Rounds of `/impeccable critique`: screenshots, assessment templates and snapshot
 
 ### UI changes
 
-Before writing code that changes how the UI looks or behaves, get the owner's OK on a preview of real components. Gate, harness and verify step: `docs/agents/ui-preview.md`.
+Before writing code that changes how the UI looks or behaves, get the owner's OK on a design preview of real components. Gate, harness and verify step: `docs/agents/ui-preview.md`.
 
 ## Workflow
 
