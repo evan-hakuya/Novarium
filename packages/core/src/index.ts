@@ -14,6 +14,8 @@ export {
 } from "./options";
 export { addTextEdit, addTextEdits, applyReplaceRules, applyTextEdits, setLineKind } from "./edits";
 export { decodeManuscript } from "./decode";
+export { convertEpub, EpubError, type EpubManuscript, type EpubTitleLine } from "./epub";
+export { findCentralDirectory, inflateEntry, localHeaderLength, parseCentralDirectory, ZIP_TAIL_SIZE, ZipError, type ZipEntry } from "./zip";
 export { manuscriptHead } from "./head";
 export * from "./line-review";
 export { NOTICE_WORDS } from "./notice-words";
