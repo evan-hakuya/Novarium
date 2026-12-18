@@ -15,6 +15,8 @@ import { STEPS } from "@/components/process-options-form";
 import { TextSearch } from "@/components/text-search";
 import type { MenuAction } from "@/components/row-menu";
 import { Button } from "@/components/ui/button";
+import { Segmented } from "@/components/ui/segmented";
+import { Tip } from "@/components/ui/tooltip";
 import { cn } from "@/lib/utils";
 import { useBarHeight } from "@/lib/phone-bar";
 import { Dialog, DialogContent, DialogDescription, DialogTitle } from "@/components/ui/dialog";
@@ -286,6 +288,12 @@ export function PreviewBrowser({
   /** 跳转目标；seam 为真时正文对照前后文（从章节序号异常跳来，#327）。 */
   const [target, setTarget] = useState<{ order: number; line?: string | { start: number; end: number }; open?: boolean; keepFocus?: boolean; seam?: boolean }>();
   const textOf = useCallback((order: number) => chapterText(version.text, version.chapters[order]!), [version]);
+  // 搜索范围：全书，或只搜当前选中的章（#356）；跟着选中的章走，换章后按原搜索词重新查找。
+  const [searchScope, setSearchScope] = useState<"book" | "chapter">("book");
+  const scopedChapters = useMemo(
+    () => (searchScope === "book" ? version.chapters : version.chapters.filter((c) => c.order === selected)),
+    [searchScope, version.chapters, selected],
+  );
   // 编辑模式下正常显示整章，对照只用于阅读。
   const seamAt = (order: number) => !editing && target?.seam === true && target.order === order;
   const openSeam = (order: number) => {
@@ -597,8 +605,30 @@ export function PreviewBrowser({
         {/* 手机上搜索独占一行，不和编辑开关挤在一起；编辑时宽屏拆进工具栏，替换栏占第二行（#255）。 */}
         <div className={cn("min-w-0 flex-1 max-md:basis-full", editing && "md:contents")}>
           <TextSearch
-            chapters={version.chapters}
+            chapters={scopedChapters}
             textOf={textOf}
+            scope={searchScope === "chapter" ? String(selected) : "*"}
+            before={
+              <span className="shrink-0">
+                <Segmented
+                  label="搜索范围"
+                  options={[
+                    { value: "book", label: "全书" },
+                    // 悬停「本章」写明是哪一章。
+                    {
+                      value: "chapter",
+                      label: (
+                        <Tip text={`本章：${version.chapters[selected]?.title ?? ""}`}>
+                          <span>本章</span>
+                        </Tip>
+                      ),
+                    },
+                  ]}
+                  value={searchScope}
+                  onChange={setSearchScope}
+                />
+              </span>
+            }
             onJump={(hit, keepFocus) => {
               setSelected(hit.order);
               setTarget({ order: hit.order, line: hit.kind === "body" ? { start: hit.start, end: hit.end } : undefined, open: true, keepFocus });
@@ -617,7 +647,7 @@ export function PreviewBrowser({
                     // 一次性：每处各记一条正文修改，一步撤销（#254）。
                     onReplaceAll: (query, replacement) =>
                       apply(
-                        replaceAll(options, version, query, replacement),
+                        replaceAll(options, version, query, replacement, searchScope === "chapter" ? selected : undefined),
                         replacement ? `已全部替换「${query}」为「${replacement}」` : `已全部删除「${query}」`,
                       ),
                   }

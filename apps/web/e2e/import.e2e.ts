@@ -595,6 +595,37 @@ test("jumping from a numbering anomaly shows the neighbouring chapters around it
   await expect(toggle).toHaveCount(0);
 });
 
+test("search can be scoped to the current chapter, and replace-all follows the scope (#356)", async ({ page }) => {
+  const text = ["第一章 起", "　　他推开柴门。", "第二章 承", "　　他关上木门。", "第三章 转", "　　门外有人。"].join("\n");
+  await login(page);
+  await page.goto("/import");
+  await page.locator("#file").setInputFiles({ name: "本章搜索.txt", mimeType: "text/plain", buffer: Buffer.from(text) });
+  await expect(page.getByText("3 章 · 整理后")).toBeVisible({ timeout: 60_000 });
+  const search = page.getByRole("searchbox", { name: "搜索章节标题和正文" });
+  const scope = page.getByRole("group", { name: "搜索范围" });
+  const found = (n: number) => page.getByText(`找到 ${n} 处`).filter({ visible: true });
+  await search.fill("门");
+  await page.getByRole("button", { name: "搜索", exact: true }).click();
+  await expect(found(3)).toBeVisible();
+  // 选第二章，切到「本章」：按原搜索词只在这一章里重新查找。
+  await page.keyboard.press("Escape");
+  await page.locator("ol button[data-order='1']").click();
+  await scope.getByRole("button", { name: "本章" }).click();
+  await expect(found(1)).toBeVisible();
+
+  // 编辑模式：「全部替换」也只换这一章。
+  await editToggle(page).click();
+  await page.getByRole("textbox", { name: "替换为" }).fill("窗");
+  await page.getByRole("button", { name: "全部替换（1 处）" }).click();
+  await expect(page.getByRole("status", { name: "编辑状态" }).filter({ visible: true })).toHaveText("已全部替换「门」为「窗」", { timeout: 30_000 });
+  await expect(page.locator("article").getByText("他关上木窗。")).toBeVisible();
+  // 回到「全书」：另外两章的「门」还在。
+  await scope.getByRole("button", { name: "全书" }).click();
+  await expect(found(2)).toBeVisible({ timeout: 30_000 });
+  // 换了范围，同一对词可以再全部替换。
+  await expect(page.getByRole("button", { name: "全部替换（2 处）" })).toBeEnabled();
+});
+
 test("expanding a long folded middle in the compare view keeps the page height (#352)", async ({ page }) => {
   const paras = (tag: string, n: number) => Array.from({ length: n }, (_, i) => `　　${tag}${i + 1}。`);
   const text = ["第一章 起", ...paras("甲", 8), "第二章 承", ...paras("乙", 300), "第二章 转", ...paras("丙", 8), "第三章 合", ...paras("丁", 2)].join("\n");

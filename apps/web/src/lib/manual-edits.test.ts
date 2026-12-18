@@ -58,6 +58,16 @@ describe("undo, redo and the manual edits tab", () => {
     expect(renamed.chapters.map((c) => c.title)).toEqual(["第一章 甲", "第二章 丙"]);
   });
 
+  it("replaceAll scoped to one chapter leaves the others alone, titles included (#356)", async () => {
+    const v = await version();
+    // 两章都有同样的一行「好。」：只换第二章那一行（全书第 2 次出现）。
+    const scoped = await version(replaceAll(DEFAULT_PROCESS_OPTIONS, v, "好", "妙", v.chapters[1]!.order)!);
+    const body = (c: (typeof scoped.chapters)[number]) => chapterText(scoped.text, c).split("\n").map((l) => l.trim()).filter(Boolean);
+    expect(scoped.chapters.map(body)).toEqual([["好。"], ["妙。", "又一段。"]]);
+    const titles = await version(replaceAll(DEFAULT_PROCESS_OPTIONS, v, "章", "回", v.chapters[0]!.order)!);
+    expect(titles.chapters.map((c) => c.title)).toEqual(["第一回 甲", "第二章 乙"]);
+  });
+
   it("undo/redo a split-and-set pair as one step, keeping a later AI fix; entries list and jump", async () => {
     const v = await version();
     const step1 = setSelectionKind(DEFAULT_PROCESS_OPTIONS, v, v.chapters[1]!, "又一段。", 0, 1, 4, "chapter")!;

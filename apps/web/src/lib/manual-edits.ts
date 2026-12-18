@@ -136,12 +136,14 @@ export function replaceHit(
  * 查找替换的「全部替换」：把搜索能找到的每一行（章节正文与章节标题）各记成一条正文修改，标题按重命名记录。
  * 一次性操作，不记替换规则，所以不会让已有的手动修改失效（#254）。没有标题行的章节（如前言）的标题不换。
  * 从全书末尾往前记：前面的行没动过，每条按原文的「第 N 次出现」定位都准。达到上限时返回 null，一处也不记。
+ * onlyChapter 是章节序号时只换这一章（搜索范围为「本章」，#356）。
  */
 export function replaceAll(
   options: ProcessOptions,
   version: Pick<ProcessedVersion, "text" | "chapters">,
   query: string,
   replacement: string,
+  onlyChapter?: number,
 ): ProcessOptions | null {
   const text = decoder.decode(version.text);
   const trimmed = text.split("\n").map((l) => l.trim());
@@ -151,6 +153,7 @@ export function replaceAll(
   for (const chapter of version.chapters) {
     // 本章正文第一行在全书中的行号：数 byteOffset 之前的换行（UTF-8 中换行字节不会出现在多字节字符里）。
     for (; pos < chapter.byteOffset; pos++) if (version.text[pos] === 10) newlines++;
+    if (onlyChapter !== undefined && chapter.order !== onlyChapter) continue;
     chapterText(version.text, chapter)
       .split("\n")
       .forEach((l, j) => l.includes(query) && targets.set(newlines + j, undefined));
