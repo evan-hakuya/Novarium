@@ -168,6 +168,50 @@ describe("convertEpub", () => {
     ]);
   });
 
+  it("注脚：多看与 EPUB3 写成段内 <note>，注释列表不进正文；找不到注释、标题里的注脚去掉", async () => {
+    const ref = (href: string) => `<sup><a class="duokan-footnote" href="${href}"><img src="../Images/note.png"/></a></sup>`;
+    const book = await convertEpub(
+      await epub2({
+        "OEBPS/Text/c1b.xhtml": page(
+          `<p>石桥${ref("#n1")}在雾里。</p><p>段末注脚${ref("#n2")}</p><p>没有注释${ref("#nx")}。</p>` +
+            `<p>跨文件<a epub:type="noteref" href="c2.xhtml#e1">1</a>。</p>` +
+            `<ol class="duokan-footnote-content"><li class="duokan-footnote-item" id="n1"><a href="#r1">旧时的<b>拱桥</b>。</a></li>` +
+            `<li class="duokan-footnote-item" id="n2"><a href="#r2">a&lt;b&gt;</a></li></ol>`,
+        ),
+        "OEBPS/Text/c2.xhtml": page(
+          `<h2>第2章 归来${ref("c1b.xhtml#n1")}</h2><p>正文</p><aside epub:type="footnote" id="e1"><p>尾注<br/>两行</p></aside>`,
+        ),
+      }),
+    );
+    expect(book.text.split("\n").slice(7)).toEqual([
+      "石桥<note>旧时的拱桥。</note>在雾里。",
+      "段末注脚<note>a＜b＞</note>",
+      "没有注释。",
+      "跨文件<note>尾注 两行</note>。",
+      "第2章 归来",
+      "正文",
+    ]);
+    expect(book.images).toBe(1);
+  });
+
+  it("注脚：类型只写在外层的注释列表、行内注释元素、嵌套同名元素、返回链接", async () => {
+    const noteref = (id: string) => `<a epub:type="noteref" href="#${id}">*</a>`;
+    const book = await convertEpub(
+      await epub2({
+        "OEBPS/Text/c1b.xhtml": page(
+          `<p>甲${noteref("a1")}乙${noteref("a2")}丙${noteref("a3")}。</p>` +
+            `<p>行内<span epub:type="footnote" id="s1">不进正文</span>不拆段${noteref("s1")}。</p>` +
+            `<section epub:type="endnotes"><ol><li id="a1"><p><a href="#b1">1.</a> 外层带类型</p></li>` +
+            `<li id="a2"><aside><aside>嵌套</aside>之后</aside> ↩</li><li id="a3"><a href="#b3">↩</a></li></ol></section>`,
+        ),
+      }),
+    );
+    expect(book.text.split("\n").slice(7, 9)).toEqual([
+      "甲<note>外层带类型</note>乙<note>嵌套 之后</note>丙。",
+      "行内不拆段<note>不进正文</note>。",
+    ]);
+  });
+
   it("nav 没有可用目录时改用 NCX", async () => {
     const book = await convertEpub(
       await epub2({

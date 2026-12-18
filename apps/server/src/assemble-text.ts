@@ -1,4 +1,5 @@
 import { imageLinePath } from "@novarium/core/image-line";
+import { notesAsText } from "@novarium/core/note";
 
 /** 整理稿下载需要的章节字段，按阅读顺序排列，正文字节区间递增。 */
 export interface AssembleChapter {
@@ -65,10 +66,10 @@ export function assembleText(source: ReadableStream<Uint8Array>, head: string, c
 }
 
 /**
- * 去掉 EPUB 插图行：TXT 整理稿里它们只是看不了的路径（ADR 0010）。逐行处理，跨块的半行先缓存。
+ * 去掉 EPUB 插图行：TXT 整理稿里它们只是看不了的路径；注脚改写成「〔注：…〕」（ADR 0010）。逐行处理，跨块的半行先缓存。
  * 后面的空行保留：EPUB 正文没有空行，插图后的空行是章与章之间补的。
  */
-export function dropImageLines(source: ReadableStream<Uint8Array>): ReadableStream<Uint8Array> {
+export function toDownloadText(source: ReadableStream<Uint8Array>): ReadableStream<Uint8Array> {
   let rest = "";
   const keep = (line: string) => imageLinePath(line) === null;
   return source
@@ -79,10 +80,10 @@ export function dropImageLines(source: ReadableStream<Uint8Array>): ReadableStre
           const lines = (rest + chunk).split("\n");
           rest = lines.pop()!;
           const out = lines.filter(keep);
-          if (out.length) ctl.enqueue(out.map((l) => `${l}\n`).join(""));
+          if (out.length) ctl.enqueue(out.map((l) => `${notesAsText(l)}\n`).join(""));
         },
         flush(ctl) {
-          if (rest && keep(rest)) ctl.enqueue(rest);
+          if (rest && keep(rest)) ctl.enqueue(notesAsText(rest));
         },
       }),
     )

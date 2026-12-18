@@ -2,6 +2,7 @@
 import { chapterPattern, isChapterTitleLine, detectChapterUnit, pureNumberRegex, novelSectionHeaderRegex, specialLineStartRegex, numberStartRegex, punctuationEndRegex, numberEndRegex, CHAPTER_MARKERS } from "./regex";
 import { splitTextIntoLines, compressNewlines, normalizeNewlines, toHalfWidth, cleanLines, filterLines, splitParagraph, dedupeAdjacentLines, isSeparatorBar, escapeRegExp } from "./text";
 import { symbolNumber } from "../../number-symbols";
+import { TRAILING_NOTES } from "../../note";
 
 // 章节标题判定（标题正则 + 长度/标点约束）统一收在 utils/regex.ts 的 isChapterTitleLine
 const isTitleLine = isChapterTitleLine;
@@ -418,7 +419,8 @@ export const formatNovelText = async (text: string, opts: NovelFormatOptions): P
         continue;
       }
 
-      const previousLine = i > 0 ? processedLines[i - 1].trim() : "";
+      // 行尾的 EPUB 注脚 <note>…</note> 不算行末字符（#365）
+      const previousLine = i > 0 ? processedLines[i - 1].trim().replace(TRAILING_NOTES, "") : "";
       const isChapterOrNumber =
         isTitleLine(currentLine, chapterUnit) || pureNumberRegex.test(currentLine) || !!opts.isExtraTitleLine?.(currentLine);
       const isSpecialStart = novelSectionHeaderRegex.test(currentLine) || specialStartRegex?.test(currentLine.trim()) || (opts.specialStart && previousLine.startsWith(opts.specialStart));

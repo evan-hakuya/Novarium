@@ -9,6 +9,7 @@
     ".": "./src/index.ts",
     "./validate": "./src/validate.ts",
     "./image-line": "./src/image-line.ts",
+    "./note": "./src/note.ts",
     "./zip": "./src/zip.ts",
     "./word-count": "./src/word-count.ts"
   },

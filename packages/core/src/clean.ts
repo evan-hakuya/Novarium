@@ -1,6 +1,7 @@
 import type { ProcessOptions } from "./options";
 import { isKeptShortLine, lineOverrideMap } from "./line-review";
 import { customTitleMatcher, isVolumeTitleLine } from "./split";
+import { shelveNotes } from "./note";
 import { formatNovelText } from "./vendor/novel-processor/novel";
 
 /** 清洗时不能与正文合并的行：行级修正设为章节、卷或作者公告的行，以及重命名过的这类标题的原文。 */
@@ -31,7 +32,8 @@ export function cleaningKey(options: ProcessOptions): string {
 export function cleanText(text: string, options: ProcessOptions, keep?: (line: string) => boolean): Promise<string> {
   const custom = customTitleMatcher(options.chapterPattern);
   const forcedTitles = forcedTitleLines(options);
-  return formatNovelText(text, {
+  const notes = shelveNotes(text);
+  return formatNovelText(notes.text, {
     enableChapterSplit: options.splitInlineChapterTitles,
     filterText: options.filterWords.join("\n"),
     maxFilterLineLength: options.filterMaxLineLength,
@@ -48,5 +50,5 @@ export function cleanText(text: string, options: ProcessOptions, keep?: (line: s
     isExtraTitleLine: (line) =>
       isVolumeTitleLine(line) || !!custom?.(line) || forcedTitles.has(line.trim()) || isKeptShortLine(line) || !!keep?.(line),
     isProtectedLine: keep,
-  });
+  }).then(notes.restore);
 }

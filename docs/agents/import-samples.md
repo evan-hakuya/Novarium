@@ -33,11 +33,11 @@ Five EPUBs sit in the `epub/` subfolder (S50–S54; `samples-map.json` paths sta
 |---|---|---|---|---|---|---|
 | S50 | NCX, 1 level | 218 | 0 | 1 | – | yes |
 | S51 | NCX, 2 levels | 1005 | 6 | 1 | yes | yes |
-| S52 | NCX, 2 levels | 269 | 7 | 378 | – | yes |
-| S53 | NCX, 2 levels, `<br>` in headings | 1188 | 9 | 2367 | – | yes |
-| S54 | EPUB3 nav, 2 levels | 857 | 6 | 1200 | yes | yes |
+| S52 | NCX, 2 levels | 269 | 7 | 313 | – | yes |
+| S53 | NCX, 2 levels, `<br>` in headings | 1188 | 9 | 2353 | – | yes |
+| S54 | EPUB3 nav, 2 levels | 857 | 6 | 1180 | yes | yes |
 
-S53 puts a decorative image before every chapter heading, which is why its image-line count exceeds its chapter count. A heading after such images still counts as the TOC title line instead of being repeated. Front matter (cover, gallery, introduction pages) shows up as chapters, as ADR 0010 intends.
+S52–S54 have Duokan footnotes (65, 14 and 20 references; one S53 reference points to a note missing from the book, so 13 notes come out). Since #365 the reference images are not image lines, and the table counts are from then. S53 puts a decorative image before every chapter heading, which is why its image-line count exceeds its chapter count. A heading after such images still counts as the TOC title line instead of being repeated. Front matter (cover, gallery, introduction pages) shows up as chapters, as ADR 0010 intends.
 
 ## When changing a chapter rule
 
