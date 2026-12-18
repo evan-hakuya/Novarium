@@ -25,6 +25,20 @@ It processes every `.txt` with the default options in about 10 seconds, prints o
 
 Add `UPDATE_BASELINE=1` to write the current result as the new baseline.
 
+## EPUB samples
+
+Five EPUBs sit in the `epub/` subfolder (S50–S54; `samples-map.json` paths start with `epub/`). The eval above reads only `.txt`. Converted with `convertEpub` (`packages/core/src/epub.ts`, default TOC mode) on 2026-12-18, each in 60–200 ms on Node:
+
+| Sample | TOC | Chapters from TOC | Volumes | Image lines | Description | Cover |
+|---|---|---|---|---|---|---|
+| S50 | NCX, 1 level | 218 | 0 | 1 | – | yes |
+| S51 | NCX, 2 levels | 1005 | 6 | 1 | yes | yes |
+| S52 | NCX, 2 levels | 269 | 7 | 378 | – | yes |
+| S53 | NCX, 2 levels, `<br>` in headings | 1188 | 9 | 2367 | – | yes |
+| S54 | EPUB3 nav, 2 levels | 857 | 6 | 1200 | yes | yes |
+
+S53 puts a decorative image before every chapter heading, which is why its image-line count exceeds its chapter count. A heading after such images still counts as the TOC title line instead of being repeated. Front matter (cover, gallery, introduction pages) shows up as chapters, as ADR 0010 intends.
+
 ## When changing a chapter rule
 
 1. Run the eval on `main` first; it must report `0 本与基线不同`. If not, update the baseline on `main` before you start.
