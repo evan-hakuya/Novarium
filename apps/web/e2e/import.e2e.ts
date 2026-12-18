@@ -622,6 +622,8 @@ test("search can be scoped to the current chapter, and replace-all follows the s
   // 回到「全书」：另外两章的「门」还在。
   await scope.getByRole("button", { name: "全书" }).click();
   await expect(found(2)).toBeVisible({ timeout: 30_000 });
+  // 换了范围，同一对词可以再全部替换。
+  await expect(page.getByRole("button", { name: "全部替换（2 处）" })).toBeEnabled();
 });
 
 test("expanding a long folded middle in the compare view keeps the page height (#352)", async ({ page }) => {

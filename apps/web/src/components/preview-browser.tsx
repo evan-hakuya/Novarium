@@ -78,10 +78,6 @@ const NO_AI_ITEMS: AiReviewItem[] = [];
 
 /** 撤销栈最多保留的步数（ADR 0008）。 */
 const MAX_UNDO = 100;
-const SEARCH_SCOPES = [
-  { value: "book", label: "全书" },
-  { value: "chapter", label: "本章" },
-] as const;
 
 /** 标题的最长字数：再长就不像标题了，也接近行级修正 key 的长度上限。 */
 const MAX_TITLE_INPUT = 100;
@@ -611,12 +607,27 @@ export function PreviewBrowser({
           <TextSearch
             chapters={scopedChapters}
             textOf={textOf}
+            scope={searchScope === "chapter" ? String(selected) : "*"}
             before={
-              <Tip text={`本章：${version.chapters[selected]?.title ?? ""}`}>
-                <span className="shrink-0">
-                  <Segmented label="搜索范围" options={SEARCH_SCOPES} value={searchScope} onChange={setSearchScope} />
-                </span>
-              </Tip>
+              <span className="shrink-0">
+                <Segmented
+                  label="搜索范围"
+                  options={[
+                    { value: "book", label: "全书" },
+                    // 悬停「本章」写明是哪一章。
+                    {
+                      value: "chapter",
+                      label: (
+                        <Tip text={`本章：${version.chapters[selected]?.title ?? ""}`}>
+                          <span>本章</span>
+                        </Tip>
+                      ),
+                    },
+                  ]}
+                  value={searchScope}
+                  onChange={setSearchScope}
+                />
+              </span>
             }
             onJump={(hit, keepFocus) => {
               setSelected(hit.order);

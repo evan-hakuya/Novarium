@@ -23,10 +23,13 @@ export function TextSearch({
   onJump,
   replace,
   before,
+  scope = "",
 }: {
   chapters: readonly { order: number; title: string }[];
   /** 放在搜索框前面，与它同一行（如搜索范围切换，#356）。 */
   before?: ReactNode;
+  /** 搜索范围的标识（如「本章」时的章节序号）：换了范围，刚全部替换过的那一对词可以再按（#356）。 */
+  scope?: string;
   /** 传入稳定的函数，否则每次渲染都会重新搜索。 */
   textOf: (order: number) => string;
   /** keepFocus：从「上一处 / 下一处」或「替换并查找下一个」跳转，焦点留在按钮上。 */
@@ -60,7 +63,7 @@ export function TextSearch({
   const [replacedPair, setReplacedPair] = useState<string>();
   // 处数多时先确认：改动散在全书，不容易察觉（#287）。
   const [confirmAll, setConfirmAll] = useState(false);
-  const pair = `${submitted}\n${replacement}`;
+  const pair = `${scope}\n${submitted}\n${replacement}`;
   const result = useMemo(() => (submitted ? searchChapters(chapters, textOf, submitted) : null), [chapters, textOf, submitted]);
   // 替换词含查找词（如「他」→「他们」）时，已是替换词一部分的命中不再替换，否则会叠成「他们们」（#262）。
   const growing = !!replace && !!submitted && replacement !== submitted && replacement.includes(submitted);
