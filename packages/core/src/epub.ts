@@ -132,25 +132,35 @@ const BLOCK = new Set([
 ]);
 const TOKEN = /<!--[\s\S]*?-->|<!\[CDATA\[([\s\S]*?)\]\]>|<[!?][^>]*>|<(\/?)([a-zA-Z][\w:.-]*)([^>]*)>|([^<]+)/g;
 
-/** 收集一个文件里的注释文字，键为 `path#id`。注释里的尖括号换成全角，保证 `<note>` 标记不被截断。 */
+/**
+ * 收集一个文件里的注释文字，键为 `path#id`：注释元素本身，以及注释列表里带 id 的元素（EPUB3 常把类型只写在外层）。
+ * 注释里的尖括号换成全角，保证 `<note>` 标记不被截断。
+ */
 function collectNotes(html: string, path: string, notes: Notes) {
-  const open: { name: string; id: string; start: number; depth: number }[] = [];
+  const open: { name: string; id: string; start: number; depth: number; duokan: boolean }[] = [];
+  const blocks: { name: string; depth: number }[] = [];
   for (const m of html.matchAll(TOKEN)) {
     const [, , closing, rawName, rest] = m;
     if (!rawName) continue;
     const name = rawName.slice(rawName.lastIndexOf(":") + 1).toLowerCase();
     if (rest.endsWith("/")) continue;
-    for (const o of open) if (o.name === name) o.depth += closing ? -1 : 1;
-    const done = open.findIndex((o) => o.depth === 0);
-    if (done >= 0) {
-      const o = open.splice(done, 1)[0]!;
-      const text = plainText(html.slice(o.start, m.index)).replace(/\s+/g, " ").replace(/</g, "＜").replace(/>/g, "＞").trim();
+    for (const o of [...open, ...blocks]) if (o.name === name) o.depth += closing ? -1 : 1;
+    for (let i = blocks.length - 1; i >= 0; i--) if (blocks[i]!.depth === 0) blocks.splice(i, 1);
+    for (let i = open.length - 1; i >= 0; i--) {
+      const o = open[i]!;
+      if (o.depth !== 0) continue;
+      open.splice(i, 1);
+      let text = plainText(html.slice(o.start, m.index)).replace(/\s+/g, " ").replace(/</g, "＜").replace(/>/g, "＞").trim();
+      // EPUB3 注释开头或结尾常有返回链接（序号、↩）；多看的注释文字本身就在返回链接里，不去掉。
+      if (!o.duokan) text = text.replace(/^(?:\[?\d{1,3}\]?[.．、]?|↩\uFE0E?|↑)\s+/, "").replace(/\s*(?:↩\uFE0E?|↑)$/, "");
       if (text) notes.set(`${path}#${o.id}`, text);
     }
-    if (!closing && rest.includes("id")) {
-      const a = attrs(rest);
-      if (isNoteItem(a)) open.push({ name, id: a.id!, start: m.index! + m[0].length, depth: 1 });
+    if (closing) continue;
+    const a = rest.includes("id") || rest.includes("class") || rest.includes("type") ? attrs(rest) : {};
+    if (a.id !== undefined && (isNoteItem(a) || blocks.length > 0)) {
+      open.push({ name, id: a.id, start: m.index! + m[0].length, depth: 1, duokan: classes(a).includes("duokan-footnote-item") });
     }
+    if (isNoteBlock(a)) blocks.push({ name, depth: 1 });
   }
 }
 
@@ -200,7 +210,8 @@ function xhtmlItems(html: string, path: string, anchors: Set<string>, notes?: No
       const a = attrs(rest);
       if (isNoteBlock(a)) {
         if (!selfClosing) {
-          if (!heading) flush();
+          // 行内的注释元素（span）不拆段，块级的注释列表才断行
+          if (!heading && BLOCK.has(name)) flush();
           hidden = { name, depth: 1 };
         }
         continue;

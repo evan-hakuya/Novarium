@@ -9,7 +9,7 @@ import {
   type NumberAnomalyKind,
 } from "@novarium/core/validate";
 import type { AppDeps } from "./app";
-import { assembleText, dropImageLines } from "./assemble-text";
+import { assembleText, toDownloadText } from "./assemble-text";
 import { books, bookScrapeSources, bookTags, chapters, pendingUploads, versions } from "./db/schema";
 import { deleteStaleFiles, getTags, MAX_INTRO_LENGTH, staleFileEntries } from "./metadata";
 import { currentOriginalKey, isUuid, originalKey, replacementOriginalKey, versionTextKey } from "./storage/keys";
@@ -262,7 +262,7 @@ export function createBookRoutes() {
     const head = `${book.title}\n${book.author ? `作者：${book.author}\n` : ""}`;
     const name = `${book.title}${book.author ? ` - ${book.author}` : ""}.txt`;
     // 插图行在拼好之后再去掉：章节索引的字节区间按原正文计算。
-    return new Response(dropImageLines(assembleText(stream, head, list)), {
+    return new Response(toDownloadText(assembleText(stream, head, list)), {
       headers: {
         "content-type": "text/plain; charset=utf-8",
         "content-disposition": `attachment; filename*=UTF-8''${encodeURIComponent(name)}`,

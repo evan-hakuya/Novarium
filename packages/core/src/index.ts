@@ -18,7 +18,7 @@ export { convertEpub, EpubError, isZipBytes, readEpubInfo, type EpubInfo, type E
 export { findCentralDirectory, inflateEntry, localHeaderLength, openZip, parseCentralDirectory, ZIP_TAIL_SIZE, ZipError, type ZipEntry } from "./zip";
 export { manuscriptHead } from "./head";
 export { IMAGE_LINE, imageLinePath } from "./image-line";
-export { NOTE, notesAsText } from "./note";
+export { notesAsText } from "./note";
 export * from "./line-review";
 export { NOTICE_WORDS } from "./notice-words";
 export { cleaningKey, cleanText } from "./clean";
