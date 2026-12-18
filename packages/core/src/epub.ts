@@ -66,6 +66,7 @@ const sameText = (a: string, b: string) => a.replace(/\s+/g, "") === b.replace(/
 /** 按引用它的文件解析相对地址，得到解码后的 zip 条目名；外部地址返回 null。 */
 function resolvePath(base: string, href: string): string | null {
   const path = href.split(/[?#]/)[0];
+  if (!path) return null;
   if (/^[a-z][a-z0-9+.-]*:/i.test(path)) return null;
   let decoded = path;
   try {
@@ -83,7 +84,12 @@ function resolvePath(base: string, href: string): string | null {
 
 const fragmentOf = (href: string) => {
   const i = href.indexOf("#");
-  return i < 0 ? "" : href.slice(i + 1);
+  if (i < 0) return "";
+  try {
+    return decodeURIComponent(href.slice(i + 1));
+  } catch {
+    return href.slice(i + 1);
+  }
 };
 
 function decodeXml(bytes: Uint8Array): string {
@@ -136,7 +142,7 @@ function xhtmlItems(html: string, path: string, anchors: Set<string>): Item[] {
     }
     if (skipped) continue;
     if (!closing && anchors.size && rest.includes("id")) {
-      const id = /\bid\s*=\s*["']([^"']*)["']/.exec(rest)?.[1];
+      const id = attrs(rest).id;
       if (id !== undefined && anchors.has(id)) {
         if (!heading) flush();
         items.push({ anchor: id });
@@ -232,10 +238,13 @@ function parseNav(html: string): RawEntry[] {
 }
 
 function plainText(html: string): string {
-  const decoded = decodeEntities(html.replace(/<!\[CDATA\[([\s\S]*?)\]\]>/g, "$1"));
-  const lines = decoded.includes("<")
-    ? xhtmlItems(decoded, "", new Set()).filter((i): i is string => typeof i === "string" && !i.startsWith("<img "))
-    : decoded.split(/\r?\n/).map(collapse).filter(Boolean);
+  const raw = html.replace(/<!\[CDATA\[([\s\S]*?)\]\]>/g, "$1");
+  // 简介常是转义过的 HTML（&lt;p&gt;）：只在没有真标签时多解码一次。
+  const markup = raw.includes("<") ? raw : raw.includes("&lt;") ? decodeEntities(raw) : null;
+  const lines =
+    markup !== null
+      ? xhtmlItems(markup, "", new Set()).filter((i): i is string => typeof i === "string" && !i.startsWith("<img "))
+      : decodeEntities(raw).split(/\r?\n/).map(collapse).filter(Boolean);
   return lines.join("\n");
 }
 
@@ -318,11 +327,13 @@ async function convert(bytes: Uint8Array, useToc: boolean): Promise<EpubManuscri
   if (useToc) {
     const navItem = items.find((i) => i.properties.includes("nav"));
     const ncxItem = byId.get(spineTag?.attrs.toc ?? "") ?? items.find((i) => i.mediaType === "application/x-dtbncx+xml");
-    const navHtml = navItem && (await readText(navItem.path));
-    const ncxXml = !navHtml && ncxItem ? await readText(ncxItem.path) : null;
-    const raw = navHtml ? parseNav(navHtml) : ncxXml ? parseNcx(ncxXml) : [];
-    const tocPath = navHtml ? navItem!.path : (ncxItem?.path ?? "");
-    toc = raw.length ? tocEntries(raw, tocPath).filter((e) => inSpine.has(e.path)) : [];
+    const usable = (raw: RawEntry[], tocPath: string) =>
+      raw.length ? tocEntries(raw, tocPath).filter((e) => inSpine.has(e.path)) : [];
+    const navHtml = navItem ? await readText(navItem.path) : null;
+    if (navItem && navHtml) toc = usable(parseNav(navHtml), navItem.path);
+    // nav 没有可用目录时再看 NCX
+    const ncxXml = toc.length < 2 && ncxItem ? await readText(ncxItem.path) : null;
+    if (ncxItem && ncxXml) toc = usable(parseNcx(ncxXml), ncxItem.path);
     if (toc.length < 2) toc = [];
   }
 
@@ -331,12 +342,13 @@ async function convert(bytes: Uint8Array, useToc: boolean): Promise<EpubManuscri
   let imageCount = 0;
   for (const path of spine) {
     const html = await readText(path);
-    if (html === null) continue;
+    if (html === null) throw new EpubError("broken", `EPUB 文件损坏：缺少正文文件 ${path}`);
     const entries = toc.filter((e) => e.path === path);
     const anchors = new Set(entries.map((e) => e.fragment).filter(Boolean));
     const fileItems = xhtmlItems(html, path, anchors);
     const found = new Set(fileItems.flatMap((i) => (typeof i === "string" ? [] : [i.anchor])));
     let i = 0;
+    const placed = new Set<string>();
     // 在第 i 项之前放标题行。跳过插图后的第一行正好是同样文字时，把它提到插图之前认作标题（常见章首装饰图）。
     const place = (list: TocEntry[]) => {
       for (const entry of list) {
@@ -353,7 +365,11 @@ async function convert(bytes: Uint8Array, useToc: boolean): Promise<EpubManuscri
     place(entries.filter((e) => !found.has(e.fragment)));
     while (i < fileItems.length) {
       const item = fileItems[i++];
-      if (typeof item !== "string") place(entries.filter((e) => e.fragment === item.anchor));
+      if (typeof item !== "string") {
+        // 同一个 id 重复出现时只放一次
+        if (!placed.has(item.anchor)) place(entries.filter((e) => e.fragment === item.anchor));
+        placed.add(item.anchor);
+      }
       else {
         if (item.startsWith("<img ")) imageCount++;
         lines.push(item);

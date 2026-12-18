@@ -24,14 +24,15 @@ const view = (bytes: Uint8Array) => new DataView(bytes.buffer, bytes.byteOffset,
 const utf8 = new TextDecoder();
 
 /** 从 zip 末尾的字节（至多 ZIP_TAIL_SIZE）找出文件目录的位置与大小。 */
-export function findCentralDirectory(tail: Uint8Array): { offset: number; size: number } {
+export function findCentralDirectory(tail: Uint8Array): { offset: number; size: number; count: number } {
   const v = view(tail);
   for (let i = tail.length - 22; i >= 0; i--) {
     if (v.getUint32(i, true) !== EOCD_SIGNATURE) continue;
+    const count = v.getUint16(i + 10, true);
     const size = v.getUint32(i + 12, true);
     const offset = v.getUint32(i + 16, true);
-    if (offset === 0xffffffff || size === 0xffffffff) throw new ZipError("不支持 ZIP64");
-    return { offset, size };
+    if (offset === 0xffffffff || size === 0xffffffff || count === 0xffff) throw new ZipError("不支持 ZIP64");
+    return { offset, size, count };
   }
   throw new ZipError("不是 zip 文件");
 }
@@ -67,9 +68,17 @@ export function localHeaderLength(header: Uint8Array): number {
 
 /** 把条目的压缩数据（compressedSize 字节）还原成原始字节。 */
 export async function inflateEntry(entry: ZipEntry, data: Uint8Array): Promise<Uint8Array> {
-  if (entry.method === 0) return data;
+  if (entry.method === 0) {
+    if (data.length !== entry.size) throw new ZipError("zip 条目损坏");
+    return data;
+  }
   if (entry.method !== 8) throw new ZipError(`不支持的压缩方式 ${entry.method}`);
-  const stream = new DecompressionStream("deflate-raw");
+  let stream: DecompressionStream;
+  try {
+    stream = new DecompressionStream("deflate-raw");
+  } catch {
+    throw new ZipError("运行环境不支持 deflate-raw 解压");
+  }
   const writer = stream.writable.getWriter();
   // 错误由下面的 read() 抛出；这里吞掉，避免未处理的 rejection。
   writer.write(data as Uint8Array<ArrayBuffer>).catch(() => {});
@@ -101,11 +110,12 @@ export async function inflateEntry(entry: ZipEntry, data: Uint8Array): Promise<U
 
 /** 整个 zip 已在内存中时的读法（浏览器导入）。 */
 export function openZip(bytes: Uint8Array) {
-  const { offset, size } = findCentralDirectory(bytes.subarray(Math.max(0, bytes.length - ZIP_TAIL_SIZE)));
+  const { offset, size, count } = findCentralDirectory(bytes.subarray(Math.max(0, bytes.length - ZIP_TAIL_SIZE)));
   if (offset + size > bytes.length) throw new ZipError("zip 文件不完整");
-  const entries = new Map(parseCentralDirectory(bytes.subarray(offset, offset + size)).map((e) => [e.name, e]));
+  const list = parseCentralDirectory(bytes.subarray(offset, offset + size));
+  if (list.length !== count) throw new ZipError("zip 文件不完整");
+  const entries = new Map(list.map((e) => [e.name, e]));
   return {
-    has: (name: string) => entries.has(name),
     async read(name: string): Promise<Uint8Array | null> {
       const entry = entries.get(name);
       if (!entry) return null;

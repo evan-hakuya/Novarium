@@ -1,7 +1,7 @@
 import { describe, expect, it } from "vitest";
 import { convertEpub, EpubError } from "./epub";
 import { utf8 } from "./test-helpers";
-import { openZip } from "./zip";
+import { openZip, ZipError } from "./zip";
 
 async function deflate(data: Uint8Array): Promise<Uint8Array> {
   const stream = new Blob([data as Uint8Array<ArrayBuffer>]).stream().pipeThrough(new CompressionStream("deflate-raw"));
@@ -9,11 +9,12 @@ async function deflate(data: Uint8Array): Promise<Uint8Array> {
 }
 
 /** 最小的 zip 写入器：CRC 写 0（读取器不校验）。mimetype 不压缩，其余 deflate。 */
-async function zip(files: Record<string, string | Uint8Array>): Promise<Uint8Array> {
+async function zip(files: Record<string, string | Uint8Array | undefined>): Promise<Uint8Array> {
   const locals: number[] = [];
   const central: number[] = [];
   let count = 0;
   for (const [name, content] of Object.entries(files)) {
+    if (content === undefined) continue; // 测试用：去掉某个文件
     const raw = typeof content === "string" ? utf8(content) : content;
     const method = name === "mimetype" ? 0 : 8;
     const data = method ? await deflate(raw) : raw;
@@ -51,7 +52,7 @@ const page = (body: string) =>
 const PNG = new Uint8Array([0x89, 0x50, 0x4e, 0x47]);
 
 /** EPUB2：NCX 两层目录，标题里有 <br>，有插图，两个作者。 */
-function epub2(extra: Record<string, string> = {}) {
+function epub2(extra: Record<string, string | undefined> = {}) {
   return zip({
     mimetype: "application/epub+zip",
     "META-INF/container.xml": CONTAINER,
@@ -177,6 +178,53 @@ describe("convertEpub", () => {
     expect(error).toBeInstanceOf(EpubError);
     expect((error as EpubError).reason).toBe("broken");
   });
+
+  it("阅读顺序里的文件缺失时报文件损坏，不静默丢章", async () => {
+    const bytes = await epub2({ "OEBPS/Text/c1b.xhtml": undefined });
+    await expect(convertEpub(bytes)).rejects.toMatchObject({ reason: "broken" });
+  });
+
+  it("两层 nav：<ol> 深度分卷与章；没有链接的分组跳过；锚点编码、重复 id、标题内锚点、找不到的锚点", async () => {
+    const book = await convertEpub(
+      await zip({
+        "META-INF/container.xml": CONTAINER,
+        "OEBPS/content.opf": `<package version="3.0"><metadata><dc:title>两层</dc:title></metadata><manifest>
+          <item id="nav" href="nav.xhtml" properties="nav" media-type="application/xhtml+xml"/>
+          <item id="a" href="a.xhtml" media-type="application/xhtml+xml"/>
+        </manifest><spine><itemref idref="a"/></spine></package>`,
+        "OEBPS/nav.xhtml": page(`<nav epub:type="toc"><ol>
+          <li><a href="a.xhtml">上卷</a><ol>
+            <li><a href="a.xhtml#%E4%B8%80">一</a></li>
+            <li><a href="a.xhtml#two">二</a></li>
+          </ol></li>
+          <li><span>分组</span><ol><li><a href="a.xhtml#nope">三</a></li></ol></li>
+        </ol></nav>`),
+        "OEBPS/a.xhtml": page(`<p>引子</p><h2><a id="一"/>一</h2><p>甲</p><p id="two">乙</p><p id="two">丙</p>`),
+      }),
+    );
+    expect(book.text.split("\n")).toEqual(["上卷", "三", "引子", "一", "甲", "二", "乙", "丙"]);
+    expect(book.titleLines.map((t) => `${t.kind}:${t.text}`)).toEqual([
+      "volume:上卷",
+      "chapter:三",
+      "chapter:一",
+      "chapter:二",
+    ]);
+  });
+
+  it("nav 没有可用目录时改用 NCX", async () => {
+    const book = await convertEpub(
+      await epub2({
+        "OEBPS/content.opf": `<package version="3.0"><metadata><dc:title>兼容</dc:title></metadata><manifest>
+          <item id="nav" href="nav.xhtml" properties="nav" media-type="application/xhtml+xml"/>
+          <item id="ncx" href="toc.ncx" media-type="application/x-dtbncx+xml"/>
+          <item id="c1" href="Text/c1.xhtml" media-type="application/xhtml+xml"/>
+          <item id="c2" href="Text/c2.xhtml" media-type="application/xhtml+xml"/>
+        </manifest><spine toc="ncx"><itemref idref="c1"/><itemref idref="c2"/></spine></package>`,
+        "OEBPS/nav.xhtml": page(`<p>没有 nav 元素</p>`),
+      }),
+    );
+    expect(book.titleLines.map((t) => t.text)).toEqual(["第1章 外乡人", "第2章 归来"]);
+  });
 });
 
 describe("openZip", () => {
@@ -185,5 +233,18 @@ describe("openZip", () => {
     expect(new TextDecoder().decode((await z.read("mimetype"))!)).toBe("application/epub+zip");
     expect(new TextDecoder().decode((await z.read("a/b.txt"))!)).toBe("你好".repeat(100));
     expect(await z.read("nope")).toBeNull();
+  });
+
+  it("文件目录被截断、解压后大小不符时报错", async () => {
+    const bytes = await zip({ "a.txt": "正文".repeat(50), "b.txt": "第二个" });
+    const cut = new Uint8Array(bytes);
+    const eocd = cut.length - 22;
+    new DataView(cut.buffer).setUint16(eocd + 10, 3, true); // 声明 3 项，实际 2 项
+    expect(() => openZip(cut)).toThrow(ZipError);
+
+    const sized = new Uint8Array(bytes);
+    const central = new DataView(sized.buffer).getUint32(eocd + 16, true);
+    new DataView(sized.buffer).setUint32(central + 24, 99, true); // a.txt 的原始大小改错
+    await expect(openZip(sized).read("a.txt")).rejects.toThrow(ZipError);
   });
 });
