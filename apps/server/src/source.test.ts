@@ -407,7 +407,7 @@ describe("书源", () => {
       const res = await app.fetchApi(`/api/admin/books/${id}/text`, { headers: { cookie: ownerCookie } });
       const text = await res.text();
       expect(text).not.toContain("OEBPS");
-      expect(text).toContain('　　风。\n<img src="https://x.test/b.jpg">\n　　雨。');
+      expect(text).toContain('　　风。\n\n<img src="https://x.test/b.jpg">\n　　雨。');
     });
   });
 });

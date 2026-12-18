@@ -1,8 +1,10 @@
 import { findCentralDirectory, inflateEntry, localHeaderLength, parseCentralDirectory, ZIP_TAIL_SIZE, ZipError } from "@novarium/core/zip";
 import type { StorageProvider } from "./storage/types";
 
-/** 单张插图解压后的上限：防止压缩炸弹撑爆 Worker 内存。 */
-export const MAX_IMAGE_BYTES = 20 * 1024 * 1024;
+/** 单张插图的上限：解压时压缩数据、分块和结果同时在内存里，约占 3 倍，要远低于 Worker 的 128 MB。 */
+export const MAX_IMAGE_BYTES = 10 * 1024 * 1024;
+/** 文件目录的上限：每个条目约百来字节，4 MB 足够几万个文件。 */
+const MAX_DIRECTORY_BYTES = 4 * 1024 * 1024;
 const LOCAL_HEADER_SIZE = 30;
 
 async function readRange(storage: StorageProvider, key: string, offset: number, length: number): Promise<Uint8Array> {
@@ -22,8 +24,10 @@ export async function readEpubEntry(storage: StorageProvider, key: string, name:
   if (size === null) throw new ZipError("原稿不存在");
   const tailLength = Math.min(size, ZIP_TAIL_SIZE);
   const dir = findCentralDirectory(await readRange(storage, key, size - tailLength, tailLength));
-  if (dir.offset + dir.size > size) throw new ZipError("zip 文件不完整");
-  const entry = parseCentralDirectory(await readRange(storage, key, dir.offset, dir.size)).find((e) => e.name === name);
+  if (dir.offset + dir.size > size || dir.size > MAX_DIRECTORY_BYTES) throw new ZipError("zip 文件不完整");
+  const entries = parseCentralDirectory(await readRange(storage, key, dir.offset, dir.size));
+  if (entries.length !== dir.count) throw new ZipError("zip 文件不完整");
+  const entry = entries.find((e) => e.name === name);
   if (!entry || entry.size > MAX_IMAGE_BYTES || entry.compressedSize > MAX_IMAGE_BYTES) return null;
   if (entry.localOffset + LOCAL_HEADER_SIZE > size) throw new ZipError("zip 文件不完整");
   const start = entry.localOffset + localHeaderLength(await readRange(storage, key, entry.localOffset, LOCAL_HEADER_SIZE));

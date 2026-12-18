@@ -65,7 +65,7 @@ function EpubImage({ path, line, source }: { path: string; line: string; source:
 }
 
 // 独占一行的插图行（含行尾换行）。
-const IMAGE_LINES = /^([^\S\n]*<img src="[^"]+">[^\S\n]*)(?:\n|$)/m;
+const IMAGE_LINES = /^([^\S\n]*<img src="[^"\n]+">[^\S\n]*)(?:\n|$)/m;
 
 /** 把正文里的 EPUB 插图行换成图片，其他文字原样输出。没有插图来源时原样返回文字。 */
 export function useWithImages(): (text: string) => ReactNode {

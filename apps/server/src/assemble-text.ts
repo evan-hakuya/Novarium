@@ -64,19 +64,13 @@ export function assembleText(source: ReadableStream<Uint8Array>, head: string, c
   );
 }
 
-/** 去掉 EPUB 插图行和紧跟的一个空行：TXT 整理稿里它们只是看不了的路径（ADR 0010）。逐行处理，跨块的半行先缓存。 */
+/**
+ * 去掉 EPUB 插图行：TXT 整理稿里它们只是看不了的路径（ADR 0010）。逐行处理，跨块的半行先缓存。
+ * 后面的空行保留：EPUB 正文没有空行，插图后的空行是章与章之间补的。
+ */
 export function dropImageLines(source: ReadableStream<Uint8Array>): ReadableStream<Uint8Array> {
   let rest = "";
-  let afterImage = false;
-  const keep = (line: string) => {
-    if (imageLinePath(line) !== null) {
-      afterImage = true;
-      return false;
-    }
-    const drop = afterImage && line.trim() === "";
-    afterImage = false;
-    return !drop;
-  };
+  const keep = (line: string) => imageLinePath(line) === null;
   return source
     .pipeThrough(new TextDecoderStream())
     .pipeThrough(
