@@ -11,7 +11,7 @@ export function splitBatchFiles<T extends { name: string; size: number }>(files:
   const accepted: T[] = [];
   const rejected: { name: string; reason: string }[] = [];
   for (const file of files) {
-    if (!/\.txt$/i.test(file.name)) rejected.push({ name: file.name, reason: "不是 TXT 文件" });
+    if (!/\.(txt|epub)$/i.test(file.name)) rejected.push({ name: file.name, reason: "不是 TXT 或 EPUB 文件" });
     else if (file.size > MAX_UPLOAD_BYTES) rejected.push({ name: file.name, reason: `${formatBytes(file.size)}，超过 100 MB 上限` });
     else if (accepted.length >= MAX_BATCH_FILES) rejected.push({ name: file.name, reason: `超过一次 ${MAX_BATCH_FILES} 本的上限` });
     else accepted.push(file);

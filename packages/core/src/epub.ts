@@ -19,7 +19,11 @@ export type EpubManuscript = {
   cover: { path: string; mediaType: string; bytes: Uint8Array } | null;
   /** 正文中插图行的个数 */
   images: number;
+  /** 目录中能用来分章的项数（指向阅读顺序里的文件）；少于 2 项时按目录分章会改用规则识别 */
+  tocSize: number;
 };
+
+export type EpubInfo = Pick<EpubManuscript, "title" | "author" | "description" | "cover">;
 
 export class EpubError extends Error {
   readonly reason: "drm" | "broken";
@@ -252,16 +256,31 @@ function plainText(html: string): string {
  * 把 EPUB 转成纯文本。toc 为 true（默认）时在每个目录项指向的位置放一行标题，
  * 那里已有同样文字的一行时不重复放，并返回这些标题行。
  */
-export async function convertEpub(bytes: Uint8Array, options: { toc?: boolean } = {}): Promise<EpubManuscript> {
+export function convertEpub(bytes: Uint8Array, options: { toc?: boolean } = {}): Promise<EpubManuscript> {
+  return wrapZipErrors(() => convert(bytes, options.toc ?? true));
+}
+
+/** 只读书名、作者、简介与封面，不转换正文（导入时填表用）。 */
+export function readEpubInfo(bytes: Uint8Array): Promise<EpubInfo> {
+  return wrapZipErrors(async () => {
+    const { title, author, description, cover } = await openEpub(bytes);
+    return { title, author, description, cover };
+  });
+}
+
+/** zip 是 PK 开头的本地文件头：EPUB 原稿与 TXT 原稿靠这个区分。 */
+export const isZipBytes = (bytes: Uint8Array) => bytes[0] === 0x50 && bytes[1] === 0x4b && bytes[2] === 3 && bytes[3] === 4;
+
+async function wrapZipErrors<T>(run: () => Promise<T>): Promise<T> {
   try {
-    return await convert(bytes, options.toc ?? true);
+    return await run();
   } catch (error) {
     if (error instanceof ZipError) throw new EpubError("broken", `EPUB 文件损坏：${error.message}`);
     throw error;
   }
 }
 
-async function convert(bytes: Uint8Array, useToc: boolean): Promise<EpubManuscript> {
+async function openEpub(bytes: Uint8Array) {
   const zip = openZip(bytes);
   const readText = async (path: string) => {
     const data = await zip.read(path);
@@ -320,11 +339,15 @@ async function convert(bytes: Uint8Array, useToc: boolean): Promise<EpubManuscri
     images.find((i) => /cover/i.test(i.id));
   const coverBytes = coverItem && (await zip.read(coverItem.path));
   const cover = coverItem && coverBytes ? { path: coverItem.path, mediaType: coverItem.mediaType, bytes: coverBytes } : null;
+  return { readText, items, byId, spineTag, spine, title, author, description, cover };
+}
 
+async function convert(bytes: Uint8Array, useToc: boolean): Promise<EpubManuscript> {
+  const { readText, items, byId, spineTag, spine, title, author, description, cover } = await openEpub(bytes);
   // 目录：EPUB3 的 nav 优先，其次 NCX
   const inSpine = new Set(spine);
   let toc: TocEntry[] = [];
-  if (useToc) {
+  {
     const navItem = items.find((i) => i.properties.includes("nav"));
     const ncxItem = byId.get(spineTag?.attrs.toc ?? "") ?? items.find((i) => i.mediaType === "application/x-dtbncx+xml");
     const usable = (raw: RawEntry[], tocPath: string) =>
@@ -334,8 +357,9 @@ async function convert(bytes: Uint8Array, useToc: boolean): Promise<EpubManuscri
     // nav 没有可用目录时再看 NCX
     const ncxXml = toc.length < 2 && ncxItem ? await readText(ncxItem.path) : null;
     if (ncxItem && ncxXml) toc = usable(parseNcx(ncxXml), ncxItem.path);
-    if (toc.length < 2) toc = [];
   }
+  const tocSize = toc.length;
+  if (!useToc || tocSize < 2) toc = [];
 
   const lines: string[] = [];
   const titleAt = new Map<number, "chapter" | "volume">();
@@ -386,5 +410,5 @@ async function convert(bytes: Uint8Array, useToc: boolean): Promise<EpubManuscri
     if (kind) titleLines.push({ text: line, occurrence, kind });
   });
 
-  return { text: lines.join("\n"), titleLines, title, author, description, cover, images: imageCount };
+  return { text: lines.join("\n"), titleLines, title, author, description, cover, images: imageCount, tocSize };
 }

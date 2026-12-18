@@ -12,11 +12,14 @@ export function OptionsPanel({
   onChange,
   disabled,
   open,
+  byToc,
 }: {
   options: ProcessOptions;
   onChange: (next: ProcessOptions) => void;
   disabled?: boolean;
   open?: boolean;
+  /** 按 EPUB 目录分章：不用章节正则（ADR 0010）。 */
+  byToc?: boolean;
 }) {
   const [patternDraft, setPatternDraft] = useState(options.chapterPattern ?? "");
   const [patternError, setPatternError] = useState<string | null>(null);
@@ -63,40 +66,44 @@ export function OptionsPanel({
             </ul>
           </section>
         )}
-        <details open={regexOpen || undefined}>
-          <summary className="cursor-pointer text-sm font-medium">章节正则（高级）</summary>
-          <div className="mt-2 flex flex-col gap-2">
-            <Label htmlFor="chapter-pattern">本书的章节正则</Label>
-            <div className="flex gap-2">
-              <Input
-                id="chapter-pattern"
-                value={patternDraft}
-                disabled={disabled}
-                placeholder="留空只用内置规则，例如 ^个人番外"
-                aria-invalid={!!patternError}
-                onChange={(e) => setPatternDraft(e.target.value)}
-                onKeyDown={(e) => e.key === "Enter" && applyPattern()}
-              />
-              <Button variant="outline" disabled={disabled} onClick={applyPattern}>
-                应用
-              </Button>
+        {byToc ? (
+          <p className="text-xs text-muted-foreground">按 EPUB 目录分章时不用章节正则，「章节正则（高级）」切到规则识别后出现。</p>
+        ) : (
+          <details open={regexOpen || undefined}>
+            <summary className="cursor-pointer text-sm font-medium">章节正则（高级）</summary>
+            <div className="mt-2 flex flex-col gap-2">
+              <Label htmlFor="chapter-pattern">本书的章节正则</Label>
+              <div className="flex gap-2">
+                <Input
+                  id="chapter-pattern"
+                  value={patternDraft}
+                  disabled={disabled}
+                  placeholder="留空只用内置规则，例如 ^个人番外"
+                  aria-invalid={!!patternError}
+                  onChange={(e) => setPatternDraft(e.target.value)}
+                  onKeyDown={(e) => e.key === "Enter" && applyPattern()}
+                />
+                <Button variant="outline" disabled={disabled} onClick={applyPattern}>
+                  应用
+                </Button>
+              </div>
+              {patternError && <span className="text-xs text-destructive">{patternError}</span>}
+              <label className="flex items-center gap-2 text-sm">
+                <Checkbox
+                  checked={options.chapterPatternMode === "replace"}
+                  disabled={disabled}
+                  onCheckedChange={(v) => onChange({ ...options, chapterPatternMode: v === true ? "replace" : "extend" })}
+                />
+                只用本书正则，不用内置规则
+              </label>
+              <span className="text-xs text-muted-foreground">
+                默认与内置规则一起使用，任一命中的不超过 40 字的行都是章节标题。
+                <br />
+                内置规则不是单个正则，不能填到这里。
+              </span>
             </div>
-            {patternError && <span className="text-xs text-destructive">{patternError}</span>}
-            <label className="flex items-center gap-2 text-sm">
-              <Checkbox
-                checked={options.chapterPatternMode === "replace"}
-                disabled={disabled}
-                onCheckedChange={(v) => onChange({ ...options, chapterPatternMode: v === true ? "replace" : "extend" })}
-              />
-              只用本书正则，不用内置规则
-            </label>
-            <span className="text-xs text-muted-foreground">
-              默认与内置规则一起使用，任一命中的不超过 40 字的行都是章节标题。
-              <br />
-              内置规则不是单个正则，不能填到这里。
-            </span>
-          </div>
-        </details>
+          </details>
+        )}
       </div>
     </details>
   );

@@ -138,7 +138,7 @@ describe("重新整理", () => {
   it("书详情补齐早期版本整理选项中缺少的字段", async () => {
     // 早期版本没有序号修复、行级修正与本书正则模式的记录，还带着已废弃的 reorderByNumber。
     const old: Record<string, unknown> = { ...DEFAULT_PROCESS_OPTIONS, filterWords: ["加群"], reorderByNumber: true };
-    for (const key of ["numberFixes", "numberIgnores", "lineOverrides", "lineIgnores", "chapterPatternMode"]) delete old[key];
+    for (const key of ["numberFixes", "numberIgnores", "lineOverrides", "lineIgnores", "chapterPatternMode", "chapterSource"]) delete old[key];
     await app.deps.db.update(versions).set({ options: old }).where(eq(versions.id, oldVersionId));
     expect((await detail()).version.options).toEqual({
       ...DEFAULT_PROCESS_OPTIONS,

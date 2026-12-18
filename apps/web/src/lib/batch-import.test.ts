@@ -2,13 +2,13 @@ import { describe, expect, it } from "vitest";
 import { batchClashes, batchStatus, MAX_BATCH_FILES, splitBatchFiles } from "./batch-import";
 
 describe("批量导入", () => {
-  it("只收 TXT、单个不超过 100 MB、最多 50 本，其余列出原因", () => {
+  it("只收 TXT 与 EPUB、单个不超过 100 MB、最多 50 本，其余列出原因", () => {
     const txt = (name: string, size = 10) => ({ name, size });
-    const files = [txt("甲.txt"), txt("乙.TXT"), txt("封面.jpg"), txt("大.txt", 101 * 1024 * 1024)];
+    const files = [txt("甲.txt"), txt("乙.TXT"), txt("丙.epub"), txt("封面.jpg"), txt("大.txt", 101 * 1024 * 1024)];
     const { accepted, rejected } = splitBatchFiles(files);
-    expect(accepted.map((f) => f.name)).toEqual(["甲.txt", "乙.TXT"]);
+    expect(accepted.map((f) => f.name)).toEqual(["甲.txt", "乙.TXT", "丙.epub"]);
     expect(rejected.map((r) => r.name)).toEqual(["封面.jpg", "大.txt"]);
-    expect(rejected[0]!.reason).toBe("不是 TXT 文件");
+    expect(rejected[0]!.reason).toBe("不是 TXT 或 EPUB 文件");
 
     const many = Array.from({ length: MAX_BATCH_FILES + 2 }, (_, i) => txt(`${i}.txt`));
     const split = splitBatchFiles(many);

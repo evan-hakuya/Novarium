@@ -1,8 +1,8 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 import { useQueryClient } from "@tanstack/react-query";
 import { Link, useBlocker } from "@tanstack/react-router";
-import { manuscriptHead, type ProcessOptions } from "@novarium/core";
-import { booksQueryKey, describeError, findDuplicates, formatBytes, importBook, MAX_UPLOAD_BYTES } from "@/api/books";
+import { isZipBytes, manuscriptHead, readEpubInfo, type ProcessOptions } from "@novarium/core";
+import { booksQueryKey, describeError, findDuplicates, formatBytes, importBook, MAX_UPLOAD_BYTES, uploadCover } from "@/api/books";
 import { fetchDefaultProcessOptions, processOptionsQueryKey } from "@/api/settings";
 import { OptionsPanel } from "@/components/options-panel";
 import { PreviewBrowser } from "@/components/preview-browser";
@@ -29,7 +29,7 @@ const statusVariant: Record<BatchStatus, "default" | "secondary" | "outline" | "
 
 const processFailed = "整理没有完成，可以重试，或移出后单独导入以调整整理选项。";
 
-/** 一次导入多本 TXT：逐本整理，所有者看过列表后一起导入。不运行刮削与 AI。 */
+/** 一次导入多本 TXT 或 EPUB：逐本整理，所有者看过列表后一起导入。不运行刮削与 AI。 */
 export function BatchImport({ files, rejected, onExit }: { files: File[]; rejected: { name: string; reason: string }[]; onExit: () => void }) {
   const queryClient = useQueryClient();
   const [items, setItems] = useState<BatchItem[]>(() =>
@@ -80,7 +80,11 @@ export function BatchImport({ files, rejected, onExit }: { files: File[]; reject
     void (async () => {
       try {
         const bytes = await item.file.arrayBuffer();
-        const guess = item.named ? item : guessBookName(item.file.name, await manuscriptHead(new Uint8Array(bytes), 1000));
+        const raw = new Uint8Array(bytes);
+        // EPUB 的书名、作者取自 OPF（ADR 0010）。读完再整理：processInWorker 会接管这个缓冲区。
+        const info = item.named || !isZipBytes(raw) ? null : await readEpubInfo(raw);
+        const named = item.named ? item : guessBookName(item.file.name, info ? "" : await manuscriptHead(raw, 1000));
+        const guess = { title: info?.title ?? named.title, author: info?.author ?? named.author };
         const options =
           item.options ??
           ({ ...(await queryClient.fetchQuery({ queryKey: processOptionsQueryKey, queryFn: fetchDefaultProcessOptions })), chapterPattern: null } as ProcessOptions);
@@ -132,16 +136,25 @@ export function BatchImport({ files, rejected, onExit }: { files: File[]; reject
         }
       }
       // 列表只保留概况，导入时用记下的选项重新整理，避免几十本的正文同时留在内存里。
-      const version = await processInWorker(await item.file.arrayBuffer(), item.options);
+      const bytes = await item.file.arrayBuffer();
+      const raw = new Uint8Array(bytes);
+      const info = isZipBytes(raw) ? await readEpubInfo(raw) : null;
+      const version = await processInWorker(bytes, item.options);
       const bookId = await importBook({
         title: item.title.trim(),
         author: item.author.trim(),
-        intro: "",
+        intro: info?.description ?? "",
         original: item.file,
         text: version.text,
         chapters: version.chapters,
         options: item.options,
       });
+      const cover = info?.cover;
+      // shortcut: EPUB 封面写入失败时不提示，书照常导入，可在书详情页换封面。
+      if (cover) {
+        const file = new File([cover.bytes as Uint8Array<ArrayBuffer>], cover.path.split("/").pop()!, { type: cover.mediaType });
+        await uploadCover(bookId, file).catch(() => undefined);
+      }
       update(key, { phase: "imported", bookId });
     } catch (e) {
       console.error(e);

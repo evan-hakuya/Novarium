@@ -6,6 +6,7 @@ import type { ProcessOptions } from "@novarium/core";
 import { booksQueryKey, describeError, fetchBook, fetchOriginal, formatBytes, saveNewVersion } from "@/api/books";
 import { fetchDefaultProcessOptions, processOptionsQueryKey } from "@/api/settings";
 import { AiReviewToolbar } from "@/components/ai-review-toolbar";
+import { ChapterSourceRow } from "@/components/chapter-source-row";
 import { OptionsPanel } from "@/components/options-panel";
 import { PreviewBrowser, StaleLink } from "@/components/preview-browser";
 import { useBarHeight } from "@/lib/phone-bar";
@@ -139,8 +140,19 @@ export function ReprocessPage() {
 
       {/* 编辑时整理选项收起，编辑区直接出现在首屏（#241、#243）。 */}
       {/* 手机上编辑时整理选项整行隐藏，给正文腾地方（#249）。 */}
+      {version?.epub && (
+        <div className={editing ? "max-md:hidden" : undefined}>
+          <ChapterSourceRow epub={version.epub} options={options} onChange={(next) => void run(original.data, next)} disabled={saving} />
+        </div>
+      )}
       <div className={editing ? "max-md:hidden" : undefined}>
-        <OptionsPanel options={options} onChange={(next) => void run(original.data, next)} disabled={saving} open={!editing} />
+        <OptionsPanel
+          options={options}
+          onChange={(next) => void run(original.data, next)}
+          disabled={saving}
+          open={!editing}
+          byToc={version?.epub?.byToc}
+        />
       </div>
       <div className={cn("flex flex-wrap items-center gap-2 text-xs text-muted-foreground", editing && "max-md:hidden")}>
         当前版本使用 {options.filterWords.length} 个过滤词。
@@ -181,7 +193,7 @@ export function ReprocessPage() {
             onPatchOptions={patchOptions}
             aiItems={review.items}
             aiAvailable={review.available}
-            toolbar={<AiReviewToolbar ai={review} disabled={saving || processing} />}
+            toolbar={<AiReviewToolbar ai={review} disabled={saving || processing} byToc={version.epub?.byToc} />}
             disabled={saving || processing}
             editable
             initialEditing={edit}

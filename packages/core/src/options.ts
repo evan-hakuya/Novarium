@@ -26,6 +26,8 @@ export interface ProcessOptions {
   chapterPattern: string | null;
   /** extend：本书正则补充内置规则；replace：只用本书正则。只按书设置。 */
   chapterPatternMode: "extend" | "replace";
+  /** EPUB 原稿的分章依据（ADR 0010）：toc 按自带目录，rules 按规则识别。TXT 原稿不看这一项。只按书设置。 */
+  chapterSource: "toc" | "rules";
   /** 所有者选择修复的章节序号异常（异常的 key）。只按书设置；系统不自动修复。 */
   numberFixes: string[];
   /** 所有者选择忽略的章节序号异常（异常的 key）。只按书设置。 */
@@ -67,6 +69,7 @@ export const DEFAULT_PROCESS_OPTIONS: Readonly<ProcessOptions> = Object.freeze({
   filterMaxLineLength: 0,
   chapterPattern: null,
   chapterPatternMode: "extend",
+  chapterSource: "toc",
   numberFixes: [],
   numberIgnores: [],
   lineOverrides: [],
@@ -156,6 +159,9 @@ export function parseProcessOptions(
   // 早期保存的整理选项没有这一项；那时本书正则会替换内置规则。
   const mode = v.chapterPatternMode ?? "replace";
   if (mode !== "extend" && mode !== "replace") return { ok: false, error: "chapterPatternMode must be extend or replace" };
+  // 早期保存的整理选项没有这一项：TXT 不看它，EPUB 默认按目录。
+  const chapterSource = v.chapterSource ?? "toc";
+  if (chapterSource !== "toc" && chapterSource !== "rules") return { ok: false, error: "chapterSource must be toc or rules" };
   // 早期保存的整理选项没有这几项，视为没有处理过异常。
   const reviews: Record<(typeof REVIEW_KEYS)[number], string[]> = { numberFixes: [], numberIgnores: [], lineOverrides: [], lineIgnores: [] };
   for (const key of REVIEW_KEYS) {
@@ -220,6 +226,7 @@ export function parseProcessOptions(
       filterMaxLineLength: max,
       chapterPattern: pattern,
       chapterPatternMode: mode,
+      chapterSource,
       ...reviews,
       ...edits,
     },

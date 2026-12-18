@@ -1,7 +1,7 @@
 import { Fragment, useCallback, useEffect, useMemo, useRef, useState, type ChangeEvent, type ReactNode } from "react";
 import { ArrowLeftIcon, ExternalLinkIcon } from "lucide-react";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
-import { manuscriptHead, type ProcessOptions } from "@novarium/core";
+import { isZipBytes, manuscriptHead, readEpubInfo, type ProcessOptions } from "@novarium/core";
 import { Link, useBlocker, useNavigate } from "@tanstack/react-router";
 import {
   booksQueryKey,
@@ -13,6 +13,7 @@ import {
   importBook,
   MAX_UPLOAD_BYTES,
   saveNewVersion,
+  uploadCover,
   type DuplicateBook,
 } from "@/api/books";
 import { fetchDefaultProcessOptions, processOptionsQueryKey } from "@/api/settings";
@@ -31,6 +32,7 @@ import {
 import { SuggestionLine, useAiMetadata } from "@/components/ai-metadata";
 import { AiReviewToolbar } from "@/components/ai-review-toolbar";
 import { BatchImport } from "@/components/batch-import";
+import { ChapterSourceRow } from "@/components/chapter-source-row";
 import { OptionsPanel } from "@/components/options-panel";
 import { useBarHeight } from "@/lib/phone-bar";
 import { PreviewBrowser, showOrphanPanel, StaleLink } from "@/components/preview-browser";
@@ -59,6 +61,8 @@ import { cn } from "@/lib/utils";
 interface Source {
   file: File;
   bytes: ArrayBuffer;
+  /** EPUB 自带的封面，导入后写入（ADR 0010）。 */
+  cover?: File | null;
 }
 
 const stepText = { original: "上传原稿", text: "上传整理后的正文", index: "保存章节索引" } as const;
@@ -192,15 +196,21 @@ export function ImportPage() {
     }
     try {
       const bytes = await file.arrayBuffer();
-      const guess = guessBookName(file.name, await manuscriptHead(new Uint8Array(bytes), 1000));
-      setTitle(guess.title);
-      setAuthor(guess.author);
-      setIntro("");
+      const raw = new Uint8Array(bytes);
+      // EPUB 的书名、作者、简介与封面取自 OPF，优先于从文件名猜（ADR 0010）。
+      const info = isZipBytes(raw) ? await readEpubInfo(raw) : null;
+      const guess = guessBookName(file.name, info ? "" : await manuscriptHead(raw, 1000));
+      setTitle(info?.title ?? guess.title);
+      setAuthor(info?.author ?? guess.author);
+      setIntro(info?.description ?? "");
+      const cover = info?.cover
+        ? new File([info.cover.bytes as Uint8Array<ArrayBuffer>], info.cover.path.split("/").pop()!, { type: info.cover.mediaType })
+        : null;
       const defaults = await queryClient.fetchQuery({
         queryKey: processOptionsQueryKey,
         queryFn: fetchDefaultProcessOptions,
       });
-      const src = { file, bytes };
+      const src = { file, bytes, cover };
       setSource(src);
       focusStep.current = true;
       setPhoneStep(2);
@@ -243,6 +253,8 @@ export function ImportPage() {
         { title, author, intro, original: source.file, text: version.text, chapters: version.chapters, options: used },
         (step) => setUploadStep(stepText[step]),
       );
+      // shortcut: EPUB 封面写入失败时不提示，书照常导入，可在书详情页换封面；需要时改为和刮削失败一样提示。
+      if (source.cover) await uploadCover(id, source.cover).catch(() => undefined);
       await review.clearCache();
       dropDraft(true);
       await queryClient.invalidateQueries({ queryKey: booksQueryKey });
@@ -472,8 +484,8 @@ export function ImportPage() {
 
       <Step n={1} current={step}>
         <div className="flex flex-col gap-2">
-          <Label htmlFor="file">TXT 文件，每个不超过 100 MB；一次选多个可批量导入（最多 50 个）</Label>
-          <Input id="file" type="file" multiple accept=".txt,text/plain" disabled={busy} onChange={onFile} />
+          <Label htmlFor="file">TXT 或 EPUB 文件，每个不超过 100 MB；一次选多个可批量导入（最多 50 个）</Label>
+          <Input id="file" type="file" multiple accept=".txt,text/plain,.epub,application/epub+zip" disabled={busy} onChange={onFile} />
         </div>
         {/* 固定一行高度：整理开始和结束时下面的预览不上下跳（#241）。 */}
         {(source || processing) && (
@@ -604,8 +616,14 @@ export function ImportPage() {
       {options && source && (
         <Step n={3} current={step}>
           {/* 手机上编辑时整理选项整行隐藏，给正文腾地方（#249）。 */}
+          {version?.epub && (
+            <div className={editing ? "max-md:hidden" : undefined}>
+              <ChapterSourceRow epub={version.epub} options={options} onChange={rerun} disabled={uploading} />
+            </div>
+          )}
           <div className={editing ? "max-md:hidden" : undefined}>
             <OptionsPanel
+              byToc={version?.epub?.byToc}
               key={source.file.name + source.file.lastModified}
               options={options}
               onChange={rerun}
@@ -622,7 +640,7 @@ export function ImportPage() {
               onPatchOptions={patchOptions}
               aiItems={review.items}
               aiAvailable={review.available}
-              toolbar={<AiReviewToolbar ai={review} disabled={busy} />}
+              toolbar={<AiReviewToolbar ai={review} disabled={busy} byToc={version.epub?.byToc} />}
               disabled={busy}
               editable
               onEditingChange={setEditing}

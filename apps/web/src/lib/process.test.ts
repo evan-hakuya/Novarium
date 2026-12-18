@@ -36,7 +36,7 @@ describe("createProcessWorker", () => {
       this.terminated = true;
     }
     reply() {
-      this.onmessage!({ data: { ok: true, text: new ArrayBuffer(0), chapters: [], candidates: [], orphans: { textEdits: [], lineOverrides: [] } } });
+      this.onmessage!({ data: { ok: true, text: new ArrayBuffer(0), chapters: [], candidates: [], orphans: { textEdits: [], lineOverrides: [] }, epub: null } });
     }
   }
   vi.stubGlobal("Worker", FakeWorker);
