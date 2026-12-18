@@ -18,7 +18,7 @@ import { createBookRoutes, type BatchQuery } from "./books";
 import type { Db } from "./db";
 import { checkLoginBlock, clearLoginFailures, recordLoginFailure } from "./login-limit";
 import { createMetadataRoutes } from "./metadata";
-import { COVER_BASE, createCoverRoutes, createSourceRoutes, IMPORT_BASE, SOURCE_BASE } from "./source";
+import { COVER_BASE, createCoverRoutes, createImageRoutes, createSourceRoutes, IMAGE_BASE, IMPORT_BASE, SOURCE_BASE } from "./source";
 import { createScrapeRoutes } from "./scrape-routes";
 import { createSettingsRoutes } from "./settings";
 import type { StorageProvider } from "./storage/types";
@@ -123,6 +123,7 @@ export function createApi(getDeps: (c: { env: unknown }) => AppDeps) {
   api.route(sourcePath, createSourceRoutes());
   api.route(IMPORT_BASE.slice("/api".length), createImportRoutes());
   api.route(COVER_BASE.slice("/api".length), createCoverRoutes());
+  api.route(IMAGE_BASE.slice("/api".length), createImageRoutes());
 
   api.notFound((c) => c.json({ error: "not_found" }, 404));
 

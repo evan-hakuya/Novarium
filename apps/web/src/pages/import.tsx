@@ -47,6 +47,7 @@ import { Label } from "@/components/ui/label";
 import { Textarea } from "@/components/ui/textarea";
 import { guessBookName } from "@/lib/book-name";
 import { splitBatchFiles } from "@/lib/batch-import";
+import { ImageSourceContext, useLocalImageSource } from "@/lib/epub-images";
 import { markJustImported } from "@/lib/import-notice";
 import { hashBytes } from "@/lib/ai-cache";
 import { deleteDraft, DRAFT_VERSION, loadDraft, saveDraft, usableDraft, type ImportDraft } from "@/lib/import-draft";
@@ -127,6 +128,7 @@ export function ImportPage() {
     [source, run],
   );
   const review = useAiReview({ bytes: source?.bytes ?? null, preview, processing, onChangeOptions: rerun });
+  const images = useLocalImageSource(source?.bytes);
   // 书库中同名同作者的书；不为 null 时等待所有者选择导入方式。
   const [duplicates, setDuplicates] = useState<DuplicateBook[] | null>(null);
   // 没有填写刮削源密钥时不显示刮削入口。
@@ -633,22 +635,24 @@ export function ImportPage() {
             />
           </div>
           {version && (
-            <PreviewBrowser
-              version={version}
-              options={preview.options}
-              onChangeOptions={rerun}
-              onPatchOptions={patchOptions}
-              aiItems={review.items}
-              aiAvailable={review.available}
-              toolbar={<AiReviewToolbar ai={review} disabled={busy} byToc={version.epub?.byToc} />}
-              disabled={busy}
-              editable
-              onEditingChange={setEditing}
-              // 手机退出编辑后焦点落到步骤栏最后一个能按的按钮（下一步或导入；被挡住时是上一步）（#285）。
-              exitFocus={() => [...(barRef.current?.querySelectorAll("button") ?? [])].filter((b) => !b.disabled).at(-1)}
-              // 宽屏编辑时「导入这本书」也放进编辑工具栏（#249）；手机上编辑时步骤栏收起，退出编辑后在步骤栏里导入（#264）。
-              saveAction={importButton}
-            />
+            <ImageSourceContext.Provider value={images}>
+              <PreviewBrowser
+                version={version}
+                options={preview.options}
+                onChangeOptions={rerun}
+                onPatchOptions={patchOptions}
+                aiItems={review.items}
+                aiAvailable={review.available}
+                toolbar={<AiReviewToolbar ai={review} disabled={busy} byToc={version.epub?.byToc} />}
+                disabled={busy}
+                editable
+                onEditingChange={setEditing}
+                // 手机退出编辑后焦点落到步骤栏最后一个能按的按钮（下一步或导入；被挡住时是上一步）（#285）。
+                exitFocus={() => [...(barRef.current?.querySelectorAll("button") ?? [])].filter((b) => !b.disabled).at(-1)}
+                // 宽屏编辑时「导入这本书」也放进编辑工具栏（#249）；手机上编辑时步骤栏收起，退出编辑后在步骤栏里导入（#264）。
+                saveAction={importButton}
+              />
+            </ImageSourceContext.Provider>
           )}
           {errorAt === "process" && errorLine}
         </Step>

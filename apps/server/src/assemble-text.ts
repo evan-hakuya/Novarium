@@ -1,3 +1,5 @@
+import { imageLinePath } from "@novarium/core/image-line";
+
 /** 整理稿下载需要的章节字段，按阅读顺序排列，正文字节区间递增。 */
 export interface AssembleChapter {
   title: string;
@@ -60,4 +62,35 @@ export function assembleText(source: ReadableStream<Uint8Array>, head: string, c
       },
     }),
   );
+}
+
+/** 去掉 EPUB 插图行和紧跟的一个空行：TXT 整理稿里它们只是看不了的路径（ADR 0010）。逐行处理，跨块的半行先缓存。 */
+export function dropImageLines(source: ReadableStream<Uint8Array>): ReadableStream<Uint8Array> {
+  let rest = "";
+  let afterImage = false;
+  const keep = (line: string) => {
+    if (imageLinePath(line) !== null) {
+      afterImage = true;
+      return false;
+    }
+    const drop = afterImage && line.trim() === "";
+    afterImage = false;
+    return !drop;
+  };
+  return source
+    .pipeThrough(new TextDecoderStream())
+    .pipeThrough(
+      new TransformStream<string, string>({
+        transform(chunk, ctl) {
+          const lines = (rest + chunk).split("\n");
+          rest = lines.pop()!;
+          const out = lines.filter(keep);
+          if (out.length) ctl.enqueue(out.map((l) => `${l}\n`).join(""));
+        },
+        flush(ctl) {
+          if (rest && keep(rest)) ctl.enqueue(rest);
+        },
+      }),
+    )
+    .pipeThrough(new TextEncoderStream());
 }

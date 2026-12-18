@@ -9,6 +9,7 @@ import { AiReviewToolbar } from "@/components/ai-review-toolbar";
 import { ChapterSourceRow } from "@/components/chapter-source-row";
 import { OptionsPanel } from "@/components/options-panel";
 import { PreviewBrowser, StaleLink } from "@/components/preview-browser";
+import { ImageSourceContext, useLocalImageSource } from "@/lib/epub-images";
 import { useBarHeight } from "@/lib/phone-bar";
 import { cn } from "@/lib/utils";
 import { Button } from "@/components/ui/button";
@@ -38,6 +39,7 @@ export function ReprocessPage() {
   useBarHeight(barRef, !!preview);
   const rerun = useCallback((next: ProcessOptions) => original.data && void run(original.data, next), [original.data, run]);
   const review = useAiReview({ bytes: original.data ?? null, preview, processing, onChangeOptions: rerun });
+  const images = useLocalImageSource(original.data);
   const pending = useMemo(
     () => (preview ? countPending(reviewNumbers(preview.version.chapters, preview.options)) : 0) + review.pendingCount,
     [preview, review.pendingCount],
@@ -186,22 +188,24 @@ export function ReprocessPage() {
             {/* 宽屏编辑时保存按钮在编辑工具栏里，这里不再放第二个（#260）。 */}
             <span className={editing ? "md:hidden" : undefined}>{saveButton}</span>
           </div>
-          <PreviewBrowser
-            version={version}
-            options={preview.options}
-            onChangeOptions={(next) => void run(original.data, next)}
-            onPatchOptions={patchOptions}
-            aiItems={review.items}
-            aiAvailable={review.available}
-            toolbar={<AiReviewToolbar ai={review} disabled={saving || processing} byToc={version.epub?.byToc} />}
-            disabled={saving || processing}
-            editable
-            initialEditing={edit}
-            onEditingChange={setEditing}
-            // 手机上保存在底栏，编辑工具栏里只在宽屏显示。
-            saveAction={<span className="max-md:hidden">{saveButton}</span>}
-            applyLabel="保存为新版本"
-          />
+          <ImageSourceContext.Provider value={images}>
+            <PreviewBrowser
+              version={version}
+              options={preview.options}
+              onChangeOptions={(next) => void run(original.data, next)}
+              onPatchOptions={patchOptions}
+              aiItems={review.items}
+              aiAvailable={review.available}
+              toolbar={<AiReviewToolbar ai={review} disabled={saving || processing} byToc={version.epub?.byToc} />}
+              disabled={saving || processing}
+              editable
+              initialEditing={edit}
+              onEditingChange={setEditing}
+              // 手机上保存在底栏，编辑工具栏里只在宽屏显示。
+              saveAction={<span className="max-md:hidden">{saveButton}</span>}
+              applyLabel="保存为新版本"
+            />
+          </ImageSourceContext.Provider>
         </>
       )}
       <ConfirmDialog

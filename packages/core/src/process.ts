@@ -2,6 +2,7 @@ import { cleaningKey, cleanText } from "./clean";
 import { decodeManuscript } from "./decode";
 import { applyReplaceRules, applyTextEdits } from "./edits";
 import { convertEpub, isZipBytes, type EpubTitleLine } from "./epub";
+import { IMAGE_LINE } from "./image-line";
 import { lineIds, parseLineOverrideKey } from "./line-review";
 import type { ProcessOptions } from "./options";
 import { applyNumberFixesToText, splitChapters, type ChapterDraft, type SplitOptions } from "./split";
@@ -47,8 +48,6 @@ function withLoose(text: string, titles: readonly EpubTitleLine[]): TocTitle[] {
   }
   return out;
 }
-/** EPUB 插图行：相对路径的 <img>（ADR 0010）。 */
-const IMAGE_LINE = /^<img src="(?![a-z][a-z0-9+.-]*:)[^"]*">$/i;
 
 /**
  * 在清洗后的正文中找目录标题行，得到行级修正 key：优先取第 loose 个宽松文字相同的行，
@@ -116,7 +115,7 @@ export function createProcessor(bytes: Uint8Array): (options: ProcessOptions) =>
     const key = `${mode}\n${cleaningKey(options)}`;
     if (cleaned?.key !== key) {
       const titleKeys = new Set(titles?.map((t) => looseKey(t.text)).filter(Boolean));
-      const keep = epub ? (line: string) => IMAGE_LINE.test(line.trim()) || titleKeys.has(looseKey(line)) : undefined;
+      const keep = epub ? (line: string) => IMAGE_LINE.test(line) || titleKeys.has(looseKey(line)) : undefined;
       cleaned = { key, text: source.then((s) => cleanText(s.text, options, keep)) };
     }
     const current = cleaned;
