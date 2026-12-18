@@ -138,6 +138,7 @@ export function BatchImport({ files, rejected, onExit }: { files: File[]; reject
       // 列表只保留概况，导入时用记下的选项重新整理，避免几十本的正文同时留在内存里。
       const bytes = await item.file.arrayBuffer();
       const raw = new Uint8Array(bytes);
+      // shortcut: 导入时再读一次 OPF 与封面，不把几十本的封面留在列表里；读得慢时再考虑缓存。
       const info = isZipBytes(raw) ? await readEpubInfo(raw) : null;
       const version = await processInWorker(bytes, item.options);
       const bookId = await importBook({

@@ -10,6 +10,7 @@ const HEAD_BYTES = 16 * 1024;
  */
 export async function manuscriptHead(bytes: Uint8Array, maxChars = 3000): Promise<string> {
   // EPUB 没有「开头一段字节」可读，转换整本后取开头。
+  // shortcut: 整本转换在大书上要几百毫秒（AI 识别元数据时在主线程）；需要时改为只转换阅读顺序的前几个文件。
   if (isZipBytes(bytes)) return [...(await convertEpub(bytes, { toc: false })).text].slice(0, maxChars).join("");
   let slice = bytes;
   if (bytes.length > HEAD_BYTES) {

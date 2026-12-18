@@ -20,17 +20,41 @@ export interface VersionDraft {
 /** 整理的输入：TXT 解码后的文字，或 EPUB 转成的文字与目录标题行。 */
 interface Source {
   text: string;
-  titles: EpubTitleLine[] | null;
+  titles: TocTitle[] | null;
   epub: { tocSize: number } | null;
 }
 
+/** 目录标题行，loose 是它在转换后的正文里是第几个宽松文字相同的行。 */
+type TocTitle = EpubTitleLine & { loose: number };
+
 /** 比较目录标题与清洗后的行：清洗会半角化、把「第4章、」改成「第4章 」，所以忽略宽度、空白、标点与符号。 */
-const looseKey = (s: string) => s.normalize("NFKC").replace(/[\s\p{P}\p{S}]/gu, "");
+// 只有标点或符号的标题（「※」）退回用原文。
+const looseKey = (s: string) => s.normalize("NFKC").replace(/[\s\p{P}\p{S}]/gu, "") || s.trim();
+
+/** 给目录标题行算出宽松文字的出现次数：阅读顺序里有一页「目录」逐行列出章名时，章首的标题行不是第一个同名行。 */
+function withLoose(text: string, titles: readonly EpubTitleLine[]): TocTitle[] {
+  const exact = new Map<string, number>();
+  const loose = new Map<string, number>();
+  const out: TocTitle[] = [];
+  for (const line of text.split("\n")) {
+    const e = exact.get(line) ?? 0;
+    exact.set(line, e + 1);
+    const key = looseKey(line);
+    const l = loose.get(key) ?? 0;
+    loose.set(key, l + 1);
+    const title = titles[out.length];
+    if (title && line === title.text && e === title.occurrence) out.push({ ...title, loose: l });
+  }
+  return out;
+}
 /** EPUB 插图行：相对路径的 <img>（ADR 0010）。 */
 const IMAGE_LINE = /^<img src="(?![a-z][a-z0-9+.-]*:)[^"]*">$/i;
 
-/** 按顺序在正文中找目录标题行，得到行级修正 key；找不到的（被过滤掉的）跳过。 */
-function tocTitleKeys(text: string, titles: readonly EpubTitleLine[]): string[] {
+/**
+ * 在清洗后的正文中找目录标题行，得到行级修正 key：优先取第 loose 个宽松文字相同的行，
+ * 清洗删掉了前面的同名行时退回按顺序找下一个；找不到的（被过滤掉的）跳过。
+ */
+function tocTitleKeys(text: string, titles: readonly TocTitle[]): string[] {
   const lines = text.split("\n");
   const ids = lineIds(lines);
   const at = new Map<string, number[]>();
@@ -51,6 +75,7 @@ function tocTitleKeys(text: string, titles: readonly EpubTitleLine[]): string[] 
     let c = cursor.get(key) ?? 0;
     while (c < list.length && list[c]! < from) c++;
     cursor.set(key, c);
+    if (title.loose > c && title.loose < list.length) c = title.loose;
     if (c === list.length) continue;
     keys.push(`${title.kind}|${ids[list[c]!]}`);
     from = list[c]! + 1;
@@ -74,7 +99,7 @@ export function createProcessor(bytes: Uint8Array): (options: ProcessOptions) =>
     if (!epub) return decodeManuscript(bytes).then((text) => ({ text, titles: null, epub: null }));
     return convertEpub(bytes, { toc: mode === "toc" }).then((m) => ({
       text: m.text,
-      titles: m.titleLines.length > 0 ? m.titleLines : null,
+      titles: m.titleLines.length > 0 ? withLoose(m.text, m.titleLines) : null,
       epub: { tocSize: m.tocSize },
     }));
   };
@@ -107,15 +132,21 @@ export function createProcessor(bytes: Uint8Array): (options: ProcessOptions) =>
 function finishProcessing(
   cleaned: string,
   options: ProcessOptions,
-  titles: readonly EpubTitleLine[] | null = null,
+  titles: readonly TocTitle[] | null = null,
   epub: { tocSize: number } | null = null,
 ): VersionDraft {
   let text = applyReplaceRules(cleaned, options.replaceRules ?? []);
   // 目录标题行按替换规则之后、序号修复与正文修改之前的正文定位，和 AI 复核的行级修正一样。
-  const tocTitles = titles ? tocTitleKeys(text, titles) : undefined;
-  const split: SplitOptions = tocTitles ? { ...options, tocTitles } : options;
+  const found = titles ? tocTitleKeys(text, titles) : [];
+  // 清洗或替换规则之后找回的标题不足 2 个时，和目录不足 2 项一样改用规则识别。
+  const tocTitles = found.length >= 2 ? found : undefined;
+  let split: SplitOptions = tocTitles ? { ...options, tocTitles } : options;
   // 修复移动的是整段章节（含标题行），移动后再分章，版本正文与章节索引的顺序始终一致。
-  if (options.numberFixes.length > 0) text = applyNumberFixesToText(text, split, options.numberFixes);
+  if (options.numberFixes.length > 0) {
+    const fixed = applyNumberFixesToText(text, split, options.numberFixes);
+    text = fixed.text;
+    if (fixed.tocTitles) split = { ...split, tocTitles: fixed.tocTitles };
+  }
   // 正文修改在序号修复之后套用：按整理预览中显示的正文定位，所有者看到哪一行就改哪一行。
   const edited = applyTextEdits(text, options.textEdits ?? []);
   text = edited.text;
@@ -125,6 +156,7 @@ function finishProcessing(
     text,
     chapters: splitChapters(text, split),
     orphans: { textEdits: edited.orphans, lineOverrides: manual.filter((key) => !ids!.has(parseLineOverrideKey(key)!.id)) },
-    epub: epub && { tocSize: epub.tocSize, byToc: !!tocTitles },
+    // 按目录却没找回足够的标题时报告找回的个数，页面按「目录不足 2 项」提示。
+    epub: epub && { tocSize: titles && !tocTitles ? found.length : epub.tocSize, byToc: !!tocTitles },
   };
 }

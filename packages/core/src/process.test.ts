@@ -1,7 +1,8 @@
 import { describe, expect, it } from "vitest";
 import { DEFAULT_PROCESS_OPTIONS } from "./options";
 import { cleaningKey } from "./clean";
-import { manualOverrideKey } from "./line-review";
+import { lineOverrideKey, manualOverrideKey } from "./line-review";
+import { findNumberAnomalies } from "./numbering";
 import { createProcessor, processManuscript } from "./process";
 import { encodeAs, readChapter, SAMPLE_PROSE, zip } from "./test-helpers";
 
@@ -204,5 +205,56 @@ describe("EPUB 原稿（ADR 0010）", () => {
 
   it("TXT 原稿没有 EPUB 信息", async () => {
     expect((await processManuscript(new TextEncoder().encode("第一章 甲\n正文。"), DEFAULT_PROCESS_OPTIONS)).epub).toBeNull();
+  });
+
+  /** 一层 NCX 目录的 EPUB：chapters 是 [目录文字, 正文 XHTML]，toc 页列在阅读顺序最前面时 tocPage 为 true。 */
+  const book = (chapters: [string, string][], tocPage = false) => {
+    const files = chapters.map((_, i) => `c${i}.xhtml`);
+    const spine = [...(tocPage ? ["toc.xhtml"] : []), ...files];
+    return zip({
+      "META-INF/container.xml": `<container><rootfiles><rootfile full-path="content.opf"/></rootfiles></container>`,
+      "content.opf": `<package><metadata><dc:title>虚构</dc:title></metadata><manifest>
+        <item id="ncx" href="toc.ncx" media-type="application/x-dtbncx+xml"/>
+        ${spine.map((f) => `<item id="${f}" href="${f}" media-type="application/xhtml+xml"/>`).join("")}
+      </manifest><spine toc="ncx">${spine.map((f) => `<itemref idref="${f}"/>`).join("")}</spine></package>`,
+      "toc.ncx": `<ncx><navMap>${chapters.map(([t], i) => `<navPoint><navLabel><text>${t}</text></navLabel><content src="c${i}.xhtml"/></navPoint>`).join("")}</navMap></ncx>`,
+      "toc.xhtml": page(`<h1>目录</h1>${chapters.map(([t]) => `<p>${t}</p>`).join("")}`),
+      ...Object.fromEntries(chapters.map(([, body], i) => [`c${i}.xhtml`, page(body)])),
+    });
+  };
+  const three: [string, string][] = [
+    ["第1章 甲", "<h2>第1章 甲</h2><p>甲的正文。</p>"],
+    ["第5章 乙", "<h2>第5章 乙</h2><p>乙的正文。</p>"],
+    ["第3章 丙", "<h2>第3章 丙</h2><p>丙的正文。</p>"],
+  ];
+
+  it("阅读顺序里有逐行列出章名的目录页时，章节从章首的标题开始", async () => {
+    const draft = await processManuscript(await book(three, true), DEFAULT_PROCESS_OPTIONS);
+    expect(draft.chapters.map((c) => c.title)).toEqual(["前言", "第1章 甲", "第5章 乙", "第3章 丙"]);
+    expect(readChapter(draft.text, draft.chapters[1]!).trim()).toBe("甲的正文。");
+  });
+
+  it("按目录分章时修复序号笔误，章数不变、标题改写", async () => {
+    const bytes = await book(three);
+    const first = await processManuscript(bytes, DEFAULT_PROCESS_OPTIONS);
+    const typo = findNumberAnomalies(first.chapters).find((a) => a.kind === "numberTypo")!;
+    const fixed = await processManuscript(bytes, { ...DEFAULT_PROCESS_OPTIONS, numberFixes: [typo.key] });
+    expect(fixed.chapters.map((c) => c.title)).toEqual(["第1章 甲", "第2章 乙", "第3章 丙"]);
+  });
+
+  it("按目录分章时不用规则识别时留下的 AI 修正", async () => {
+    const lineOverrides = [lineOverrideKey("chapter", "第三章 这一行像标题但不是", 0)];
+    const toc = await processManuscript(await epub(), { ...DEFAULT_PROCESS_OPTIONS, lineOverrides });
+    expect(toc.chapters.map((c) => c.title)).not.toContain("第三章 这一行像标题但不是");
+  });
+
+  it("清洗后找回的标题不足 2 个时改用规则识别", async () => {
+    const draft = await processManuscript(await book(three), { ...DEFAULT_PROCESS_OPTIONS, filterWords: ["章"] });
+    expect(draft.epub).toEqual({ tocSize: 0, byToc: false });
+  });
+
+  it("只有符号的目录项照样成章", async () => {
+    const draft = await processManuscript(await book([["序", "<p>序的正文。</p>"], ["※", "<p>※</p><p>番外正文。</p>"]]), DEFAULT_PROCESS_OPTIONS);
+    expect(draft.chapters.map((c) => c.title)).toEqual(["序", "※"]);
   });
 });

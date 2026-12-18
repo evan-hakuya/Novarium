@@ -46,7 +46,7 @@ const page = (body: string) => `<?xml version="1.0" encoding="utf-8"?><html xmln
  * 测试用 EPUB：两层 NCX 目录（一卷两章），带封面与简介。第 2 章正文里有一行像标题的「第九章 这不是标题」：
  * 按目录分章时它是正文，按规则识别时它成为一章。
  */
-export function testEpub({ oneTocEntry = false } = {}): Buffer {
+export function testEpub({ oneTocEntry = false, title = "EPUB 测试书" } = {}): Buffer {
   // oneTocEntry：目录只有 1 项，按目录分章时改用规则识别。
   const toc = oneTocEntry
     ? `<navPoint><navLabel><text>第1章 起点</text></navLabel><content src="a.xhtml"/></navPoint>`
@@ -58,7 +58,7 @@ export function testEpub({ oneTocEntry = false } = {}): Buffer {
     mimetype: "application/epub+zip",
     "META-INF/container.xml": `<container><rootfiles><rootfile full-path="OEBPS/content.opf"/></rootfiles></container>`,
     "OEBPS/content.opf": `<package version="2.0"><metadata xmlns:dc="http://purl.org/dc/elements/1.1/">
-      <dc:title>EPUB 测试书</dc:title><dc:creator opf:role="aut">测试作者</dc:creator>
+      <dc:title>${title}</dc:title><dc:creator opf:role="aut">测试作者</dc:creator>
       <dc:description>&lt;p&gt;一段测试简介。&lt;/p&gt;</dc:description><meta name="cover" content="cover"/>
     </metadata><manifest>
       <item id="ncx" href="toc.ncx" media-type="application/x-dtbncx+xml"/>

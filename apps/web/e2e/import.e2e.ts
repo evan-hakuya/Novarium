@@ -436,6 +436,35 @@ test("imports an EPUB, splits chapters by its table of contents and can switch t
   await expect(page.getByRole("group", { name: "分章依据" }).getByRole("button", { name: "EPUB 目录" })).toHaveAttribute("aria-pressed", "true");
 });
 
+test("batch import takes EPUB metadata; a one-entry TOC falls back to rules (#359)", async ({ page }) => {
+  await login(page);
+  await page.goto("/import");
+  await page.locator("#file").setInputFiles([
+    { name: "批量一.epub", mimeType: "application/epub+zip", buffer: testEpub({ title: "EPUB 批量书" }) },
+    { name: "批量二.txt", mimeType: "text/plain", buffer: Buffer.from("第1章 开端\n　　正文。\n\n第2章 结尾\n　　正文。") },
+  ]);
+  const item = page.getByRole("list", { name: "批量导入的书" }).getByRole("listitem", { name: "批量一.epub" });
+  await expect(item).toContainText("可导入", { timeout: 60_000 });
+  await expect(item.getByRole("textbox", { name: "书名：批量一.epub" })).toHaveValue("EPUB 批量书");
+  await page.getByRole("button", { name: /^导入全部可导入的/ }).click();
+  await expect(item).toContainText("已导入", { timeout: 60_000 });
+  const { books } = (await (await page.request.get("/api/admin/books")).json()) as { books: { id: string; title: string; coverKey: string | null }[] };
+  const book = books.find((b) => b.title === "EPUB 批量书")!;
+  expect(book.coverKey).toBeTruthy();
+  const detail = (await (await page.request.get(`/api/admin/books/${book.id}`)).json()) as { book: { author: string; intro: string } };
+  expect(detail.book).toMatchObject({ author: "测试作者", intro: "一段测试简介。" });
+
+  // 目录只有 1 项：分章依据锁在规则识别，并提示。
+  await page.goto("/import");
+  await page.locator("#file").setInputFiles({ name: "单项目录.epub", mimeType: "application/epub+zip", buffer: testEpub({ oneTocEntry: true, title: "单项目录" }) });
+  await expect(page.getByText("这本 EPUB 的目录不足 2 项，已改用规则识别。")).toBeVisible({ timeout: 60_000 });
+  const source = page.getByRole("group", { name: "分章依据" });
+  await expect(source.getByRole("button", { name: "规则识别" })).toHaveAttribute("aria-pressed", "true");
+  await expect(source.getByRole("button", { name: "EPUB 目录" })).toBeDisabled();
+  // 规则识别下第 2 章正文里像标题的行成为一章。
+  await expect(page.getByRole("button", { name: "第九章 这不是标题", exact: true })).toBeVisible();
+});
+
 test("volumes fold their chapters and unfold on a jump", async ({ page }) => {
   // 第二卷缺第 2 章，异常面板可以跳到「第1章 雨夜」。
   const text = ["第一卷 风起", "第1章 开端", "　　正文。", "第2章 继续", "　　正文。", "第二卷 云涌", "第1章 雨夜", "　　正文。", "第3章 天明", "　　正文。"].join("\n");
