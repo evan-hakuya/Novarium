@@ -209,6 +209,7 @@ function BookSourcePanel({ tokenId }: { tokenId: string }) {
   const [copied, setCopied] = useState<"url" | "json" | "error" | null>(null);
   const [client, setClient] = useState<"legado" | "qysg">("legado");
   const address = useRef<HTMLInputElement>(null);
+  const copySequence = useRef(0);
 
   if (source.isPending) return <p className="text-sm text-muted-foreground">读取书源…</p>;
   if (source.isError) return <p className="text-sm text-destructive">{describeError(source.error)}</p>;
@@ -217,20 +218,20 @@ function BookSourcePanel({ tokenId }: { tokenId: string }) {
   const importUrl = qysg ? `${source.data.importUrl}/qysg.json` : source.data.importUrl;
   const json = JSON.stringify(source.data.bookSource, null, 2);
   async function copy(kind: "url" | "json", text: string) {
+    const sequence = ++copySequence.current;
     try {
       if (navigator.clipboard) {
         await navigator.clipboard.writeText(text);
-        setCopied(kind);
-        return;
-      }
-      // 局域网 HTTP 没有异步剪贴板，选中地址后用浏览器复制命令。
-      if (kind === "url" && address.current) {
+      } else if (kind === "url" && address.current) {
+        // 局域网 HTTP 没有异步剪贴板，选中地址后用浏览器复制命令。
         address.current.select();
-        if (document.execCommand?.("copy")) return setCopied(kind);
+        if (!document.execCommand?.("copy")) return setCopied("error");
+      } else {
+        return setCopied("error");
       }
-      setCopied("error");
+      if (sequence === copySequence.current) setCopied(kind);
     } catch {
-      setCopied("error");
+      if (sequence === copySequence.current) setCopied("error");
     }
   }
 
@@ -242,6 +243,7 @@ function BookSourcePanel({ tokenId }: { tokenId: string }) {
           options={[{ value: "legado", label: "阅读（Legado）" }, { value: "qysg", label: "轻悦时光" }]}
           value={client}
           onChange={(value) => {
+            copySequence.current++;
             setClient(value);
             setCopied(null);
           }}

@@ -1169,7 +1169,10 @@ test("deletes a book and manages tokens through accessible confirmation dialogs"
   await expect(address).toHaveValue(originalUrl);
   await expect(openLegado).toBeVisible();
   await expect(tokenCard.getByText("复制导入地址")).toBeVisible();
-  await page.evaluate(() => Object.defineProperty(navigator, "clipboard", { value: undefined, configurable: true }));
+  await page.evaluate(async () => {
+    await navigator.clipboard.writeText("等待复制");
+    Object.defineProperty(navigator, "clipboard", { value: undefined, configurable: true });
+  });
   await tokenCard.getByRole("button", { name: "轻悦时光" }).click();
   await tokenCard.getByRole("button", { name: "复制导入地址" }).click();
   await expect(tokenCard.getByText("已复制")).toBeVisible();
@@ -1184,6 +1187,16 @@ test("deletes a book and manages tokens through accessible confirmation dialogs"
   await expect(tokenCard.getByRole("alert")).toContainText("请手动复制");
   await legado.click();
   await expect(tokenCard.getByRole("alert")).toHaveCount(0);
+  // 切换客户端后才完成的复制不能让新地址显示「已复制」。
+  await page.evaluate(() => {
+    navigator.clipboard.writeText = () => new Promise<void>((resolve) => {
+      window.addEventListener("finish-copy", () => resolve(), { once: true });
+    });
+  });
+  await tokenCard.getByRole("button", { name: "复制导入地址" }).click();
+  await tokenCard.getByRole("button", { name: "轻悦时光" }).click();
+  await page.evaluate(() => window.dispatchEvent(new Event("finish-copy")));
+  await expect(tokenCard.getByText("复制导入地址")).toBeVisible();
   const revokeBtn = tokenCard.getByRole("button", { name: "撤销", exact: true });
   const deleteTokenBtn = tokenCard.getByRole("button", { name: "删除", exact: true });
   await expect(revokeBtn).toHaveAttribute("data-variant", "outline");
