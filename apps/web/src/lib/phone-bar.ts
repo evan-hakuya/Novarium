@@ -16,7 +16,8 @@ export function useBarHeight(ref: RefObject<HTMLElement | null>, key: unknown, n
       if (position === "fixed" || position === "sticky") root.setProperty(name, `${bar.offsetHeight}px`);
       else root.removeProperty(name);
     });
-    observer.observe(bar);
+    // 看边框盒：切到固定时加了内边距和上边框，也和写进去的 offsetHeight 一致。
+    observer.observe(bar, { box: "border-box" });
     return () => {
       observer.disconnect();
       root.removeProperty(name);
