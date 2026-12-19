@@ -1,7 +1,6 @@
 import { Hono } from "hono";
 import { desc, eq, or, sql } from "drizzle-orm";
 import { imageLinePath } from "@novarium/core/image-line";
-import { notesAsText } from "@novarium/core/note";
 import { ZipError } from "@novarium/core/zip";
 import { formatWordCount } from "@novarium/core/word-count";
 import type { AppDeps } from "./app";
@@ -9,6 +8,7 @@ import { readChapter } from "./books";
 import { bookTags, books, chapters, versions } from "./db/schema";
 import { readEpubEntry } from "./epub-image";
 import { serveCover, sniffImageType } from "./metadata";
+import { NOTE_LOGIN_UI, noteContentRule, notesForSource } from "./notes";
 import { currentOriginalKey, isUuid } from "./storage/keys";
 import { publicOrigin } from "./tokens";
 
@@ -101,8 +101,11 @@ export function buildBookSource({
       isVolume: "$.isVolume",
     },
     ruleContent: {
-      content: "$.content",
+      content: noteContentRule(origin),
     },
+    // 「登录」界面只用来选注脚样式（#366）
+    loginUi: NOTE_LOGIN_UI,
+    loginUrl: "function login() { java.toast('已保存注脚样式，刷新本章后生效') }",
   };
 }
 
@@ -270,8 +273,8 @@ export function createSourceRoutes() {
     const result = await readChapter(c.get("deps"), c.req.param("bookId"), c.req.param("order"));
     if (result === "not_found") return c.json({ error: "not_found" }, 404);
     if (result === "text_missing") return c.json({ error: "version_text_missing" }, 500);
-    // shortcut: 注脚先写成文字，#366 改为按书源选项显示图标与注释面板
-    const content = notesAsText(rewriteImageLines(result.content, publicOrigin(c), c.req.param("bookId"), result.versionId));
+    const origin = publicOrigin(c);
+    const content = notesForSource(rewriteImageLines(result.content, origin, c.req.param("bookId"), result.versionId), origin);
     return c.json({ title: result.title, content });
   });
 

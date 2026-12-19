@@ -7,7 +7,8 @@ import { originalKey } from "./storage/keys";
 import { addBook, createTestApp, ORIGIN, ownerCookieHeader } from "./test-app";
 
 // 书源契约测试：按 Legado 的方式使用导出的书源 JSON——
-// 每个请求都带上 `header` 中的请求头，相对链接按当前请求地址补全，规则是 `$.x` / `$.x[*]` 形式的 JsonPath。
+// 每个请求都带上 `header` 中的请求头，相对链接按当前请求地址补全，规则是 `$.x` / `$.x[*]` 形式的 JsonPath，
+// 正文规则可以带 `@js:`（用 eval 执行，`source.getLoginInfoMap()` 返回登录界面的选项）。
 
 type BookSource = {
   bookSourceUrl: string;
@@ -20,6 +21,7 @@ type BookSource = {
   ruleBookInfo: Record<string, string>;
   ruleToc: Record<string, string>;
   ruleContent: Record<string, string>;
+  loginUi: string;
 };
 
 function jsonPath(data: unknown, rule: string): any {
@@ -28,8 +30,16 @@ function jsonPath(data: unknown, rule: string): any {
   return (data as Record<string, unknown>)[match[1]!];
 }
 
+function runRule(rule: string, data: unknown, loginInfo: Record<string, string>): string {
+  const [path, js] = rule.split("@js:");
+  const result = jsonPath(data, path!);
+  if (js === undefined) return result;
+  const source = { getLoginInfoMap: () => new Map(Object.entries(loginInfo)) };
+  return new Function("source", "result", `return eval(${JSON.stringify(js)})`)(source, result);
+}
+
 /** 一个只懂 JSON 书源的极简 Legado。 */
-function legadoClient(source: BookSource, fetchApi: (url: string, init?: RequestInit) => Promise<Response>) {
+function legadoClient(source: BookSource, fetchApi: (url: string, init?: RequestInit) => Promise<Response>, loginInfo: Record<string, string> = {}) {
   const headers = JSON.parse(source.header) as Record<string, string>;
   const requested: { url: string; authorization: string | undefined }[] = [];
   async function get(url: string) {
@@ -87,7 +97,7 @@ function legadoClient(source: BookSource, fetchApi: (url: string, init?: Request
     },
     async content(chapterUrl: string) {
       const res = await get(chapterUrl);
-      return jsonPath(res.body, source.ruleContent.content!) as string;
+      return runRule(source.ruleContent.content!, res.body, loginInfo);
     },
   };
 }
@@ -355,6 +365,73 @@ describe("书源", () => {
     expect((await app.fetchApi("/api/book-sources/nvr_wrong")).status).toBe(404);
   });
 
+  describe("注脚", () => {
+    const id = "44444444-4444-4444-8444-444444444444";
+    // 注释里带引号、反斜杠、& 与 HTML 样的文字，不能截断 <img> 或 click 里的 JS
+    const tricky = `他说"走'吧\\了 & a&lt;b〕x\n%25〕`;
+
+    beforeEach(async () => {
+      await addBook(app.deps, id, "注脚书", "某人", [["第1章 桥", `第1章 桥\n　　石桥<note>旧时的拱桥。</note>在雾里<note>${tricky}</note>。\n`]]);
+    });
+
+    async function chapter(loginInfo: Record<string, string> = {}) {
+      const client = legadoClient((await createToken("手机")).bookSource, app.fetchApi, loginInfo);
+      const [book] = await client.search("注脚书");
+      const toc = await client.toc((await client.bookInfo(book!.bookUrl)).tocUrl);
+      return client.content(toc[0]!.url);
+    }
+
+    /** 模拟点击：执行 img 里的 click，取 java.showBrowser 收到的参数。 */
+    function click(img: string) {
+      const js = /"click":"(.*)"\}">$/.exec(img)![1]!;
+      const calls: unknown[][] = [];
+      new Function("java", js)({ showBrowser: (...args: unknown[]) => calls.push(args) });
+      expect(calls).toHaveLength(1);
+      const [url, html, preload, config] = calls[0] as [string, string, null, string];
+      return { url, html, preload, config: JSON.parse(config) as Record<string, unknown> };
+    }
+
+    it("默认朱印注：注脚换成可点的图标，点开是砚灰面板；章末保留注释列表", async () => {
+      const content = await chapter();
+      const imgs = content.match(/<img src="[^\n]*?"click"[^\n]*?\}">/g)!;
+      expect(imgs).toHaveLength(2);
+      expect(imgs[0]).toMatch(new RegExp(`^<img src="${ORIGIN}/api/note-icons/A\\.svg,\\{"style":"text","click":`));
+      expect(content).not.toContain("<note>");
+      expect(content).toContain(`<usehtml><p><font color="#8C8C8C">1. 旧时的拱桥。</font></p><p><font color="#8C8C8C">2. 他说"走'吧\\了 &amp; a&amp;lt;b〕x\n%25〕</font></p></usehtml>`);
+
+      const first = click(imgs[0]!);
+      expect(first.url).toBe(ORIGIN);
+      expect(first.html).toContain("background:#34312D");
+      expect(first.html.endsWith("<div>旧时的拱桥。</div>")).toBe(true);
+      expect(first.config).toMatchObject({ backgroundDimAmount: 0.4, dismissOnTouchOutside: true });
+      expect(click(imgs[1]!).html.endsWith(`<div>他说"走'吧\\了 &amp; a&amp;lt;b〕x\n%25〕</div>`)).toBe(true);
+    });
+
+    it("按书源选项换图标；选「文字」时写成「〔注：…〕」，章末列表照样保留", async () => {
+      expect(await chapter({ 注脚样式: "上标圆点" })).toContain("/api/note-icons/D.svg,");
+      const text = await chapter({ 注脚样式: "文字" });
+      expect(text).toContain("　　石桥〔注：旧时的拱桥。〕在雾里");
+      expect(text).toContain(`〔注：${tricky}〕。`);
+      expect(text).toContain("<usehtml>");
+    });
+
+    it("书源带注脚样式下拉框；图标不需要访问令牌，样式参数被忽略", async () => {
+      const { bookSource } = await createToken("手机");
+      expect(JSON.parse(bookSource.loginUi)).toEqual([
+        { name: "注脚样式", type: "select", chars: ["朱印注", "朱圈注", "朱印※", "上标圆点", "文字"], default: "朱印注" },
+      ]);
+      for (const name of ["A.svg", "D.svg", "divider.svg", `B.svg,{"style":"text","click":"x"}`]) {
+        const res = await app.fetchApi(`/api/note-icons/${encodeURIComponent(name)}`);
+        expect(res.status, name).toBe(200);
+        expect(res.headers.get("content-type")).toBe("image/svg+xml");
+        expect(await res.text()).not.toContain("<text");
+      }
+      for (const name of ["x.svg", "__proto__.svg", "toString.svg"]) expect((await app.fetchApi(`/api/note-icons/${name}`)).status, name).toBe(404);
+      // 阅读用 Rhino 执行规则：不能用箭头函数、let/const 与模板字符串
+      expect(bookSource.ruleContent.content!.split("@js:")[1]).not.toMatch(/=>|\blet\b|\bconst\b|`/);
+    });
+  });
+
   describe("EPUB 插图", () => {
     const id = "33333333-3333-4333-8333-333333333333";
     const PNG = Uint8Array.from(atob("iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mP8z8BQDwAEhQGAhKmMIQAAAABJRU5ErkJggg=="), (ch) => ch.charCodeAt(0));
@@ -376,7 +453,10 @@ describe("书源", () => {
       const res = await app.fetchApi(`/api/source/books/${id}/chapters/0`, { headers });
       const { content } = (await res.json()) as { content: string };
       const url = `${ORIGIN}/api/images/${id}/${versionId}/OEBPS/Images/%E5%9B%BE%201.png`;
-      expect(content).toBe(`第1章 起点\n　　风。\n<img src="${url}">\n\n<img src="https://x.test/b.jpg">\n　　雨〔注：细雨〕。\n`);
+      expect(content).toBe(
+        `第1章 起点\n　　风。\n<img src="${url}">\n\n<img src="https://x.test/b.jpg">\n　　雨<note>〔注：细雨〕</note>。\n` +
+          `<img src="${ORIGIN}/api/note-icons/divider.svg,{'style':'full'}">\n<usehtml><p><font color="#8C8C8C">1. 细雨</font></p></usehtml>\n`,
+      );
 
       const img = await app.fetchApi(url);
       expect(img.status).toBe(200);
