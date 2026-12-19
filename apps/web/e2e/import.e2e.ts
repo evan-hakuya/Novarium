@@ -483,6 +483,13 @@ test("imports an EPUB, splits chapters by its table of contents and can switch t
   await page.goto(`/books/${bookId}/reprocess`);
   await expect(page.getByText("当前 2 章 · 1 卷 → 新版本 2 章 · 1 卷", { exact: false })).toBeVisible({ timeout: 60_000 });
   await expect(page.getByRole("group", { name: "分章依据" }).getByRole("button", { name: "EPUB 目录" })).toHaveAttribute("aria-pressed", "true");
+  // 宽屏底栏是普通一行，不抬高章节翻页栏；手机上底栏固定，才留出它的高度。
+  const barHeight = () => page.evaluate(() => document.documentElement.style.getPropertyValue("--phone-bar-h"));
+  expect(await barHeight()).toBe("");
+  await page.setViewportSize({ width: 390, height: 844 });
+  await expect.poll(barHeight).toMatch(/^[1-9]\d*px$/);
+  await page.setViewportSize({ width: 1280, height: 720 });
+  await expect.poll(barHeight).toBe("");
 });
 
 test("batch import takes EPUB metadata; a one-entry TOC falls back to rules (#359)", async ({ page }) => {
