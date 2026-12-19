@@ -368,7 +368,7 @@ describe("书源", () => {
   describe("注脚", () => {
     const id = "44444444-4444-4444-8444-444444444444";
     // 注释里带引号、反斜杠、& 与 HTML 样的文字，不能截断 <img> 或 click 里的 JS
-    const tricky = `他说"走'吧\\了 & a&lt;b`;
+    const tricky = `他说"走'吧\\了 & a&lt;b〕x\n%25〕`;
 
     beforeEach(async () => {
       await addBook(app.deps, id, "注脚书", "某人", [["第1章 桥", `第1章 桥\n　　石桥<note>旧时的拱桥。</note>在雾里<note>${tricky}</note>。\n`]]);
@@ -397,20 +397,21 @@ describe("书源", () => {
       expect(imgs).toHaveLength(2);
       expect(imgs[0]).toMatch(new RegExp(`^<img src="${ORIGIN}/api/note-icons/A\\.svg,\\{"style":"text","click":`));
       expect(content).not.toContain("<note>");
-      expect(content).toContain(`<usehtml><p><font color="#8C8C8C">1. 旧时的拱桥。</font></p><p><font color="#8C8C8C">2. 他说"走'吧\\了 &amp; a&amp;lt;b</font></p></usehtml>`);
+      expect(content).toContain(`<usehtml><p><font color="#8C8C8C">1. 旧时的拱桥。</font></p><p><font color="#8C8C8C">2. 他说"走'吧\\了 &amp; a&amp;lt;b〕x\n%25〕</font></p></usehtml>`);
 
       const first = click(imgs[0]!);
       expect(first.url).toBe(ORIGIN);
       expect(first.html).toContain("background:#34312D");
       expect(first.html.endsWith("<div>旧时的拱桥。</div>")).toBe(true);
       expect(first.config).toMatchObject({ backgroundDimAmount: 0.4, dismissOnTouchOutside: true });
-      expect(click(imgs[1]!).html.endsWith(`<div>他说"走'吧\\了 &amp; a&amp;lt;b</div>`)).toBe(true);
+      expect(click(imgs[1]!).html.endsWith(`<div>他说"走'吧\\了 &amp; a&amp;lt;b〕x\n%25〕</div>`)).toBe(true);
     });
 
     it("按书源选项换图标；选「文字」时写成「〔注：…〕」，章末列表照样保留", async () => {
       expect(await chapter({ 注脚样式: "上标圆点" })).toContain("/api/note-icons/D.svg,");
       const text = await chapter({ 注脚样式: "文字" });
       expect(text).toContain("　　石桥〔注：旧时的拱桥。〕在雾里");
+      expect(text).toContain(`〔注：${tricky}〕。`);
       expect(text).toContain("<usehtml>");
     });
 
@@ -425,7 +426,9 @@ describe("书源", () => {
         expect(res.headers.get("content-type")).toBe("image/svg+xml");
         expect(await res.text()).not.toContain("<text");
       }
-      expect((await app.fetchApi("/api/note-icons/x.svg")).status).toBe(404);
+      for (const name of ["x.svg", "__proto__.svg", "toString.svg"]) expect((await app.fetchApi(`/api/note-icons/${name}`)).status, name).toBe(404);
+      // 阅读用 Rhino 执行规则：不能用箭头函数、let/const 与模板字符串
+      expect(bookSource.ruleContent.content!.split("@js:")[1]).not.toMatch(/=>|\blet\b|\bconst\b|`/);
     });
   });
 

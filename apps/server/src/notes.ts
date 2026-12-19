@@ -38,7 +38,8 @@ export function createNoteIconRoutes() {
     } catch {
       return c.json({ error: "not_found" }, 404);
     }
-    const icon = ICONS[name.split(",")[0]!.replace(/\.svg$/, "")];
+    const key = name.split(",")[0]!.replace(/\.svg$/, "");
+    const icon = Object.hasOwn(ICONS, key) ? ICONS[key] : undefined;
     if (!icon) return c.json({ error: "not_found" }, 404);
     return new Response(icon, {
       headers: {
