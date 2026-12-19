@@ -1,4 +1,4 @@
-import { useState, type FormEvent } from "react";
+import { useRef, useState, type FormEvent } from "react";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { describeError, formatDateTime } from "@/api/books";
 import {
@@ -18,6 +18,7 @@ import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/com
 import { ConfirmDialog } from "@/components/ui/dialog";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
+import { Segmented } from "@/components/ui/segmented";
 
 const formatTime = (iso: string | null) => (iso ? formatDateTime(iso) : "从未");
 
@@ -95,7 +96,7 @@ export function TokensPage() {
         <CardHeader>
           <CardTitle>新建访问令牌</CardTitle>
           <CardDescription>
-            每个阅读客户端用一个访问令牌。每个访问令牌有一份书源，导入「阅读」（Legado）即可使用。
+            建议每个阅读客户端使用独立的访问令牌。创建后选择「阅读」或「轻悦时光」导入书源。
           </CardDescription>
         </CardHeader>
         <CardContent>
@@ -206,36 +207,60 @@ export function TokensPage() {
 function BookSourcePanel({ tokenId }: { tokenId: string }) {
   const source = useQuery({ queryKey: bookSourceQueryKey(tokenId), queryFn: () => fetchBookSource(tokenId) });
   const [copied, setCopied] = useState<"url" | "json" | null>(null);
+  const [client, setClient] = useState<"legado" | "qysg">("legado");
+  const address = useRef<HTMLInputElement>(null);
 
   if (source.isPending) return <p className="text-sm text-muted-foreground">读取书源…</p>;
   if (source.isError) return <p className="text-sm text-destructive">{describeError(source.error)}</p>;
 
-  const { importUrl } = source.data;
+  const qysg = client === "qysg";
+  const importUrl = qysg ? `${source.data.importUrl}/qysg.json` : source.data.importUrl;
   const json = JSON.stringify(source.data.bookSource, null, 2);
   async function copy(kind: "url" | "json", text: string) {
-    await navigator.clipboard.writeText(text);
+    // 局域网 HTTP 没有异步剪贴板，选中地址后用浏览器复制命令。
+    if (kind === "url" && !navigator.clipboard) {
+      address.current?.select();
+      if (!document.execCommand("copy")) return;
+    } else {
+      await navigator.clipboard.writeText(text);
+    }
     setCopied(kind);
   }
 
   return (
     <div className="flex flex-col gap-4 border-t pt-4">
+      <div className="w-fit">
+        <Segmented
+          label="阅读客户端"
+          options={[{ value: "legado", label: "阅读（Legado）" }, { value: "qysg", label: "轻悦时光" }]}
+          value={client}
+          onChange={(value) => {
+            setClient(value);
+            setCopied(null);
+          }}
+        />
+      </div>
       <p className="text-xs text-muted-foreground">书源和导入地址都含访问令牌，不要分享。</p>
       <section className="flex flex-col gap-2">
         <h3 className="text-base font-medium">网络导入</h3>
         <p className="text-xs text-muted-foreground">
-          在「阅读」中选择「书源管理 → 网络导入」，粘贴这个地址。手机上也可以直接点「在阅读中打开」。
+          {qysg
+            ? "在轻悦时光的「我的 → 书源管理 → ⋮ → 网络导入」中粘贴地址，选中书源后点「导入」。"
+            : "在「阅读」中选择「书源管理 → 网络导入」，粘贴这个地址。手机上也可以直接点「在阅读中打开」。"}
         </p>
-        <Input readOnly value={importUrl} onFocus={(e) => e.target.select()} />
+        <Input ref={address} readOnly value={importUrl} onFocus={(e) => e.target.select()} />
         <div className="flex gap-2">
           <Button size="sm" onClick={() => copy("url", importUrl)}>
             {copied === "url" ? "已复制" : "复制导入地址"}
           </Button>
-          <Button size="sm" variant="outline" asChild>
-            <a href={legadoImportLink(importUrl)}>在阅读中打开</a>
-          </Button>
+          {!qysg && (
+            <Button size="sm" variant="outline" asChild>
+              <a href={legadoImportLink(importUrl)}>在阅读中打开</a>
+            </Button>
+          )}
         </div>
       </section>
-      <section className="flex flex-col gap-2">
+      {!qysg && (
         <details>
           <summary className="cursor-pointer text-base font-medium select-none">书源 JSON</summary>
           <div className="mt-2 flex flex-col gap-2">
@@ -248,7 +273,7 @@ function BookSourcePanel({ tokenId }: { tokenId: string }) {
             </div>
           </div>
         </details>
-      </section>
+      )}
     </div>
   );
 }

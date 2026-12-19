@@ -2,6 +2,7 @@ import { Hono, type Context, type MiddlewareHandler } from "hono";
 import { desc, eq, sql } from "drizzle-orm";
 import type { AppDeps } from "./app";
 import { accessTokens } from "./db/schema";
+import { qysgHtml } from "./qysg";
 import { buildBookSource, IMPORT_BASE, listTags } from "./source";
 
 type Env = { Variables: { deps: AppDeps } };
@@ -141,11 +142,29 @@ export function createTokenRoutes() {
  */
 export function createImportRoutes() {
   const app = new Hono<Env>();
-  app.get("/:token", async (c) => {
+  app.get("/:token/:file?", async (c) => {
     const token = c.req.param("token");
+    const file = c.req.param("file");
+    if (file && file !== "qysg.json" && file !== "qysg.html") return c.json({ error: "not_found" }, 404);
     const row = await findActiveToken(c.get("deps").db, token);
     if (!row) return c.json({ error: "not_found" }, 404);
     c.header("cache-control", "no-store");
+    if (file) {
+      const origin = new URL(publicOrigin(c)).origin;
+      c.header("referrer-policy", "no-referrer");
+      if (file === "qysg.html") return c.html(qysgHtml(origin, token, await listTags(c.get("deps").db)));
+      return c.json([{
+        bookSourceUrl: `${origin}/qysg`,
+        bookSourceName: `Novarium 归藏（${row.name}）`,
+        bookSourceGroup: "Novarium",
+        author: "Novarium",
+        enabled: true,
+        enabledExplore: true,
+        help: false,
+        login: false,
+        html: `${origin}${IMPORT_BASE}/${token}/qysg.html`,
+      }]);
+    }
     return c.json([(await bookSourceFor(c, token, row.name)).bookSource]);
   });
   return app;

@@ -352,6 +352,72 @@ describe("书源", () => {
     expect((await app.fetchApi(`/api/admin/tokens/${token.id}`, { method: "DELETE" })).status).toBe(401);
   });
 
+  it("轻悦时光通过原生桥搜索、发现、读分卷和正文，撤销后导入和阅读都失效", async () => {
+    const id = crypto.randomUUID();
+    const tag = "山&海</script>";
+    await addBook(app.deps, id, "长路", "旅人", [
+      ["第一章", '到达<note>抵达</note>。\n<img src="图 1.png">', "卷一"],
+    ]);
+    await app.deps.db.insert(schema.bookTags).values({ bookId: id, tag });
+    await app.deps.db.update(schema.books).set({
+      aliases: ["旧名"], genre: "旅行", sourceWordCount: 123456, intro: "一段简介", scrapeUrl: "https://example.org/book",
+      coverKey: `books/${id}/covers/cover.jpg`,
+    }).where(eq(schema.books.id, id));
+    const { token, importUrl } = await createToken("轻悦测试");
+    const url = `${importUrl}/qysg.json`;
+    const manifest = await app.fetchApi(url);
+    expect(manifest.headers.get("cache-control")).toBe("no-store");
+    const proxied = await app.fetchApi(url, { headers: { "x-forwarded-proto": "https", "x-forwarded-host": "Books.Example:443" } });
+    expect(await proxied.json()).toMatchObject([{ bookSourceUrl: "https://books.example/qysg" }]);
+    const [source] = await manifest.json() as { html: string; enabledExplore: boolean }[];
+    expect(source!.enabledExplore).toBe(true);
+    const page = await app.fetchApi(source!.html);
+    expect(page.headers.get("content-type")).toContain("text/html");
+    expect(page.headers.get("cache-control")).toBe("no-store");
+    const html = await page.text();
+    expect(html.match(/<\/script>/g)).toHaveLength(1);
+
+    // 用真实书源脚本调用测试应用，模拟轻悦时光的原生 HTTP 桥。
+    const requests: string[] = [];
+    const bridge = {
+      async callHandler(handler: string, method: string, target: string, body: string, headers: string, redirects: boolean) {
+        if (handler === "CookieJar") return;
+        requests.push(target);
+        expect([handler, method, body, redirects]).toEqual(["http", "get", "", false]);
+        expect(target).not.toContain("nvr_");
+        const res = await app.fetchApi(target, { headers: JSON.parse(headers) });
+        return { statusCode: res.status, data: await res.text() };
+      },
+    };
+    const script = html.split("<script>")[1]!.split("</script>")[0]!;
+    const client = new Function("window", script + "\nreturn window;")({ flutter_inappwebview: bridge });
+    const [book] = JSON.parse(await client.search("旧名", 1));
+    expect(book).toMatchObject({ name: "长路", author: "旅人", kind: `旅行,${tag}`, wordCount: "123456", latestChapterTitle: "第一章" });
+    expect(JSON.parse(await client.search("旅人", 1))).toEqual([book]);
+    expect(JSON.parse(await client.search("长路", 1))).toEqual([book]);
+    expect(JSON.parse(await client.search("长路", 2))).toEqual([]);
+    const entries = JSON.parse(await client.getfinds());
+    expect(entries[0].title).toBe("全部");
+    expect(JSON.parse(await client.find(entries[0].url, 1))).toHaveLength(3);
+    expect(entries[1].title).toBe(tag);
+    expect(JSON.parse(await client.find(entries[1].url, 1))).toEqual([book]);
+    const info = JSON.parse(await client.info(book.bookUrl));
+    expect(info.intro).toBe("一段简介\n\n资料来源：DaoSearch https://example.org/book");
+    expect(info.coverUrl).toBe(`${ORIGIN}/api/covers/${id}/cover.jpg`);
+    const chapters = JSON.parse(await client.chapter(info.tocUrl));
+    expect(chapters).toMatchObject([{ name: "卷一", isVolume: true, index: 0 }, { name: "第一章", isVolume: false, index: 1 }]);
+    const content = await client.content(chapters[1].chapterId);
+    expect(content).toContain(`到达〔注：抵达〕。\n<img src="${ORIGIN}/api/images/${id}/`);
+    expect(content).toMatch(/%E5%9B%BE%201\.png" \/>$/);
+    const before = requests.length;
+    await expect(client.info("https://other.example/api/source/books/1")).rejects.toThrow("书源地址无效");
+    await expect(client.content(`${ORIGIN}/api/source/../admin/tokens`)).rejects.toThrow("书源地址无效");
+    expect(requests).toHaveLength(before);
+    await app.fetchApi(`/api/admin/tokens/${token.id}/revoke`, { method: "POST", headers: { cookie: ownerCookie } });
+    for (const path of [url, source!.html]) expect((await app.fetchApi(path)).status).toBe(404);
+    await expect(client.search("长路", 1)).rejects.toThrow("访问令牌已失效");
+  });
+
   it("网络导入：不带请求头下载书源，导入后可以读书", async () => {
     const { token, importUrl } = await createToken("我的手机");
     expect(importUrl).toMatch(new RegExp(`^${ORIGIN}/api/book-sources/nvr_`));
@@ -473,6 +539,15 @@ describe("书源", () => {
       expect(img.headers.get("content-type")).toBe("image/png");
       expect(img.headers.get("x-content-type-options")).toBe("nosniff");
       expect(new Uint8Array(await img.arrayBuffer())).toEqual(PNG);
+    });
+
+    it("轻悦时光只渲染原稿内的图片，外部图片标记按文字显示", async () => {
+      const headers = JSON.parse((await createToken("轻悦")).bookSource.header);
+      const res = await app.fetchApi(`/api/source/books/${id}/chapters/0?format=qysg`, { headers });
+      const { content } = await res.json() as { content: string };
+      expect(content).toContain(`<img src="${ORIGIN}/api/images/${id}/${versionId}/OEBPS/Images/%E5%9B%BE%201.png" />`);
+      expect(content).toContain('＜img src="https://x.test/b.jpg">');
+      expect(content).toMatch(/雨〔注：细雨〕。\n$/);
     });
 
     it("不存在的条目、非图片（svg）、旧版本、坏编码和 TXT 原稿都返回 404", async () => {
