@@ -11,5 +11,9 @@ export function shelveNotes(text: string): { text: string; restore: (cleaned: st
   return { text: out, restore: (cleaned) => cleaned.replace(/<note>(\d+)<\/note>/g, (whole, i: string) => (shelved[+i] === undefined ? whole : `<note>${shelved[+i]}</note>`)) };
 }
 
+/** 逐条改写注脚：fn 收到注释文字，返回替换整个 `<note>…</note>` 的内容。 */
+export const mapNotes = (text: string, fn: (note: string) => string) =>
+  text.includes("<note>") ? text.replace(NOTE, (_, note: string) => fn(note)) : text;
+
 /** 注脚改写成文字「〔注：…〕」：TXT 整理稿等不能显示注脚的地方用。 */
-export const notesAsText = (text: string) => (text.includes("<note>") ? text.replace(NOTE, "〔注：$1〕") : text);
+export const notesAsText = (text: string) => mapNotes(text, (note) => `〔注：${note}〕`);
