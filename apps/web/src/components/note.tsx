@@ -1,14 +1,14 @@
+import { notePattern } from "@novarium/core/note";
 import { Popover } from "radix-ui";
 import { Fragment, useRef, useState, type ReactNode } from "react";
 import { cn } from "@/lib/utils";
 
 // 与书源的「朱印注」同色（apps/server/src/notes.ts）。
 const SEAL = "#B23A2A";
-const NOTE = /<note>([^<]*)<\/note>/g;
 
 /** 文字里有几个注脚：分段渲染时用来接着编号。 */
 // 半截或残缺的标签（分页硬切、手动改坏）不算。
-export const noteCount = (text: string) => (text.includes("<note>") ? (text.match(NOTE) ?? []).length : 0);
+export const noteCount = (text: string) => (text.includes("<note>") ? (text.match(notePattern()) ?? []).length : 0);
 
 /** 朱印「注」：红底白字的上标小方块。 */
 function Seal() {
@@ -107,7 +107,7 @@ export function withNotes(text: string, base = 0, still = false): ReactNode {
   const out: ReactNode[] = [];
   let last = 0;
   let n = base;
-  for (const m of text.matchAll(NOTE)) {
+  for (const m of text.matchAll(notePattern())) {
     if (m.index > last) out.push(text.slice(last, m.index));
     n++;
     out.push(
@@ -129,7 +129,7 @@ export function withNotes(text: string, base = 0, still = false): ReactNode {
 
 /** pos 落在哪个注脚里：返回这个注脚在 text 中的范围（整个标签）与注释文字的起点；不在注脚里时为 null。 */
 export function noteAt(text: string, pos: number): { start: number; end: number; inner: number } | null {
-  for (const m of text.matchAll(NOTE)) {
+  for (const m of text.matchAll(notePattern())) {
     const inner = m.index + "<note>".length;
     if (pos >= inner && pos < inner + m[1]!.length) return { start: m.index, end: m.index + m[0].length, inner };
     if (m.index > pos) break;
