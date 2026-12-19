@@ -1,5 +1,6 @@
 import { useRef, useState, type FormEvent } from "react";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
+import { EllipsisVerticalIcon } from "lucide-react";
 import { describeError, formatDateTime } from "@/api/books";
 import {
   bookSourceQueryKey,
@@ -254,9 +255,11 @@ function BookSourcePanel({ tokenId }: { tokenId: string }) {
       <section className="flex flex-col gap-2">
         <h3 className="text-base font-medium">网络导入</h3>
         <p className="text-xs text-muted-foreground">
-          {qysg
-            ? "在轻悦时光的「我的 → 书源管理 → ⋮ → 网络导入」中粘贴地址，选中书源后点「导入」。"
-            : "在「阅读」中选择「书源管理 → 网络导入」，粘贴这个地址。手机上也可以直接点「在阅读中打开」。"}
+          {qysg ? (
+            <>在轻悦时光的「我的 → 书源管理 → <EllipsisVerticalIcon className="inline size-3" aria-label="更多菜单" role="img" /> → 网络导入」中粘贴地址，选中书源后点「导入」。</>
+          ) : (
+            "在「阅读」中选择「书源管理 → 网络导入」，粘贴这个地址。手机上也可以直接点「在阅读中打开」。"
+          )}
         </p>
         <Input ref={address} readOnly value={importUrl} onFocus={(e) => e.target.select()} />
         <div className="flex gap-2">

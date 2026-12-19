@@ -356,7 +356,7 @@ describe("书源", () => {
     const id = crypto.randomUUID();
     const tag = "山&海</script>";
     await addBook(app.deps, id, "长路", "旅人", [
-      ["第一章", '到达<note>抵达</note>。\n<img src="图 1.png">', "卷一"],
+      ["第一章", '正文中的 <imgage>。\n到达<note>抵达</note>。\n<img src="图 1.png">', "卷一"],
     ]);
     await app.deps.db.insert(schema.bookTags).values({ bookId: id, tag });
     await app.deps.db.update(schema.books).set({
@@ -407,6 +407,7 @@ describe("书源", () => {
     const chapters = JSON.parse(await client.chapter(info.tocUrl));
     expect(chapters).toMatchObject([{ name: "卷一", isVolume: true, index: 0 }, { name: "第一章", isVolume: false, index: 1 }]);
     const content = await client.content(chapters[1].chapterId);
+    expect(content).toContain("正文中的 <imgage>。");
     expect(content).toContain(`到达〔注：抵达〕。\n<img src="${ORIGIN}/api/images/${id}/`);
     expect(content).toMatch(/%E5%9B%BE%201\.png" \/>$/);
     const before = requests.length;

@@ -134,7 +134,7 @@ export function rewriteImageLines(content: string, origin: string, bookId: strin
     .map((line) => {
       const path = imageLinePath(line);
       // 轻悦时光允许图片附带可执行脚本，只输出由原稿内路径生成的图片标签。
-      if (path === null) return qysg ? line.replace(/<img/gi, "＜img") : line;
+      if (path === null) return qysg ? line.replace(/<(?=img[\s/>])/gi, "＜") : line;
       return `<img src="${origin}${imageUrl(bookId, versionId, path)}"${qysg ? " /" : ""}>`;
     })
     .join("\n");
