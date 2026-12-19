@@ -424,8 +424,36 @@ test("imports an EPUB, splits chapters by its table of contents and can switch t
   await page.getByRole("button", { name: "第1章 起点", exact: true }).click();
   await expect(picture).toBeVisible();
   await expect.poll(() => picture.evaluate((img: HTMLImageElement) => img.naturalWidth)).toBe(1);
-  // 注脚在段内原位置，注释列表不进正文；预览先显示成文字（#365）。
-  await expect(page.getByText("风吹过山岗〔注：山岗：低矮的山。〕。")).toBeVisible();
+  // 注脚在段内原位置，注释列表不进正文（#365）；显示成朱印「注」，悬停打开、点一下固定、Esc 关闭（#367）。
+  const note = page.getByRole("button", { name: "注 1：山岗：低矮的山。" });
+  const bubble = page.getByRole("dialog").filter({ hasText: "注 1" });
+  await expect(note).toBeVisible();
+  await note.hover();
+  await expect(bubble).toContainText("山岗：低矮的山。");
+  await note.click();
+  await page.mouse.move(0, 0);
+  await page.waitForTimeout(400);
+  await expect(bubble).toBeVisible();
+  await page.keyboard.press("Escape");
+  await expect(bubble).toHaveCount(0);
+  // 搜索命中注释里的字：标记标黄、气泡打开并标出命中的字。
+  await page.getByRole("searchbox").fill("低矮");
+  await page.getByRole("button", { name: "搜索", exact: true }).click();
+  await page.getByRole("button", { name: /低矮/ }).first().click();
+  await expect(bubble.locator("mark")).toHaveText("低矮");
+  await expect(note).toHaveAttribute("data-highlight", "");
+  await page.keyboard.press("Escape");
+  // 手机宽度：点开。
+  await page.setViewportSize({ width: 390, height: 844 });
+  // 手机一步一屏：换到窄屏后停在书目信息，往下到章节预览。
+  await page.getByRole("button", { name: "下一步" }).click();
+  await note.click();
+  await expect(bubble).toContainText("山岗：低矮的山。");
+  const box = (await bubble.boundingBox())!;
+  expect(box.x).toBeGreaterThanOrEqual(0);
+  expect(box.x + box.width).toBeLessThanOrEqual(390);
+  await page.keyboard.press("Escape");
+  await page.setViewportSize({ width: 1280, height: 720 });
 
   await page.getByRole("button", { name: "导入这本书", exact: true }).click();
   await expect(page).toHaveURL(/\/books\/[^/]+$/, { timeout: 60_000 });

@@ -1,5 +1,6 @@
-import { imageLinePath, notesAsText, openZip } from "@novarium/core";
-import { createContext, useContext, useEffect, useMemo, useState, type ReactNode } from "react";
+import { imageLinePath, openZip } from "@novarium/core";
+import { createContext, Fragment, useContext, useEffect, useMemo, useState, type ReactNode } from "react";
+import { noteCount, withNotes } from "@/components/note";
 
 /** 由 EPUB 内的路径取插图地址；取不到时为 null（ADR 0010）。 */
 export type ImageSource = (path: string) => Promise<string | null>;
@@ -68,29 +69,34 @@ function EpubImage({ path, line, source }: { path: string; line: string; source:
 const IMAGE_LINES = /^([^\S\n]*<img src="[^"\n]+">[^\S\n]*)(?:\n|$)/m;
 
 /**
- * 把正文里的 EPUB 插图行换成图片，其他文字原样输出。没有插图来源时原样返回文字。
- * shortcut: 注脚先显示成「〔注：…〕」，#367 改为上标「注」与弹出注释。
+ * 把正文里的 EPUB 插图行换成图片、注脚换成标记（#367），其他文字原样输出。没有插图来源时插图行照旧是文字。
+ * base 是这段之前本章已有几个注，用来接着编号。
  */
-export function useWithImages(): (text: string) => ReactNode {
+export function useWithImages(): (text: string, base?: number) => ReactNode {
   const source = useContext(ImageSourceContext);
-  return (text) => {
-    if (!source || !text.includes("<img ")) return notesAsText(text);
+  return (text, base = 0) => {
+    if (!source || !text.includes("<img ")) return withNotes(text, base);
     const out: ReactNode[] = [];
     let rest = text;
     let plain = "";
+    let n = base;
+    const flush = () => {
+      out.push(<Fragment key={out.length}>{withNotes(plain, n)}</Fragment>);
+      n += noteCount(plain);
+    };
     for (let m = IMAGE_LINES.exec(rest); m; m = IMAGE_LINES.exec(rest)) {
       const path = imageLinePath(m[1]!);
       plain += rest.slice(0, m.index);
       if (path === null) plain += m[0];
       else {
-        if (plain) out.push(notesAsText(plain));
+        if (plain) flush();
         plain = "";
         out.push(<EpubImage key={out.length} path={path} line={m[0]} source={source} />);
       }
       rest = rest.slice(m.index + m[0].length);
     }
     plain += rest;
-    if (plain) out.push(notesAsText(plain));
+    if (plain) flush();
     return out;
   };
 }
