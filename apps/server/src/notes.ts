@@ -53,7 +53,7 @@ export function createNoteIconRoutes() {
   return app;
 }
 
-export const escapeHtml = (s: string) => s.replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;");
+const escapeHtml = (s: string) => s.replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;");
 
 /**
  * 书源正文里的注脚：写成 `<note>〔注：…〕</note>`，章末加分隔线与灰色的注释列表。

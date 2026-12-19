@@ -8,7 +8,7 @@ import { readChapter } from "./books";
 import { bookTags, books, chapters, versions } from "./db/schema";
 import { readEpubEntry } from "./epub-image";
 import { serveCover, sniffImageType } from "./metadata";
-import { escapeHtml, NOTE_LOGIN_UI, noteContentRule, notesForSource } from "./notes";
+import { NOTE_LOGIN_UI, noteContentRule, notesForSource } from "./notes";
 import { currentOriginalKey, isUuid } from "./storage/keys";
 import { publicOrigin } from "./tokens";
 
@@ -16,6 +16,18 @@ type Env = { Variables: { deps: AppDeps } };
 
 /** 书源 API 的路径前缀。书源 JSON 与 API 返回的链接都用相对路径，由阅读客户端按书源地址补全。 */
 export const SOURCE_BASE = "/api/source";
+
+/**
+ * 详情页简介：刮削过的书用 <usehtml> 把资料来源写成灰色小字。阅读（legado-E 系）按 HTML 显示，其他客户端去掉标签后
+ * 就是列表里的纯文字，网址照样看得见。客户端取规则结果时会先反转义 HTML 实体，所以尖括号换成全角（同注脚，ADR 0010），
+ * 网址里的引号写成 %22。
+ */
+function introHtml(row: { intro: string; chapterCount: number; scrapeUrl: string | null }, plain: string) {
+  if (!row.scrapeUrl) return plain;
+  const text = (s: string) => s.replace(/&/g, "&amp;").replace(/</g, "＜").replace(/>/g, "＞");
+  const url = text(row.scrapeUrl);
+  return `<usehtml>${text(row.intro || `共 ${row.chapterCount} 章`).replace(/\n/g, "<br>")}<br><br><small><font color="#8C8C8C">资料来源：DaoSearch <a href="${url.replace(/"/g, "%22")}">${url}</a></font></small></usehtml>`;
+}
 /** 书源网络导入地址的路径前缀，后接访问令牌。 */
 export const IMPORT_BASE = "/api/book-sources";
 /** 封面地址的路径前缀，后接书 ID 与封面上传 ID（见 ADR 0005）。 */
@@ -175,11 +187,8 @@ export function createSourceRoutes() {
   }) => ({
     title: row.title,
     author: row.author,
-    // 刮削过的书附上资料来源（DaoSearch 条款要求可见链接），所有者改过简介后依然附带。
-    // 用 <usehtml> 写成灰色小字：阅读（legado-E 系）详情页按 HTML 显示；其他客户端去掉标签后是纯文字，网址照样看得见。
-    intro: row.scrapeUrl
-      ? `<usehtml>${escapeHtml(row.intro || `共 ${row.chapterCount} 章`).replace(/\n/g, "<br>")}<br><br><small><font color="#8C8C8C">资料来源：DaoSearch <a href="${escapeHtml(row.scrapeUrl).replace(/"/g, "&quot;")}">${escapeHtml(row.scrapeUrl)}</a></font></small></usehtml>`
-      : row.intro || `共 ${row.chapterCount} 章`,
+    // 刮削过的书附上资料来源（DaoSearch 条款要求可见链接），所有者改过简介后依然附带。详情页另换成 HTML（introHtml）。
+    intro: (row.intro || `共 ${row.chapterCount} 章`) + (row.scrapeUrl ? `\n\n资料来源：DaoSearch ${row.scrapeUrl}` : ""),
     // Legado 的分类字段，多个值用逗号分隔：分类、子分类、标签。
     kind: sourceKind([row.genre, row.subgenre, ...(JSON.parse(row.tags) as string[])]),
     // 源站字数，例如「446.8万字」。没有刮削过时为空。
@@ -241,7 +250,8 @@ export function createSourceRoutes() {
       .where(eq(books.id, c.req.param("bookId")))
       .get();
     if (!row) return c.json({ error: "not_found" }, 404);
-    return c.json({ ...toSummary(row), tocUrl: `${bookUrl(row.id)}/toc` });
+    const summary = toSummary(row);
+    return c.json({ ...summary, intro: introHtml(row, summary.intro), tocUrl: `${bookUrl(row.id)}/toc` });
   });
 
   app.get("/books/:bookId/toc", async (c) => {

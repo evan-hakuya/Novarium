@@ -60,6 +60,7 @@ function legadoClient(source: BookSource, fetchApi: (url: string, init?: Request
         name: jsonPath(item, source.ruleSearch.name!),
         author: jsonPath(item, source.ruleSearch.author!),
         lastChapter: jsonPath(item, source.ruleSearch.lastChapter!),
+        intro: jsonPath(item, source.ruleSearch.intro!),
         bookUrl: new URL(jsonPath(item, source.ruleSearch.bookUrl!), url).toString(),
       }));
     },
@@ -138,6 +139,7 @@ describe("书源", () => {
         name: "归藏试读",
         author: "无名氏",
         lastChapter: "第二章 归来",
+        intro: "共 2 章",
         bookUrl: `${ORIGIN}/api/source/books/11111111-1111-4111-8111-111111111111`,
       },
     ]);
@@ -166,8 +168,14 @@ describe("书源", () => {
       .set({ intro: "所有者写的简介\n<b>甲&乙</b>", scrapeSource: "daosearch", scrapeRef: "qidian/1", scrapeUrl: url, scrapedAt: new Date() })
       .where(eq(schema.books.id, "11111111-1111-4111-8111-111111111111"));
     expect((await client.bookInfo(book!.bookUrl)).intro).toBe(
-      `<usehtml>所有者写的简介<br>&lt;b&gt;甲&amp;乙&lt;/b&gt;<br><br><small><font color="#8C8C8C">资料来源：DaoSearch <a href="${url}">${url}</a></font></small></usehtml>`,
+      `<usehtml>所有者写的简介<br>＜b＞甲&amp;乙＜/b＞<br><br><small><font color="#8C8C8C">资料来源：DaoSearch <a href="${url}">${url}</a></font></small></usehtml>`,
     );
+    // 搜索、发现列表保留纯文字。
+    expect((await client.search("归藏"))[0]!.intro).toBe(`所有者写的简介\n<b>甲&乙</b>\n\n资料来源：DaoSearch ${url}`);
+    // 网址里的引号写成 %22，不会提前结束 href。
+    const odd = 'https://daosearch.io/x?a=1&b="2"';
+    await app.deps.db.update(schema.books).set({ scrapeUrl: odd }).where(eq(schema.books.id, "11111111-1111-4111-8111-111111111111"));
+    expect((await client.bookInfo(book!.bookUrl)).intro).toContain('<a href="https://daosearch.io/x?a=1&amp;b=%222%22">https://daosearch.io/x?a=1&amp;b="2"</a>');
     const [other] = await client.search("纯净");
     expect((await client.bookInfo(other!.bookUrl)).intro).toBe("共 1 章");
   });
