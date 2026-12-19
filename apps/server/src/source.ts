@@ -1,6 +1,7 @@
 import { Hono } from "hono";
 import { desc, eq, or, sql } from "drizzle-orm";
 import { imageLinePath } from "@novarium/core/image-line";
+import { notesAsText } from "@novarium/core/note";
 import { ZipError } from "@novarium/core/zip";
 import { formatWordCount } from "@novarium/core/word-count";
 import type { AppDeps } from "./app";
@@ -125,14 +126,16 @@ export function buildBookSource({
 export const imageUrl = (bookId: string, versionId: string, path: string) =>
   `${IMAGE_BASE}/${bookId}/${versionId}/${path.split("/").map(encodeURIComponent).join("/")}`;
 
-/** 把正文里的 EPUB 插图行改写成带完整地址的 <img>，阅读客户端据此显示插图。其他行（含 TXT 的 https 插图）不变。 */
-export function rewriteImageLines(content: string, origin: string, bookId: string, versionId: string): string {
-  if (!content.includes("<img ")) return content;
+/** 把正文里的 EPUB 插图行改写成带完整地址的 <img>。 */
+export function rewriteImageLines(content: string, origin: string, bookId: string, versionId: string, qysg = false): string {
+  if (qysg ? !/<img/i.test(content) : !content.includes("<img ")) return content;
   return content
     .split("\n")
     .map((line) => {
       const path = imageLinePath(line);
-      return path === null ? line : `<img src="${origin}${imageUrl(bookId, versionId, path)}">`;
+      // 轻悦时光允许图片附带可执行脚本，只输出由原稿内路径生成的图片标签。
+      if (path === null) return qysg ? line.replace(/<(?=img[\s/>])/gi, "＜") : line;
+      return `<img src="${origin}${imageUrl(bookId, versionId, path)}"${qysg ? " /" : ""}>`;
     })
     .join("\n");
 }
@@ -184,15 +187,15 @@ export function createSourceRoutes() {
     tags: string;
     chapterCount: number;
     lastChapter: string | null;
-  }) => ({
+  }, qysg: boolean) => ({
     title: row.title,
     author: row.author,
     // 刮削过的书附上资料来源（DaoSearch 条款要求可见链接），所有者改过简介后依然附带。详情页另换成 HTML（introHtml）。
     intro: (row.intro || `共 ${row.chapterCount} 章`) + (row.scrapeUrl ? `\n\n资料来源：DaoSearch ${row.scrapeUrl}` : ""),
     // Legado 的分类字段，多个值用逗号分隔：分类、子分类、标签。
     kind: sourceKind([row.genre, row.subgenre, ...(JSON.parse(row.tags) as string[])]),
-    // 源站字数，例如「446.8万字」。没有刮削过时为空。
-    wordCount: formatWordCount(row.sourceWordCount, { compact: true }) ?? "",
+    // 轻悦时光自行换算万字，阅读直接显示格式化后的字数。
+    wordCount: qysg ? String(row.sourceWordCount ?? "") : formatWordCount(row.sourceWordCount, { compact: true }) ?? "",
     lastChapter: row.lastChapter ?? "",
     // 地址含封面的上传 ID：换封面后地址随之改变，阅读客户端不会用缓存的旧图。
     coverUrl: row.coverKey ? `${COVER_BASE}/${row.id}/${row.coverKey.split("/").pop()}` : "",
@@ -218,10 +221,11 @@ export function createSourceRoutes() {
           sql`exists (select 1 from json_each(${books.aliases}) where json_each.value like ${pattern} escape '\\')`,
         ),
       )
-      .orderBy(desc(books.createdAt))
+      .orderBy(desc(books.createdAt), books.id)
       .limit(SEARCH_PAGE_SIZE)
       .offset((page - 1) * SEARCH_PAGE_SIZE);
-    return c.json({ books: rows.map(toSummary) });
+    const qysg = c.req.query("format") === "qysg";
+    return c.json({ books: rows.map((row) => toSummary(row, qysg)) });
   });
 
   // 发现页：列出带某个标签的书；tag 为空时列出全部书。新导入的书在前。
@@ -238,7 +242,8 @@ export function createSourceRoutes() {
       .orderBy(desc(books.createdAt), books.id)
       .limit(SEARCH_PAGE_SIZE)
       .offset((page - 1) * SEARCH_PAGE_SIZE);
-    return c.json({ books: rows.map(toSummary) });
+    const qysg = c.req.query("format") === "qysg";
+    return c.json({ books: rows.map((row) => toSummary(row, qysg)) });
   });
 
   app.get("/books/:bookId", async (c) => {
@@ -250,8 +255,9 @@ export function createSourceRoutes() {
       .where(eq(books.id, c.req.param("bookId")))
       .get();
     if (!row) return c.json({ error: "not_found" }, 404);
-    const summary = toSummary(row);
-    return c.json({ ...summary, intro: introHtml(row, summary.intro), tocUrl: `${bookUrl(row.id)}/toc` });
+    const qysg = c.req.query("format") === "qysg";
+    const summary = toSummary(row, qysg);
+    return c.json({ ...summary, intro: qysg ? summary.intro : introHtml(row, summary.intro), tocUrl: `${bookUrl(row.id)}/toc` });
   });
 
   app.get("/books/:bookId/toc", async (c) => {
@@ -287,7 +293,9 @@ export function createSourceRoutes() {
     if (result === "not_found") return c.json({ error: "not_found" }, 404);
     if (result === "text_missing") return c.json({ error: "version_text_missing" }, 500);
     const origin = publicOrigin(c);
-    const content = notesForSource(rewriteImageLines(result.content, origin, c.req.param("bookId"), result.versionId), origin);
+    const qysg = c.req.query("format") === "qysg";
+    const illustrated = rewriteImageLines(result.content, origin, c.req.param("bookId"), result.versionId, qysg);
+    const content = qysg ? notesAsText(illustrated) : notesForSource(illustrated, origin);
     return c.json({ title: result.title, content });
   });
 
