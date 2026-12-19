@@ -8,6 +8,19 @@ export const MAX_SEARCH_HITS = 500;
 
 const SNIPPET_CHARS = 20;
 
+/** [at, end) 碰到注脚标签本身（搜「note」等）：不算命中，否则跳转、替换会切坏标签（#367）。 */
+function onTag(text: string, at: number, end: number) {
+  if (!text.includes("note>")) return false;
+  for (const m of text.matchAll(/<\/?note>/g)) if (at < m.index + m[0].length && end > m.index) return true;
+  return false;
+}
+
+/** 摘要里的注脚写成「〔注：…〕」，截断处半截的标签去掉（#367）。 */
+const snippet = (s: string) =>
+  s.includes("<") || s.includes(">")
+    ? s.replace(/<note>/g, "〔注：").replace(/<\/note>/g, "〕").replace(/^(?:\/?note|ote|te|e)?>/, "").replace(/<\/?(?:n(?:o(?:te?)?)?)?$/, "")
+    : s;
+
 /**
  * 在章节标题与正文中查找 query（区分大小写的原文匹配）。按章节顺序返回，每章先标题后正文。
  * total 是全部匹配数，hits 最多 limit 条。
@@ -30,6 +43,7 @@ export function searchChapters(
     const text = textOf(c.order);
     for (let at = text.indexOf(query); at >= 0; at = text.indexOf(query, at + query.length)) {
       const end = at + query.length;
+      if (onTag(text, at, end)) continue;
       // 摘要只取匹配所在行的前后文字。
       const lineStart = text.lastIndexOf("\n", at - 1) + 1;
       const newline = text.indexOf("\n", end);
@@ -39,8 +53,8 @@ export function searchChapters(
         kind: "body",
         start: at,
         end,
-        before: text.slice(Math.max(lineStart, at - SNIPPET_CHARS), at).trimStart(),
-        after: text.slice(end, Math.min(lineEnd, end + SNIPPET_CHARS)).trimEnd(),
+        before: snippet(text.slice(Math.max(lineStart, at - SNIPPET_CHARS), at).trimStart()),
+        after: snippet(text.slice(end, Math.min(lineEnd, end + SNIPPET_CHARS)).trimEnd()),
       });
     }
   }
@@ -63,7 +77,7 @@ export function replaceOutside(line: string, query: string, replacement: string)
   let out = "";
   let from = 0;
   for (let at = line.indexOf(query); at >= 0; at = line.indexOf(query, at + query.length)) {
-    if (insideReplacement(line, at, query, replacement)) continue;
+    if (insideReplacement(line, at, query, replacement) || onTag(line, at, at + query.length)) continue;
     out += line.slice(from, at) + replacement;
     from = at + query.length;
   }

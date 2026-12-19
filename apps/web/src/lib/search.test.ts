@@ -43,3 +43,25 @@ describe("replacing when the replacement contains the query (#262)", () => {
     expect(replaceOutside("门门", "门", "窗")).toBe("窗窗");
   });
 });
+
+describe("footnotes in search (#367)", () => {
+  const text = "风吹过山岗<note>山岗：低矮的山。note</note>。后来<note>又一条</note>";
+  const one = (query: string) => searchChapters([{ order: 0, title: "第一章" }], () => text, query);
+
+  it("finds note text but never the tag markup", () => {
+    expect(one("低矮").hits).toMatchObject([{ kind: "body", start: text.indexOf("低矮") }]);
+    // 注释里的「note」算，标签里的不算。
+    expect(one("note").hits).toMatchObject([{ start: text.indexOf("。note") + 1 }]);
+    expect(one("<note>").total).toBe(0);
+    expect(replaceOutside(text, "note", "注")).toBe(text.replace("。note", "。注"));
+  });
+
+  it("writes notes in snippets as 〔注：…〕 and drops cut-off tags", () => {
+    expect(one("山岗：").hits[0]).toMatchObject({ before: "风吹过山岗〔注：", after: "低矮的山。note〕。后来" });
+    const long = `${"字".repeat(30)}<note>注释</note>${"字".repeat(30)}`;
+    const [hit] = searchChapters([{ order: 0, title: "" }], () => long, "注释").hits;
+    expect(hit).toMatchObject({ before: "字".repeat(14) + "〔注：", after: "〕" + "字".repeat(13) });
+    const cut = searchChapters([{ order: 0, title: "" }], () => `甲<note>乙</note>${"丙".repeat(17)}丁`, "丁").hits[0]!;
+    expect(cut.kind === "body" && cut.before).toBe("丙".repeat(17));
+  });
+});

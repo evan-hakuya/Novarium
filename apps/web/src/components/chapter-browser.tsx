@@ -4,8 +4,11 @@ import { ArrowLeftIcon, ChevronRightIcon, ChevronsUpDownIcon, ChevronUpIcon, Che
 import { Button } from "@/components/ui/button";
 import { RowMenu, type MenuAction } from "@/components/row-menu";
 import { useWithImages } from "@/lib/epub-images";
+import { Note, noteAt, noteCount, withNotes } from "@/components/note";
 import { foldRange, paragraphs } from "@/lib/number-review";
 import { cn } from "@/lib/utils";
+
+const NOTE_CLOSE = "</note>".length;
 
 export interface ChapterItem {
   order: number;
@@ -400,6 +403,9 @@ export function ChapterText({
   const pageEnd = starts[current + 1] ?? text.length;
   const body = text.slice(pageStart, pageEnd);
   const marked = hit && hit.start >= pageStart && hit.end <= pageEnd;
+  // 本章前几页已有几个注，注脚接着编号。
+  const base = useMemo(() => noteCount(text.slice(0, pageStart)), [text, pageStart]);
+  const inNote = marked && hit ? noteAt(text, hit.start) : null;
   const pages = starts.length;
   const go = (p: number) => {
     setPage(p);
@@ -477,16 +483,29 @@ export function ChapterText({
   return (
     <div ref={topRef}>
       <div className="whitespace-pre-wrap pb-6 leading-8">
-        {marked ? (
+        {marked && inNote ? (
+          // 搜索命中在注释里：标记标黄、气泡打开并标出命中的字（#367）。
           <>
-            {withImages(text.slice(pageStart, hit.start))}
+            {withImages(text.slice(pageStart, inNote.start), base)}
+            <Note
+              // 跳到另一处注释里的命中时重新挂载，气泡重新打开。
+              key={hit.start}
+              n={base + noteCount(text.slice(pageStart, inNote.start)) + 1}
+              note={text.slice(inNote.inner, inNote.end - NOTE_CLOSE)}
+              hit={{ start: hit.start - inNote.inner, end: hit.end - inNote.inner }}
+            />
+            {withImages(text.slice(inNote.end, pageEnd), base + noteCount(text.slice(pageStart, inNote.end)))}
+          </>
+        ) : marked ? (
+          <>
+            {withImages(text.slice(pageStart, hit.start), base)}
             <mark data-highlight tabIndex={-1} className="md:scroll-mt-[calc(var(--edit-bar-h,0px)+1rem)] rounded-sm bg-amber-200 px-0.5 text-foreground outline-none dark:bg-amber-500/40">
-              {text.slice(hit.start, hit.end)}
+              {withNotes(text.slice(hit.start, hit.end), base + noteCount(text.slice(pageStart, hit.start)))}
             </mark>
-            {withImages(text.slice(hit.end, pageEnd))}
+            {withImages(text.slice(hit.end, pageEnd), base + noteCount(text.slice(pageStart, hit.end)))}
           </>
         ) : (
-          withImages(body)
+          withImages(body, base)
         )}
       </div>
       {footer}
@@ -559,7 +578,7 @@ export function NeighbourText({
       </p>
       {side === "before" && more}
       {shown.length > 0 ? (
-        <div className="whitespace-pre-wrap leading-8 text-foreground/90">{shown.join("\n")}</div>
+        <div className="whitespace-pre-wrap leading-8 text-foreground/90">{withNotes(shown.join("\n"), side === "before" ? noteCount(paras.slice(0, paras.length - shown.length).join("\n")) : 0)}</div>
       ) : (
         <p className="text-sm text-muted-foreground">（没有正文）</p>
       )}
@@ -593,7 +612,7 @@ export function FoldedText({ text, after, onExit }: { text: string; after?: Reac
   return (
     <div>
       {paras.length === 0 && <p className="pb-6 text-muted-foreground">（本章没有正文）</p>}
-      <div className="whitespace-pre-wrap leading-8">{paras.slice(0, headEnd).join("\n")}</div>
+      <div className="whitespace-pre-wrap leading-8">{withNotes(paras.slice(0, headEnd).join("\n"))}</div>
       {hidden > 0 && (
         <button
           type="button"
@@ -605,7 +624,7 @@ export function FoldedText({ text, after, onExit }: { text: string; after?: Reac
           <span className="text-xs">约 {hiddenChars.toLocaleString("zh-CN")} 字</span>
         </button>
       )}
-      <div className="whitespace-pre-wrap leading-8">{paras.slice(tailStart).join("\n")}</div>
+      <div className="whitespace-pre-wrap leading-8">{withNotes(paras.slice(tailStart).join("\n"), noteCount(paras.slice(0, tailStart).join("\n")))}</div>
       <div className="mt-6">{after}</div>
       <div data-chapter-footer className="sticky bottom-[var(--phone-bar-h,0px)] -mx-4 flex items-center justify-between gap-2 border-t bg-background/95 px-4 py-2 text-sm text-muted-foreground backdrop-blur md:-mx-6 md:px-6">
         <div className="flex items-center gap-2">
@@ -675,14 +694,19 @@ function EditableText({
   }, [lines, pageStart]);
   const withMark = (line: string, i: number) => {
     const s = lineStarts[i]!;
-    if (!highlight || highlight.start < s || highlight.end > s + line.length) return line;
+    // 编辑模式下注脚只显示标记，点段落仍是修改这一段（#367）。
+    if (!highlight || highlight.start < s || highlight.end > s + line.length) return withNotes(line, 0, true);
+    let [a, b] = [highlight.start - s, highlight.end - s];
+    // 命中在注释里时标出整个标记。
+    const inNote = noteAt(line, a);
+    if (inNote) [a, b] = [inNote.start, inNote.end];
     return (
       <>
-        {line.slice(0, highlight.start - s)}
+        {withNotes(line.slice(0, a), 0, true)}
         <mark data-highlight className="md:scroll-mt-[calc(var(--edit-bar-h,0px)+1rem)] rounded-sm bg-amber-200 px-0.5 text-foreground dark:bg-amber-500/40">
-          {line.slice(highlight.start - s, highlight.end - s)}
+          {withNotes(line.slice(a, b), 0, true)}
         </mark>
-        {line.slice(highlight.end - s)}
+        {withNotes(line.slice(b), 0, true)}
       </>
     );
   };
@@ -1016,7 +1040,7 @@ function EditableText({
             </div>
           ) : partial(i) ? (
             <div key={i} className="whitespace-pre-wrap">
-              {line}
+              {withNotes(line, 0, true)}
             </div>
           ) : (
             <div
@@ -1040,9 +1064,9 @@ function EditableText({
             >
               {disabled && saved?.index === i && saved.pageStart === pageStart ? (
                 <span className="text-muted-foreground">
-                  {saved.draft.trim() || (
+                  {withNotes(saved.draft.trim(), 0, true) || (
                     <>
-                      <span className="line-through">{line}</span>
+                      <span className="line-through">{withNotes(line, 0, true)}</span>
                       <span className="ml-2 text-xs">（删除）</span>
                     </>
                   )}
