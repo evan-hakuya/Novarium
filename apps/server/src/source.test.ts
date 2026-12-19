@@ -224,12 +224,13 @@ describe("书源", () => {
       expect((await client.bookInfo(special[0]!.bookUrl)).name).toBe("归藏试读");
     });
 
-    it("分页，每页 20 本", async () => {
-      for (let i = 0; i < 21; i++) {
+    it("搜索和发现每页 20 本，创建时间相同时按书 ID 排序", async () => {
+      for (let i = 20; i >= 0; i--) {
         const id = `00000000-0000-4000-8000-${String(i).padStart(12, "0")}`;
         await addBook(app.deps, id, `长篇${i}`, "某人", [["第一章", "正文\n"]]);
         await tag(id, "长篇");
       }
+      await app.deps.db.update(schema.books).set({ createdAt: new Date(0) });
       const client = legadoClient((await createToken("平板")).bookSource, app.fetchApi);
       const entry = client.exploreEntries().find((e) => e.title === "长篇")!;
       const first = await client.explore(entry.url, 1);
@@ -238,6 +239,8 @@ describe("书源", () => {
       expect(second).toHaveLength(1);
       expect(new Set([...first, ...second].map((b) => b.name)).size).toBe(21);
       expect(await client.explore(entry.url, 3)).toEqual([]);
+      const results = [...await client.search("长篇", 1), ...await client.search("长篇", 2)];
+      expect(results.map((book) => book.name)).toEqual(Array.from({ length: 21 }, (_, i) => `长篇${i}`));
     });
 
     it("标签变化后，重新导入书源即可看到新的入口", async () => {

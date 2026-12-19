@@ -221,7 +221,7 @@ export function createSourceRoutes() {
           sql`exists (select 1 from json_each(${books.aliases}) where json_each.value like ${pattern} escape '\\')`,
         ),
       )
-      .orderBy(desc(books.createdAt))
+      .orderBy(desc(books.createdAt), books.id)
       .limit(SEARCH_PAGE_SIZE)
       .offset((page - 1) * SEARCH_PAGE_SIZE);
     const qysg = c.req.query("format") === "qysg";
