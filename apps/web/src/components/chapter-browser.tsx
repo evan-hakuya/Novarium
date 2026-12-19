@@ -1,9 +1,9 @@
 import { createContext, Fragment, useContext, useEffect, useLayoutEffect, useMemo, useRef, useState, type KeyboardEvent, type PointerEvent, type ReactNode } from "react";
-import { MAX_TEXT_EDIT_LENGTH, type TitleKind } from "@novarium/core";
+import { imageLinePath, MAX_TEXT_EDIT_LENGTH, type TitleKind } from "@novarium/core";
 import { ArrowLeftIcon, ChevronRightIcon, ChevronsUpDownIcon, ChevronUpIcon, ChevronDownIcon, FoldVerticalIcon, InfoIcon, TriangleAlertIcon } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { RowMenu, type MenuAction } from "@/components/row-menu";
-import { useWithImages } from "@/lib/epub-images";
+import { EpubImage, ImageSourceContext, useWithImages } from "@/lib/epub-images";
 import { Note, noteAt, noteCount, withNotes } from "@/components/note";
 import { foldRange, paragraphs } from "@/lib/number-review";
 import { cn } from "@/lib/utils";
@@ -692,10 +692,15 @@ function EditableText({
       return s;
     });
   }, [lines, pageStart]);
+  const imageSource = useContext(ImageSourceContext);
   const withMark = (line: string, i: number) => {
     const s = lineStarts[i]!;
-    // 编辑模式下注脚只显示标记，点段落仍是修改这一段（#367）。
-    if (!highlight || highlight.start < s || highlight.end > s + line.length) return withNotes(line, 0, true);
+    // 搜索命中插图路径时保留原文，便于核对替换位置。
+    if (!highlight || highlight.start < s || highlight.end > s + line.length) {
+      const path = imageLinePath(line);
+      if (path && imageSource) return <EpubImage path={path} line={line} source={imageSource} />;
+      return withNotes(line, 0, true);
+    }
     let [a, b] = [highlight.start - s, highlight.end - s];
     // 命中在注释里时标出整个标记。
     const inNote = noteAt(line, a);
@@ -1060,7 +1065,7 @@ function EditableText({
               data-edited={edited?.has(line.trim()) || undefined}
               // 读屏也知道改过；不放进名字，名字仍是这一段的文字（#268）。
               aria-description={edited?.has(line.trim()) ? "已修改" : undefined}
-              className="-mx-2 mb-1 block cursor-text rounded-md bg-muted/35 px-2 text-left whitespace-pre-wrap outline-none hover:bg-muted/70 focus-visible:ring-2 focus-visible:ring-ring aria-disabled:cursor-wait data-edited:shadow-[inset_3px_0_0_var(--color-primary)]"
+              className="-mx-2 mb-1 block cursor-text rounded-md bg-muted/35 px-2 text-left whitespace-pre-wrap outline-none hover:bg-muted/70 focus-visible:ring-2 focus-visible:ring-ring aria-disabled:cursor-wait data-edited:shadow-[inset_3px_0_0_var(--color-primary)] has-[img]:flow-root [&_img]:max-h-[240px]"
             >
               {disabled && saved?.index === i && saved.pageStart === pageStart ? (
                 <span className="text-muted-foreground">

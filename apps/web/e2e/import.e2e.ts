@@ -450,6 +450,25 @@ test("imports an EPUB, splits chapters by its table of contents and can switch t
   await para.click();
   await expect(page.locator("article textarea")).toHaveValue(/风吹过山岗<note>山岗：低矮的山。<\/note>。/);
   await page.keyboard.press("Escape");
+  // 插图行可编辑原始标签，缺图时回退到文字，清空保存后可撤销（#375）。
+  const imageRow = page.getByRole("button", { name: "插图", exact: true });
+  const editor = page.locator("article textarea");
+  const undo = page.getByRole("button", { name: "撤销上一步" }).filter({ visible: true });
+  await expect(picture).toHaveCSS("max-height", "240px");
+  await imageRow.click();
+  await expect(editor).toHaveValue('<img src="OEBPS/Images/pic.png">');
+  await editor.press("Escape");
+  await imageRow.click();
+  await editor.fill('<img src="missing.png">');
+  await editor.press("Enter");
+  await page.getByRole("button", { name: /missing\.png/ }).click();
+  await editor.fill("");
+  await editor.press("Enter");
+  await expect(page.locator("article")).not.toContainText("missing.png");
+  await undo.click();
+  await expect(page.getByRole("button", { name: /missing\.png/ })).toBeEnabled();
+  await undo.click();
+  await expect(imageRow).toBeVisible();
   await page.getByRole("button", { name: "退出编辑" }).click();
   // 手机宽度：点开。
   await page.setViewportSize({ width: 390, height: 844 });
