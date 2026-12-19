@@ -1175,6 +1175,15 @@ test("deletes a book and manages tokens through accessible confirmation dialogs"
   await expect(tokenCard.getByText("已复制")).toBeVisible();
   await page.evaluate(() => Reflect.deleteProperty(navigator, "clipboard"));
   expect(await page.evaluate(() => navigator.clipboard.readText())).toBe(await address.inputValue());
+  await page.evaluate(() => {
+    navigator.clipboard.writeText = async () => {
+      throw new Error("denied");
+    };
+  });
+  await tokenCard.getByRole("button", { name: "已复制" }).click();
+  await expect(tokenCard.getByRole("alert")).toContainText("请手动复制");
+  await legado.click();
+  await expect(tokenCard.getByRole("alert")).toHaveCount(0);
   const revokeBtn = tokenCard.getByRole("button", { name: "撤销", exact: true });
   const deleteTokenBtn = tokenCard.getByRole("button", { name: "删除", exact: true });
   await expect(revokeBtn).toHaveAttribute("data-variant", "outline");

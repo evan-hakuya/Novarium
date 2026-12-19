@@ -206,7 +206,7 @@ export function TokensPage() {
 
 function BookSourcePanel({ tokenId }: { tokenId: string }) {
   const source = useQuery({ queryKey: bookSourceQueryKey(tokenId), queryFn: () => fetchBookSource(tokenId) });
-  const [copied, setCopied] = useState<"url" | "json" | null>(null);
+  const [copied, setCopied] = useState<"url" | "json" | "error" | null>(null);
   const [client, setClient] = useState<"legado" | "qysg">("legado");
   const address = useRef<HTMLInputElement>(null);
 
@@ -217,14 +217,21 @@ function BookSourcePanel({ tokenId }: { tokenId: string }) {
   const importUrl = qysg ? `${source.data.importUrl}/qysg.json` : source.data.importUrl;
   const json = JSON.stringify(source.data.bookSource, null, 2);
   async function copy(kind: "url" | "json", text: string) {
-    // 局域网 HTTP 没有异步剪贴板，选中地址后用浏览器复制命令。
-    if (kind === "url" && !navigator.clipboard) {
-      address.current?.select();
-      if (!document.execCommand("copy")) return;
-    } else {
-      await navigator.clipboard.writeText(text);
+    try {
+      if (navigator.clipboard) {
+        await navigator.clipboard.writeText(text);
+        setCopied(kind);
+        return;
+      }
+      // 局域网 HTTP 没有异步剪贴板，选中地址后用浏览器复制命令。
+      if (kind === "url" && address.current) {
+        address.current.select();
+        if (document.execCommand?.("copy")) return setCopied(kind);
+      }
+      setCopied("error");
+    } catch {
+      setCopied("error");
     }
-    setCopied(kind);
   }
 
   return (
@@ -241,6 +248,7 @@ function BookSourcePanel({ tokenId }: { tokenId: string }) {
         />
       </div>
       <p className="text-xs text-muted-foreground">书源和导入地址都含访问令牌，不要分享。</p>
+      {copied === "error" && <p role="alert" className="text-sm text-destructive">复制失败，请手动复制。</p>}
       <section className="flex flex-col gap-2">
         <h3 className="text-base font-medium">网络导入</h3>
         <p className="text-xs text-muted-foreground">
