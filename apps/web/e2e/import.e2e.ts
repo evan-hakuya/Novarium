@@ -436,12 +436,29 @@ test("imports an EPUB, splits chapters by its table of contents and can switch t
   await expect(bubble).toBeVisible();
   await page.keyboard.press("Escape");
   await expect(bubble).toHaveCount(0);
-  // 搜索命中注释里的字：标记标黄、气泡打开并标出命中的字。
+  // 同页两条注脚都命中：跳转后只有当前标记高亮，气泡跟着切换（#381）。
+  await expect(page.locator("article").getByRole("button", { name: /^注 [12]：/ })).toHaveCount(2);
+  const expectNoteHit = async (number: number, text: string) => {
+    const active = page.locator("article button[data-highlight]");
+    await expect(active).toHaveCount(1);
+    await expect(active).toHaveAccessibleName(`注 ${number}：${text}`);
+    const dialog = page.getByRole("dialog");
+    await expect(dialog).toHaveCount(1);
+    await expect(dialog.getByText(`注 ${number}`, { exact: true })).toBeVisible();
+    await expect(dialog.locator("p")).toHaveText(text);
+    await expect(dialog.locator("mark")).toHaveText("低矮");
+  };
   await page.getByRole("searchbox").fill("低矮");
   await page.getByRole("button", { name: "搜索", exact: true }).click();
-  await page.getByRole("button", { name: /低矮/ }).first().click();
-  await expect(bubble.locator("mark")).toHaveText("低矮");
-  await expect(note).toHaveAttribute("data-highlight", "");
+  await expect(page.getByText("找到 2 处")).toBeVisible();
+  await page.getByRole("listitem").getByRole("button", { name: /山岗：低矮/ }).click();
+  await expectNoteHit(1, "山岗：低矮的山。");
+  await page.getByRole("button", { name: "下一处", exact: true }).click();
+  await expectNoteHit(2, "灌木：植株低矮的木本植物。");
+  await page.keyboard.press("Escape");
+  await expect(page.getByRole("dialog")).toHaveCount(0);
+  await page.getByRole("button", { name: "上一处", exact: true }).click();
+  await expectNoteHit(1, "山岗：低矮的山。");
   await page.keyboard.press("Escape");
   // 编辑模式：段落里只显示标记（读屏读到注释），输入框保留原始标签。
   await page.getByRole("button", { name: "编辑", exact: true }).click();
