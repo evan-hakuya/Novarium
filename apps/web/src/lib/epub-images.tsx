@@ -49,7 +49,7 @@ export function useLocalImageSource(bytes: ArrayBuffer | null | undefined): Imag
   return local?.source ?? null;
 }
 
-function EpubImage({ path, line, source }: { path: string; line: string; source: ImageSource }) {
+export function EpubImage({ path, line, source }: { path: string; line: string; source: ImageSource }) {
   const [src, setSrc] = useState<string | null | undefined>(undefined);
   useEffect(() => {
     let live = true;
@@ -61,7 +61,7 @@ function EpubImage({ path, line, source }: { path: string; line: string; source:
   }, [source, path]);
   // 取不到图时退回原来的文字，与没有插图支持时一样。
   if (src === null) return <>{line}</>;
-  if (src === undefined) return <span data-epub-image className="block min-h-24" />;
+  if (src === undefined) return <span data-epub-image role="img" aria-label="插图加载中" className="block min-h-24" />;
   return <img data-epub-image src={src} alt="插图" loading="lazy" className="mx-auto my-2 block h-auto max-w-full" onError={() => setSrc(null)} />;
 }
 
