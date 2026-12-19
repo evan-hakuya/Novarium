@@ -163,9 +163,11 @@ describe("书源", () => {
     const url = "https://daosearch.io/qidian/book/1/x";
     await app.deps.db
       .update(schema.books)
-      .set({ intro: "所有者写的简介", scrapeSource: "daosearch", scrapeRef: "qidian/1", scrapeUrl: url, scrapedAt: new Date() })
+      .set({ intro: "所有者写的简介\n<b>甲&乙</b>", scrapeSource: "daosearch", scrapeRef: "qidian/1", scrapeUrl: url, scrapedAt: new Date() })
       .where(eq(schema.books.id, "11111111-1111-4111-8111-111111111111"));
-    expect((await client.bookInfo(book!.bookUrl)).intro).toBe(`所有者写的简介\n\n资料来源：DaoSearch ${url}`);
+    expect((await client.bookInfo(book!.bookUrl)).intro).toBe(
+      `<usehtml>所有者写的简介<br>&lt;b&gt;甲&amp;乙&lt;/b&gt;<br><br><small><font color="#8C8C8C">资料来源：DaoSearch <a href="${url}">${url}</a></font></small></usehtml>`,
+    );
     const [other] = await client.search("纯净");
     expect((await client.bookInfo(other!.bookUrl)).intro).toBe("共 1 章");
   });

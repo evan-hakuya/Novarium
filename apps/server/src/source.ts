@@ -8,7 +8,7 @@ import { readChapter } from "./books";
 import { bookTags, books, chapters, versions } from "./db/schema";
 import { readEpubEntry } from "./epub-image";
 import { serveCover, sniffImageType } from "./metadata";
-import { NOTE_LOGIN_UI, noteContentRule, notesForSource } from "./notes";
+import { escapeHtml, NOTE_LOGIN_UI, noteContentRule, notesForSource } from "./notes";
 import { currentOriginalKey, isUuid } from "./storage/keys";
 import { publicOrigin } from "./tokens";
 
@@ -175,8 +175,11 @@ export function createSourceRoutes() {
   }) => ({
     title: row.title,
     author: row.author,
-    // 刮削过的书附上资料来源（DaoSearch 条款要求），所有者改过简介后依然附带。
-    intro: (row.intro || `共 ${row.chapterCount} 章`) + (row.scrapeUrl ? `\n\n资料来源：DaoSearch ${row.scrapeUrl}` : ""),
+    // 刮削过的书附上资料来源（DaoSearch 条款要求可见链接），所有者改过简介后依然附带。
+    // 用 <usehtml> 写成灰色小字：阅读（legado-E 系）详情页按 HTML 显示；其他客户端去掉标签后是纯文字，网址照样看得见。
+    intro: row.scrapeUrl
+      ? `<usehtml>${escapeHtml(row.intro || `共 ${row.chapterCount} 章`).replace(/\n/g, "<br>")}<br><br><small><font color="#8C8C8C">资料来源：DaoSearch <a href="${escapeHtml(row.scrapeUrl).replace(/"/g, "&quot;")}">${escapeHtml(row.scrapeUrl)}</a></font></small></usehtml>`
+      : row.intro || `共 ${row.chapterCount} 章`,
     // Legado 的分类字段，多个值用逗号分隔：分类、子分类、标签。
     kind: sourceKind([row.genre, row.subgenre, ...(JSON.parse(row.tags) as string[])]),
     // 源站字数，例如「446.8万字」。没有刮削过时为空。
