@@ -443,6 +443,14 @@ test("imports an EPUB, splits chapters by its table of contents and can switch t
   await expect(bubble.locator("mark")).toHaveText("低矮");
   await expect(note).toHaveAttribute("data-highlight", "");
   await page.keyboard.press("Escape");
+  // 编辑模式：段落里只显示标记（读屏读到注释），输入框保留原始标签。
+  await page.getByRole("button", { name: "编辑", exact: true }).click();
+  const para = page.getByRole("button", { name: /风吹过山岗.*（注：山岗：低矮的山。）/ });
+  await expect(para).not.toContainText("<note>");
+  await para.click();
+  await expect(page.locator("article textarea")).toHaveValue(/风吹过山岗<note>山岗：低矮的山。<\/note>。/);
+  await page.keyboard.press("Escape");
+  await page.getByRole("button", { name: "退出编辑" }).click();
   // 手机宽度：点开。
   await page.setViewportSize({ width: 390, height: 844 });
   // 手机一步一屏：换到窄屏后停在书目信息，往下到章节预览。

@@ -1,5 +1,5 @@
 import { Popover } from "radix-ui";
-import { useRef, useState, type ReactNode } from "react";
+import { Fragment, useRef, useState, type ReactNode } from "react";
 import { cn } from "@/lib/utils";
 
 // 与书源的「朱印注」同色（apps/server/src/notes.ts）。
@@ -7,7 +7,8 @@ const SEAL = "#B23A2A";
 const NOTE = /<note>([^<]*)<\/note>/g;
 
 /** 文字里有几个注脚：分段渲染时用来接着编号。 */
-export const noteCount = (text: string) => (text.includes("<note>") ? text.match(NOTE)!.length : 0);
+// 半截或残缺的标签（分页硬切、手动改坏）不算。
+export const noteCount = (text: string) => (text.includes("<note>") ? (text.match(NOTE) ?? []).length : 0);
 
 /** 朱印「注」：红底白字的上标小方块。 */
 function Seal() {
@@ -28,7 +29,8 @@ function Seal() {
  */
 export function Note({ n, note, hit }: { n: number; note: string; hit?: { start: number; end: number } }) {
   const [open, setOpen] = useState(!!hit);
-  const pinned = useRef(false);
+  // 搜索打开的气泡算固定：鼠标经过再离开不关掉。
+  const pinned = useRef(!!hit);
   const timer = useRef<ReturnType<typeof setTimeout>>(undefined);
   const hover = (next: boolean) => (e: React.PointerEvent) => {
     if (e.pointerType !== "mouse" || pinned.current) return;
@@ -108,7 +110,17 @@ export function withNotes(text: string, base = 0, still = false): ReactNode {
   for (const m of text.matchAll(NOTE)) {
     if (m.index > last) out.push(text.slice(last, m.index));
     n++;
-    out.push(still ? <Seal key={m.index} /> : <Note key={m.index} n={n} note={m[1]!} />);
+    out.push(
+      still ? (
+        // 编辑模式的段落是按钮，标记 aria-hidden，注释文字给读屏。
+        <Fragment key={m.index}>
+          <Seal />
+          <span className="sr-only">（注：{m[1]}）</span>
+        </Fragment>
+      ) : (
+        <Note key={m.index} n={n} note={m[1]!} />
+      ),
+    );
     last = m.index + m[0].length;
   }
   if (last < text.length) out.push(text.slice(last));

@@ -488,9 +488,11 @@ export function ChapterText({
           <>
             {withImages(text.slice(pageStart, inNote.start), base)}
             <Note
+              // 跳到另一处注释里的命中时重新挂载，气泡重新打开。
+              key={hit.start}
               n={base + noteCount(text.slice(pageStart, inNote.start)) + 1}
               note={text.slice(inNote.inner, inNote.end - NOTE_CLOSE)}
-              hit={{ start: hit.start - inNote.inner, end: Math.min(hit.end, inNote.end - NOTE_CLOSE) - inNote.inner }}
+              hit={{ start: hit.start - inNote.inner, end: hit.end - inNote.inner }}
             />
             {withImages(text.slice(inNote.end, pageEnd), base + noteCount(text.slice(pageStart, inNote.end)))}
           </>

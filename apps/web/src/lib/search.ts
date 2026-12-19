@@ -18,7 +18,7 @@ function onTag(text: string, at: number, end: number) {
 /** 摘要里的注脚写成「〔注：…〕」，截断处半截的标签去掉（#367）。 */
 const snippet = (s: string) =>
   s.includes("<") || s.includes(">")
-    ? s.replace(/<note>/g, "〔注：").replace(/<\/note>/g, "〕").replace(/^[a-z/]*>/, "").replace(/<[a-z/]*$/, "")
+    ? s.replace(/<note>/g, "〔注：").replace(/<\/note>/g, "〕").replace(/^(?:\/?note|ote|te|e)?>/, "").replace(/<\/?(?:n(?:o(?:te?)?)?)?$/, "")
     : s;
 
 /**

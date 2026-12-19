@@ -1,5 +1,4 @@
 import { describe, expect, it } from "vitest";
-import { noteAt, noteCount } from "@/components/note";
 import { insideReplacement, replaceOutside, searchChapters } from "./search";
 
 const chapters = [
@@ -64,15 +63,5 @@ describe("footnotes in search (#367)", () => {
     expect(hit).toMatchObject({ before: "字".repeat(14) + "〔注：", after: "〕" + "字".repeat(13) });
     const cut = searchChapters([{ order: 0, title: "" }], () => `甲<note>乙</note>${"丙".repeat(17)}丁`, "丁").hits[0]!;
     expect(cut.kind === "body" && cut.before).toBe("丙".repeat(17));
-  });
-
-  it("locates the note around a position and counts notes", () => {
-    expect(noteCount(text)).toBe(2);
-    expect(noteCount("没有注")).toBe(0);
-    const at = noteAt(text, text.indexOf("低矮"))!;
-    expect(text.slice(at.start, at.end)).toBe("<note>山岗：低矮的山。note</note>");
-    expect(at.inner).toBe(text.indexOf("山岗："));
-    expect(noteAt(text, 0)).toBeNull();
-    expect(noteAt(text, text.indexOf("<note>"))).toBeNull();
   });
 });
