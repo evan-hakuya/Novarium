@@ -879,10 +879,13 @@ function EditableText({
     document.getSelection()?.removeAllRanges();
     onSetSelection?.(lines[target.index]!, kOf(target.index), target.start, target.end, kind);
   };
-  const tooLong = !!selection && selection.text.trim().length > MAX_SELECTION_TITLE;
+  const selectedImage = selection?.target && imageLinePath(lines[selection.target.index]!);
+  const tooLong = !!selection && !selectedImage && selection.text.trim().length > MAX_SELECTION_TITLE;
+  // 按原行判断，修改路径或清空标签时也隐藏标题操作。
+  const editingImage = editing && imageLinePath(lines[editing.index]!);
   // 段落输入框里设为标题（#256）：键盘也能用。没选文字时设整段，选了一部分时拆出这部分；只按原文定位，改过文字要先保存。
   const editTitle = (() => {
-    if (!editing) return null;
+    if (!editing || editingImage) return null;
     const raw = lines[editing.index]!;
     if (editing.draft !== raw.trim()) return { error: "先保存修改，再设为标题" };
     const el = textarea.current;
@@ -1012,7 +1015,7 @@ function EditableText({
                     拆段
                   </Button>
                 )}
-                {onSetSelection &&
+                {onSetSelection && !editingImage &&
                   SELECTION_KINDS.map(([kind, label]) => (
                     <Button
                       key={kind}
@@ -1111,7 +1114,7 @@ function EditableText({
           }}
           className="absolute z-10 flex max-w-[calc(100%-1rem)] flex-wrap items-center gap-1 rounded-md border bg-popover p-1 text-sm leading-5 text-popover-foreground shadow-md"
         >
-          {SELECTION_KINDS.map(([kind, label]) => (
+          {!selectedImage && SELECTION_KINDS.map(([kind, label]) => (
             <Button
               key={kind}
               size="xs"
