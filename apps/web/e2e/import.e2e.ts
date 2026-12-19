@@ -2442,11 +2442,17 @@ test("restores unsaved edits after a reload, clears them on import, and confirms
   await expect(article.getByRole("button", { name: /^他停下了。$/ })).toBeVisible({ timeout: 30_000 });
   await expect.poll(drafts).toBe(1);
 
+  // 模拟局域网 HTTP（#379）：缺少安全上下文接口时，仍能读取原生 SHA-256 写下的草稿并完成导入。
+  await page.addInitScript(() => {
+    Object.defineProperties(crypto, { subtle: { value: undefined }, randomUUID: { value: undefined } });
+  });
   // 刷新后再选同一份原稿：提示恢复，恢复后修改回来。
   page.on("dialog", (d) => void d.accept());
   await page.reload();
   await page.locator("#file").setInputFiles(file);
   const offer = page.getByRole("region", { name: "未导入的修改" });
+  await expect(offer.or(page.getByText(/出了意外错误/).first())).toBeVisible({ timeout: 60_000 });
+  await expect(page.getByText(/出了意外错误/)).toHaveCount(0);
   await expect(offer).toContainText("上次打开这份原稿时有 1 条手动修改没有导入", { timeout: 60_000 });
   await offer.getByRole("button", { name: "恢复修改" }).click();
   await expect(offer).toHaveCount(0);
@@ -2470,7 +2476,7 @@ test("restores unsaved edits after a reload, clears them on import, and confirms
   await editToggle(page).click();
   await page.locator("#title").fill("草稿测试");
   await page.getByRole("button", { name: "导入这本书", exact: true }).click();
-  await expect(page).toHaveURL(/\/books\/[^/]+$/, { timeout: 60_000 });
+  await expect(page).toHaveURL(/\/books\/[\da-f]{8}-[\da-f]{4}-4[\da-f]{3}-[89ab][\da-f]{3}-[\da-f]{12}$/, { timeout: 60_000 });
   await page.goto("/import");
   await page.locator("#file").setInputFiles(file);
   await expect(page.getByText("1 章 · 整理后")).toBeVisible({ timeout: 60_000 });

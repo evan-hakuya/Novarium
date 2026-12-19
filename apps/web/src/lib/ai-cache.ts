@@ -1,3 +1,5 @@
+import { sha256 } from "@noble/hashes/sha2.js";
+import { bytesToHex } from "@noble/hashes/utils.js";
 import type { AiResult } from "./ai-review";
 
 // AI 复核结果的浏览器缓存（ADR 0007）：IndexedDB，按原稿哈希、行标识、模型与提示词版本缓存。
@@ -88,6 +90,7 @@ async function deleteByIndex(index: string, range: IDBKeyRange) {
 
 /** 原稿的 SHA-256（十六进制）。 */
 export async function hashBytes(bytes: ArrayBuffer): Promise<string> {
-  const digest = await crypto.subtle.digest("SHA-256", bytes);
-  return [...new Uint8Array(digest)].map((b) => b.toString(16).padStart(2, "0")).join("");
+  // 局域网 HTTP 没有 SubtleCrypto，草稿和 AI 缓存仍用相同的原稿哈希。
+  if (!crypto.subtle) return bytesToHex(sha256(new Uint8Array(bytes)));
+  return bytesToHex(new Uint8Array(await crypto.subtle.digest("SHA-256", bytes)));
 }

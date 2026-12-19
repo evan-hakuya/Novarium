@@ -1,3 +1,4 @@
+import { bytesToHex } from "@noble/hashes/utils.js";
 import type { ChapterDraft, NumberAnomalyKind, ProcessOptions } from "@novarium/core";
 import type { Facet, ScrapeSourceId } from "./scrape";
 
@@ -200,6 +201,16 @@ export async function fetchOriginal(bookId: string): Promise<ArrayBuffer> {
   return res.arrayBuffer();
 }
 
+/** 局域网 HTTP 仍可用 getRandomValues，按 UUID v4 设置版本和变体位。 */
+function randomId(): string {
+  if (crypto.randomUUID) return crypto.randomUUID();
+  const bytes = crypto.getRandomValues(new Uint8Array(16));
+  bytes[6] = (bytes[6]! & 0x0f) | 0x40;
+  bytes[8] = (bytes[8]! & 0x3f) | 0x80;
+  const hex = bytesToHex(bytes);
+  return `${hex.slice(0, 8)}-${hex.slice(8, 12)}-${hex.slice(12, 16)}-${hex.slice(16, 20)}-${hex.slice(20)}`;
+}
+
 /** 重新整理后保存为新版本：先上传正文，再提交章节索引；服务端随后切换当前版本并删除旧版本。 */
 export async function saveNewVersion(
   bookId: string,
@@ -208,10 +219,10 @@ export async function saveNewVersion(
   /** 同时替换原稿：把重复导入的原稿作为这本书的新版本。 */
   original?: File,
 ) {
-  const versionId = crypto.randomUUID();
+  const versionId = randomId();
   let replacement: { uploadId: string; name: string } | undefined;
   if (original) {
-    const uploadId = crypto.randomUUID();
+    const uploadId = randomId();
     onStep?.("original");
     await request(`/api/admin/books/${bookId}/originals/${uploadId}`, { method: "PUT", body: original });
     replacement = { uploadId, name: original.name };
@@ -248,8 +259,8 @@ export const findDuplicates = (title: string, author: string) =>
 
 /** 导入一本书：先上传原稿与版本正文，再提交元数据与章节索引。返回书 ID。 */
 export async function importBook(book: NewBook, onStep?: (step: "original" | "text" | "index") => void) {
-  const id = crypto.randomUUID();
-  const versionId = crypto.randomUUID();
+  const id = randomId();
+  const versionId = randomId();
   onStep?.("original");
   await request(`/api/admin/books/${id}/original`, { method: "PUT", body: book.original });
   onStep?.("text");
