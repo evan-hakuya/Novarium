@@ -429,12 +429,20 @@ describe("书源", () => {
       { name: "注脚样式", type: "select", chars: ["原生气泡", "朱印注", "朱圈注", "朱印※", "上标圆点", "纯文字"], default: "原生气泡" },
       { name: "App 气泡形状", type: "button", action: "window.flutter_inappwebview.callHandler('showsvg')" },
     ]);
-    await client.showFootnote(marks[1]![1]);
+    // 按 App 的做法点击：解析 src 里 `,{…}` 的 JSON，再执行其中的 js
+    const tap = (img: string) => new Function("showFootnote", JSON.parse(img.slice(img.indexOf(",{") + 1, img.lastIndexOf('}"') + 1)).js)(client.showFootnote);
+    const panelEnd = `<div>${odd.replaceAll("&", "&amp;").replaceAll("<", "&lt;")}</div>`;
+    await tap(marks[1]![0]);
     expect(panels[0]).toContain("background:#34312D");
-    expect(panels[0]!.endsWith(`<div>${odd.replaceAll("&", "&amp;").replaceAll("<", "&lt;")}</div>`)).toBe(true);
+    expect(panels[0]!.endsWith(panelEnd)).toBe(true);
     loginInfo = JSON.stringify({ 注脚样式: "上标圆点" });
     expect(JSON.parse(await client.getloginurl())[0].default).toBe("上标圆点");
-    expect(await client.content(chapters[1].chapterId)).toContain(`<img src="${ORIGIN}/api/note-icons/Ds.svg,{"js":"showFootnote('`);
+    const icons = (await client.content(chapters[1].chapterId)).match(/<img src="[^"]*\/note-icons\/Ds\.svg,\{"js":"[^\n]*?"\}" \/>/g)!;
+    expect(icons).toHaveLength(2);
+    await tap(icons[1]!);
+    expect(panels[1]!.endsWith(panelEnd)).toBe(true);
+    loginInfo = JSON.stringify({ 注脚样式: "constructor" });
+    expect(await client.content(chapters[1].chapterId)).toContain('<img src="dp:注,');
     loginInfo = JSON.stringify({ 注脚样式: "纯文字" });
     expect(await client.content(chapters[1].chapterId)).toContain(`到达〔注：抵达〕。他说〔注：${odd}〕\n`);
     const before = requests.length;
@@ -524,7 +532,7 @@ describe("书源", () => {
       expect(JSON.parse(bookSource.loginUi)).toEqual([
         { name: "注脚样式", type: "select", chars: ["朱印注", "朱圈注", "朱印※", "上标圆点", "文字"], default: "朱印注" },
       ]);
-      expect(await (await app.fetchApi("/api/note-icons/As.svg")).text()).toContain('viewBox="-5.333 -5.333 42.667 42.667"');
+      for (const k of ["As", "Bs", "Cs", "Ds"]) expect(await (await app.fetchApi(`/api/note-icons/${k}.svg`)).text(), k).toContain('viewBox="-5.333 -5.333 42.667 42.667"');
       for (const name of ["A.svg", "D.svg", "Ds.svg", "divider.svg", `B.svg,{"style":"text","click":"x"}`]) {
         const res = await app.fetchApi(`/api/note-icons/${encodeURIComponent(name)}`);
         expect(res.status, name).toBe(200);

@@ -52,7 +52,10 @@ export function qysgHtml(origin: string, token: string, tags: string[]) {
   };
   // 登录窗口填的值存在 LoginInfo（JSON，键是 name）；没选过用原生气泡
   async function noteStyle() {
-    try { return styles[JSON.parse(await native("cache.get", "LoginInfo") || "{}")["注脚样式"]] || "dp"; } catch { return "dp"; }
+    try {
+      const name = JSON.parse(await native("cache.get", "LoginInfo") || "{}")["注脚样式"];
+      return Object.hasOwn(styles, name) ? styles[name] : "dp";
+    } catch { return "dp"; }
   }
   window.getloginurl = async () => {
     const style = await noteStyle();

@@ -73,7 +73,7 @@ export function notesForSource(content: string, origin: string): string {
 }
 
 /** 轻悦时光：注脚写成 `<note>编码后的文字</note>`，由书源 HTML 的 content() 按所选样式替换。编码后不含 <、' 与换行。 */
-export const notesForQysg = (content: string) => mapNotes(content, (note) => `<note>${encodeURIComponent(note).replace(/'/g, "%27")}</note>`);
+export const notesForQysg = (content: string) => mapNotes(content, (note) => `<note>${encodeURIComponent(note.replace(/\p{Cs}/gu, "\uFFFD")).replace(/'/g, "%27")}</note>`);
 
 // 注释面板：固定砚灰配色，阅读的主题拿不到，深浅主题下都不刺眼（#366）
 export const PANEL_HEAD =
