@@ -1,13 +1,19 @@
 import { SOURCE_BASE } from "./source";
+import { NOTE_ICON_BASE, NOTE_STYLES, PANEL_HEAD } from "./notes";
+
+// 注脚样式：值是图标名（75% 版本），dp 用 App 原生气泡，text 写成文字
+const QYSG_NOTE_STYLES: Record<string, string> = { 原生气泡: "dp", ...Object.fromEntries(Object.entries(NOTE_STYLES).map(([k, v]) => [k, `${v}s`])), 纯文字: "text" };
 
 /** 轻悦时光通过 WebView 加载书源，回调和原生桥参数见 oevery/qysg 的《书源规则说明》。 */
 export function qysgHtml(origin: string, token: string, tags: string[]) {
   // 标签来自书库，不能让 </script> 提前结束脚本。
-  const config = JSON.stringify({ origin, base: origin + SOURCE_BASE, token, tags }).replaceAll("<", "\\u003c");
+  const config = JSON.stringify({
+    origin, base: origin + SOURCE_BASE, token, tags, styles: QYSG_NOTE_STYLES, icons: origin + NOTE_ICON_BASE, panel: PANEL_HEAD,
+  }).replaceAll("<", "\\u003c");
   return String.raw`<!doctype html><meta charset="utf-8"><title>Novarium 归藏</title>
 <script>
 (() => {
-  const { origin, base, token, tags } = ${config};
+  const { origin, base, token, tags, styles, icons, panel } = ${config};
   const native = (...args) => window.flutter_inappwebview.callHandler(...args);
   async function read(url) {
     const target = new URL(url);
@@ -44,7 +50,31 @@ export function qysgHtml(origin: string, token: string, tags: string[]) {
       isPay: false, isVip: false, tag: ""
     })));
   };
-  window.content = async url => (await read(url)).content;
+  // 登录窗口填的值存在 LoginInfo（JSON，键是 name）；没选过用原生气泡
+  async function noteStyle() {
+    try { return styles[JSON.parse(await native("cache.get", "LoginInfo") || "{}")["注脚样式"]] || "dp"; } catch { return "dp"; }
+  }
+  window.getloginurl = async () => {
+    const style = await noteStyle();
+    return JSON.stringify([
+      { name: "注脚样式", type: "select", chars: Object.keys(styles), default: Object.keys(styles).find(k => styles[k] === style) },
+      { name: "App 气泡形状", type: "button", action: "window.flutter_inappwebview.callHandler('showsvg')" }
+    ]);
+  };
+  window.login = async () => true;
+  window.showFootnote = async encoded => {
+    const text = decodeURIComponent(encoded).replaceAll("&", "&amp;").replaceAll("<", "&lt;");
+    return native("startBrowserDpwithHtml", origin + "/", panel + text + "</div>", "归藏");
+  };
+  window.content = async url => {
+    const style = await noteStyle();
+    // 注释文字直接写进点击的 js：章节有缓存时 content() 不会重跑。参数必须是双引号 JSON。
+    return (await read(url)).content.replace(/<note>([^<]*)<\/note>/g, (_, encoded) => {
+      if (style === "text") return "〔注：" + decodeURIComponent(encoded).replaceAll("<", "＜") + "〕";
+      const icon = style === "dp" ? "dp:注" : icons + "/" + style + ".svg";
+      return '<img src="' + icon + ',{"js":"showFootnote(\'' + encoded + '\')"}" />';
+    });
+  };
   const ready = () => native("CookieJar", false);
   if (window.flutter_inappwebview) ready();
   else window.addEventListener("flutterInAppWebViewPlatformReady", ready, { once: true });

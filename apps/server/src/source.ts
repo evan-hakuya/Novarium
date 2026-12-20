@@ -1,7 +1,6 @@
 import { Hono } from "hono";
 import { desc, eq, or, sql } from "drizzle-orm";
 import { imageLinePath } from "@novarium/core/image-line";
-import { notesAsText } from "@novarium/core/note";
 import { ZipError } from "@novarium/core/zip";
 import { formatWordCount } from "@novarium/core/word-count";
 import type { AppDeps } from "./app";
@@ -9,7 +8,7 @@ import { readChapter } from "./books";
 import { bookTags, books, chapters, versions } from "./db/schema";
 import { readEpubEntry } from "./epub-image";
 import { serveCover, sniffImageType } from "./metadata";
-import { NOTE_LOGIN_UI, noteContentRule, notesForSource } from "./notes";
+import { NOTE_LOGIN_UI, noteContentRule, notesForQysg, notesForSource } from "./notes";
 import { currentOriginalKey, isUuid } from "./storage/keys";
 import { publicOrigin } from "./tokens";
 
@@ -295,7 +294,7 @@ export function createSourceRoutes() {
     const origin = publicOrigin(c);
     const qysg = c.req.query("format") === "qysg";
     const illustrated = rewriteImageLines(result.content, origin, c.req.param("bookId"), result.versionId, qysg);
-    const content = qysg ? notesAsText(illustrated) : notesForSource(illustrated, origin);
+    const content = qysg ? notesForQysg(illustrated) : notesForSource(illustrated, origin);
     return c.json({ title: result.title, content });
   });
 

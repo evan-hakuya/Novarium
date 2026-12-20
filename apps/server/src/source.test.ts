@@ -357,9 +357,10 @@ describe("书源", () => {
 
   it("轻悦时光通过原生桥搜索、发现、读分卷和正文，撤销后导入和阅读都失效", async () => {
     const id = crypto.randomUUID();
+    const odd = `走'吧"了\\ & a&lt;b%25\n末`;
     const tag = "山&海</script>";
     await addBook(app.deps, id, "长路", "旅人", [
-      ["第一章", '正文中的 <imgage>。\n到达<note>抵达</note>。\n<img src="图 1.png">', "卷一"],
+      ["第一章", `正文中的 <imgage>。\n到达<note>抵达</note>。他说<note>${odd}</note>\n<img src="图 1.png">`, "卷一"],
     ]);
     await app.deps.db.insert(schema.bookTags).values({ bookId: id, tag });
     await app.deps.db.update(schema.books).set({
@@ -374,6 +375,7 @@ describe("书源", () => {
     expect(await proxied.json()).toMatchObject([{ bookSourceUrl: "https://books.example/qysg" }]);
     const [source] = await manifest.json() as { html: string; enabledExplore: boolean }[];
     expect(source!.enabledExplore).toBe(true);
+    expect(source).toMatchObject({ login: true });
     const page = await app.fetchApi(source!.html);
     expect(page.headers.get("content-type")).toContain("text/html");
     expect(page.headers.get("cache-control")).toBe("no-store");
@@ -382,9 +384,13 @@ describe("书源", () => {
 
     // 用真实书源脚本调用测试应用，模拟轻悦时光的原生 HTTP 桥。
     const requests: string[] = [];
+    const panels: string[] = [];
+    let loginInfo: string | null = null;
     const bridge = {
       async callHandler(handler: string, method: string, target: string, body: string, headers: string, redirects: boolean) {
         if (handler === "CookieJar") return;
+        if (handler === "cache.get") return method === "LoginInfo" ? loginInfo : null;
+        if (handler === "startBrowserDpwithHtml") return void panels.push(target);
         requests.push(target);
         expect([handler, method, body, redirects]).toEqual(["http", "get", "", false]);
         expect(target).not.toContain("nvr_");
@@ -411,8 +417,26 @@ describe("书源", () => {
     expect(chapters).toMatchObject([{ name: "卷一", isVolume: true, index: 0 }, { name: "第一章", isVolume: false, index: 1 }]);
     const content = await client.content(chapters[1].chapterId);
     expect(content).toContain("正文中的 <imgage>。");
-    expect(content).toContain(`到达〔注：抵达〕。\n<img src="${ORIGIN}/api/images/${id}/`);
+    expect(content).toContain(`<img src="${ORIGIN}/api/images/${id}/`);
     expect(content).toMatch(/%E5%9B%BE%201\.png" \/>$/);
+
+    // 注脚：默认原生气泡；点击参数是双引号 JSON，注释文字编码后直接写进 js
+    const marks = [...content.matchAll(/<img src="dp:注,\{"js":"showFootnote\('([^'"<\n]*)'\)"\}" \/>/g)];
+    expect(marks).toHaveLength(2);
+    expect(content).toContain(`到达${marks[0]![0]}。他说${marks[1]![0]}\n`);
+    const login = JSON.parse(await client.getloginurl());
+    expect(login).toEqual([
+      { name: "注脚样式", type: "select", chars: ["原生气泡", "朱印注", "朱圈注", "朱印※", "上标圆点", "纯文字"], default: "原生气泡" },
+      { name: "App 气泡形状", type: "button", action: "window.flutter_inappwebview.callHandler('showsvg')" },
+    ]);
+    await client.showFootnote(marks[1]![1]);
+    expect(panels[0]).toContain("background:#34312D");
+    expect(panels[0]!.endsWith(`<div>${odd.replaceAll("&", "&amp;").replaceAll("<", "&lt;")}</div>`)).toBe(true);
+    loginInfo = JSON.stringify({ 注脚样式: "上标圆点" });
+    expect(JSON.parse(await client.getloginurl())[0].default).toBe("上标圆点");
+    expect(await client.content(chapters[1].chapterId)).toContain(`<img src="${ORIGIN}/api/note-icons/Ds.svg,{"js":"showFootnote('`);
+    loginInfo = JSON.stringify({ 注脚样式: "纯文字" });
+    expect(await client.content(chapters[1].chapterId)).toContain(`到达〔注：抵达〕。他说〔注：${odd}〕\n`);
     const before = requests.length;
     await expect(client.info("https://other.example/api/source/books/1")).rejects.toThrow("书源地址无效");
     await expect(client.content(`${ORIGIN}/api/source/../admin/tokens`)).rejects.toThrow("书源地址无效");
@@ -500,7 +524,8 @@ describe("书源", () => {
       expect(JSON.parse(bookSource.loginUi)).toEqual([
         { name: "注脚样式", type: "select", chars: ["朱印注", "朱圈注", "朱印※", "上标圆点", "文字"], default: "朱印注" },
       ]);
-      for (const name of ["A.svg", "D.svg", "divider.svg", `B.svg,{"style":"text","click":"x"}`]) {
+      expect(await (await app.fetchApi("/api/note-icons/As.svg")).text()).toContain('viewBox="-5.333 -5.333 42.667 42.667"');
+      for (const name of ["A.svg", "D.svg", "Ds.svg", "divider.svg", `B.svg,{"style":"text","click":"x"}`]) {
         const res = await app.fetchApi(`/api/note-icons/${encodeURIComponent(name)}`);
         expect(res.status, name).toBe(200);
         expect(res.headers.get("content-type")).toBe("image/svg+xml");
@@ -551,7 +576,7 @@ describe("书源", () => {
       const { content } = await res.json() as { content: string };
       expect(content).toContain(`<img src="${ORIGIN}/api/images/${id}/${versionId}/OEBPS/Images/%E5%9B%BE%201.png" />`);
       expect(content).toContain('＜img src="https://x.test/b.jpg">');
-      expect(content).toMatch(/雨〔注：细雨〕。\n$/);
+      expect(content).toMatch(/雨<note>%E7%BB%86%E9%9B%A8<\/note>。\n$/);
     });
 
     it("不存在的条目、非图片（svg）、旧版本、坏编码和 TXT 原稿都返回 404", async () => {

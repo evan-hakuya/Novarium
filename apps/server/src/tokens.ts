@@ -161,7 +161,7 @@ export function createImportRoutes() {
         enabled: true,
         enabledExplore: true,
         help: false,
-        login: false,
+        login: true,
         html: `${origin}${IMPORT_BASE}/${token}/qysg.html`,
       }]);
     }

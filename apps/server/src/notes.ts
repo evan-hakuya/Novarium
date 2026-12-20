@@ -27,6 +27,8 @@ const ICONS: Record<string, string> = {
   // 章末注释列表上方的分隔线，中间是朱印「注」
   divider: svg(`<path d="M0 24h276M324 24h276" stroke="${RED}" stroke-opacity=".45" stroke-width="2"/><g transform="translate(284 8)">${seal}</g>`, 600, 48),
 };
+// 轻悦时光把行内图片缩放到固定大小：画布四周加边距，图形显示为 75%（As…Ds）
+for (const k of Object.values(NOTE_STYLES)) ICONS[`${k}s`] = ICONS[k]!.replace('viewBox="0 0 32 32"', 'viewBox="-5.333 -5.333 42.667 42.667"');
 
 export function createNoteIconRoutes() {
   const app = new Hono();
@@ -70,8 +72,11 @@ export function notesForSource(content: string, origin: string): string {
   return `${body.replace(/\n*$/, "")}\n<img src="${origin}${NOTE_ICON_BASE}/divider.svg,{'style':'full'}">\n<usehtml>${list}</usehtml>\n`;
 }
 
+/** 轻悦时光：注脚写成 `<note>编码后的文字</note>`，由书源 HTML 的 content() 按所选样式替换。编码后不含 <、' 与换行。 */
+export const notesForQysg = (content: string) => mapNotes(content, (note) => `<note>${encodeURIComponent(note).replace(/'/g, "%27")}</note>`);
+
 // 注释面板：固定砚灰配色，阅读的主题拿不到，深浅主题下都不刺眼（#366）
-const PANEL_HEAD =
+export const PANEL_HEAD =
   "<!doctype html><meta name=viewport content='width=device-width'><meta name=color-scheme content='only dark'>" +
   "<style>:root{color-scheme:only dark}body{font:18px/1.7 sans-serif;padding:1em 1.2em 1.4em;margin:0;background:#34312D;color:#E6E0D6}" +
   "b{display:block;color:#EB8A72;margin-bottom:.4em}</style><b>注释</b><div>";
