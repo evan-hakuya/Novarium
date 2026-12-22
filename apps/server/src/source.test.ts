@@ -437,6 +437,7 @@ describe("书源", () => {
     const requests: string[] = [];
     const panels: string[] = [];
     let loginInfo: string | null = null;
+    let offline = false;
     const saved: Record<string, string> = {};
     const bridge = {
       async callHandler(handler: string, method: string, target: string, body: string, headers: string, redirects: boolean) {
@@ -446,6 +447,7 @@ describe("书源", () => {
         requests.push(target);
         expect([handler, method, body, redirects]).toEqual(["http", "get", "", false]);
         expect(target).not.toContain("nvr_");
+        if (offline) return { statusCode: 0, data: "" }; // 连不上时 App 的桥不抛错，状态码是 0
         const res = await app.fetchApi(target, { headers: JSON.parse(headers) });
         return { statusCode: res.status, data: await res.text() };
       },
@@ -473,6 +475,13 @@ describe("书源", () => {
     saved["标签"] = "没有这个标签";
     expect((await finds()).find((e) => e.title === "标签")!.default).toBe("全部");
     expect(await open("筛选结果")).toHaveLength(3);
+    // 取入口失败：提示放在第一组，书库的快捷入口还在；恢复后回到正常入口
+    offline = true;
+    const failed = await finds();
+    expect(failed.map((e) => e.title)).toEqual(["连接失败", "请点右上角刷新", "书库", "最近导入", "字数最多", "随便看看"]);
+    expect(failed[1]).toEqual({ ...failed[3], title: "请点右上角刷新" });
+    offline = false;
+    expect((await finds())[0]!.title).toBe("书库");
     const info = JSON.parse(await client.info(book.bookUrl));
     expect(info.intro).toBe("一段简介\n\n资料来源：DaoSearch https://example.org/book");
     expect(info.coverUrl).toBe(`${ORIGIN}/api/covers/${id}/cover.jpg`);
@@ -515,6 +524,7 @@ describe("书源", () => {
     await app.fetchApi(`/api/admin/tokens/${token.id}/revoke`, { method: "POST", headers: { cookie: ownerCookie } });
     for (const path of [url, source!.html]) expect((await app.fetchApi(path)).status).toBe(404);
     await expect(client.search("长路", 1)).rejects.toThrow("访问令牌已失效");
+    expect((await finds()).slice(0, 3).map((e) => e.title)).toEqual(["令牌已失效", "请重新导入书源", "书库"]);
   });
 
   it("网络导入：不带请求头下载书源，导入后可以读书", async () => {
