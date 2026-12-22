@@ -3,6 +3,7 @@ import { createBindingAiClient, createGatewayAiClient } from "./ai";
 import { createApi, type AppDeps } from "./app";
 import { cleanupScrapeCache, cleanupStaleUploads } from "./cleanup";
 import * as schema from "./db/schema";
+import { cleanupExpired } from "./trash";
 import { createR2Storage } from "./storage/r2";
 
 /** 可选的 secret：没有写进 wrangler.jsonc，所以生成的 Env 类型里没有。 */
@@ -40,10 +41,11 @@ export default {
   fetch(request, env, ctx) {
     return api.fetch(request, env, ctx);
   },
-  // Cron Trigger：定时清理导入失败留下的孤立文件与过期的刮削缓存。
+  // Cron Trigger：定时清理到期的回收站与上一版、孤立文件，以及过期的刮削缓存。
   scheduled(_controller, env, ctx) {
     const deps = createDeps(env);
-    ctx.waitUntil(cleanupStaleUploads(deps));
+    // 先清理到期的记录，它们的文件随后一起删除；失败时不影响其余清理。
+    ctx.waitUntil(cleanupExpired(deps).catch((error) => console.error(JSON.stringify({ message: "expired cleanup failed", error: String(error) }))).then(() => cleanupStaleUploads(deps)));
     ctx.waitUntil(cleanupScrapeCache(deps));
   },
 } satisfies ExportedHandler<Env>;

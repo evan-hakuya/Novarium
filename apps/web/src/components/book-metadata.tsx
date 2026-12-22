@@ -16,6 +16,7 @@ import {
   type BookMetadata,
 } from "@/api/books";
 import { activeSources, applyScrape, facetText, fetchScrapeStatus, scrapeStatusQueryKey, sourceNames } from "@/api/scrape";
+import { trashQueryKey } from "@/api/trash";
 import { BookDescriptionView } from "@/components/book-description";
 import { ChipInput } from "@/components/chip-input";
 import { ScrapeDialog } from "@/components/scrape-dialog";
@@ -25,12 +26,20 @@ import { ConfirmDialog } from "@/components/ui/dialog";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { Textarea } from "@/components/ui/textarea";
+import { markJustDeleted } from "@/lib/trash";
 
 type Book = BookDetail["book"];
 
-/** 封面图；没有封面时显示书名占位。 */
-export function BookCover({ book, className }: { book: { id: string; title: string; coverKey: string | null }; className?: string }) {
-  const src = coverUrl(book);
+/** 封面图；没有封面时显示书名占位。src 用于回收站里的书，它们的封面地址不同。 */
+export function BookCover({
+  book,
+  src = coverUrl(book),
+  className,
+}: {
+  book: { id: string; title: string; coverKey: string | null };
+  src?: string | null;
+  className?: string;
+}) {
   return (
     <div className={`flex shrink-0 items-center justify-center overflow-hidden rounded-md border bg-muted ${className ?? ""}`}>
       {src ? (
@@ -148,7 +157,8 @@ export function BookMetadataPanel({
     mutationFn: () => deleteBook(book.id),
     onSuccess: async () => {
       queryClient.removeQueries({ queryKey: ["books", book.id] });
-      await refresh();
+      markJustDeleted(book);
+      await Promise.all([refresh(), queryClient.invalidateQueries({ queryKey: trashQueryKey })]);
       await navigate({ to: "/" });
     },
   });
@@ -386,8 +396,8 @@ export function BookMetadataPanel({
         open={confirmDelete}
         onOpenChange={(open) => !open && closeDelete()}
         title={`删除《${book.title}》？`}
-        description="原稿、正文、封面与章节都会被删除，不能恢复。阅读客户端将读不到这本书。"
-        confirmLabel={remove.isPending ? "删除中…" : "确认删除"}
+        description="这本书会移到回收站，保留 30 天，期间可以恢复。阅读客户端将读不到这本书。"
+        confirmLabel={remove.isPending ? "删除中…" : "移到回收站"}
         confirmVariant="destructive"
         pending={remove.isPending}
         error={remove.isError ? describeError(remove.error) : null}

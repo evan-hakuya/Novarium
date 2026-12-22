@@ -18,6 +18,7 @@ import { createBackupRoutes } from "./backup";
 import { createBookRoutes, type BatchQuery } from "./books";
 import type { Db } from "./db";
 import { checkLoginBlock, clearLoginFailures, recordLoginFailure } from "./login-limit";
+import { createTrashRoutes } from "./trash";
 import { createMetadataRoutes } from "./metadata";
 import { createNoteIconRoutes, NOTE_ICON_BASE } from "./notes";
 import { COVER_BASE, createCoverRoutes, createImageRoutes, createSourceRoutes, IMAGE_BASE, IMPORT_BASE, SOURCE_BASE } from "./source";
@@ -111,6 +112,7 @@ export function createApi(getDeps: (c: { env: unknown }) => AppDeps) {
   api.use("/admin/*", requireOwner<Env>((c) => c.get("deps").ownerPassword));
   api.route("/admin", createBookRoutes());
   api.route("/admin", createMetadataRoutes());
+  api.route("/admin", createTrashRoutes());
   api.route("/admin", createTokenRoutes());
   api.route("/admin", createSettingsRoutes());
   api.route("/admin", createAiRoutes());

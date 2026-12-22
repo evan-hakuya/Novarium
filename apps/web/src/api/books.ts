@@ -179,6 +179,7 @@ export const uploadCover = (id: string, file: File) =>
 
 export const removeCover = (id: string) => request<{ ok: true }>(`/api/admin/books/${id}/cover`, { method: "DELETE" });
 
+/** 移到回收站。 */
 export const deleteBook = (id: string) => request<{ deleted: true }>(`/api/admin/books/${id}`, { method: "DELETE" });
 
 export interface NewBook {
@@ -211,7 +212,7 @@ export function randomId(): string {
   return `${hex.slice(0, 8)}-${hex.slice(8, 12)}-${hex.slice(12, 16)}-${hex.slice(16, 20)}-${hex.slice(20)}`;
 }
 
-/** 重新整理后保存为新版本：先上传正文，再提交章节索引；服务端随后切换当前版本并删除旧版本。 */
+/** 重新整理后保存为新版本：先上传正文，再提交章节索引；服务端随后切换当前版本，旧版本留作上一版。 */
 export async function saveNewVersion(
   bookId: string,
   draft: { text: Uint8Array; chapters: ChapterDraft[]; options: ProcessOptions },
@@ -297,6 +298,8 @@ const errorText: Record<string, string> = {
   too_large: "文件超过 100 MB，无法上传。",
   invalid_chapter_index: "章节索引没有通过服务端校验。",
   book_exists: "这本书已经存在。",
+  book_in_trash: "这本书在回收站里，请到回收站恢复。",
+  previous_changed: "上一版已经变化或到期，没有退回。请关闭后重新查看。",
   invalid_title: "书名不能为空，且不能超过 200 字。",
   invalid_author: "作者不能超过 100 字。",
   invalid_intro: "简介不能超过 5000 字。",

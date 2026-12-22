@@ -27,8 +27,8 @@ type RestoreState =
   | ({ kind: "failed"; reason: string } & Progress)
   | { kind: "error"; reason: string }
   | { kind: "done"; count: number; skipped: number; settings: boolean };
-/** 选好的备份：add 是要加入的书，skip 是已在书库中的本数。 */
-type Selected = { name: string; backup: OpenedBackup; add: { id: string; title: string }[]; skip: number };
+/** 选好的备份：add 是要加入的书，skip 是已在书库中的本数，trashed 是仍在回收站里的本数。 */
+type Selected = { name: string; backup: OpenedBackup; add: { id: string; title: string }[]; skip: number; trashed: number };
 
 const muted = "text-sm text-muted-foreground";
 const today = () => formatDateTime(new Date().toISOString()).slice(0, 10);
@@ -131,8 +131,11 @@ export function BackupCard({ onSettingsRestored }: { onSettingsRestored: (option
       const opened = await openBackup(file);
       const fresh = await queryClient.fetchQuery({ queryKey: backupQueryKey, queryFn: fetchBackupInfo, staleTime: 0 });
       const existing = new Set(fresh.books.map((b) => b.id));
-      const add = opened.manifest.books.filter((b) => !existing.has(b.id));
-      setSelected({ name: file.name, backup: opened, add, skip: opened.manifest.books.length - add.length });
+      const inTrash = new Set(fresh.trashed);
+      const all = opened.manifest.books;
+      const add = all.filter((b) => !existing.has(b.id) && !inTrash.has(b.id));
+      const trashed = all.filter((b) => inTrash.has(b.id)).length;
+      setSelected({ name: file.name, backup: opened, add, skip: all.length - add.length - trashed, trashed });
       setWithSettings(false);
       restoreJob.current = { next: 0, restored: 0, skipped: 0 };
       setRestore({ kind: "confirm" });
@@ -271,7 +274,7 @@ export function BackupCard({ onSettingsRestored }: { onSettingsRestored: (option
               <div className="flex flex-col gap-0.5">
                 <p className="text-sm font-medium break-all">{selected.name}</p>
                 <p className={muted}>
-                  备份于 {formatDateTime(selected.backup.manifest.createdAt)}，共 {selected.add.length + selected.skip} 本
+                  备份于 {formatDateTime(selected.backup.manifest.createdAt)}，共 {selected.backup.manifest.books.length} 本
                 </p>
               </div>
               {selected.add.length > 0 ? (
@@ -287,7 +290,12 @@ export function BackupCard({ onSettingsRestored }: { onSettingsRestored: (option
                   </ul>
                 </div>
               ) : (
-                <p className="text-sm">备份里的书都已在书库中，不需要恢复。</p>
+                <p className="text-sm">{selected.trashed > 0 ? "没有要加入的书。" : "备份里的书都已在书库中，不需要恢复。"}</p>
+              )}
+              {selected.trashed > 0 && (
+                <p className="text-sm">
+                  有 {selected.trashed} 本在<Link to="/trash" className="font-medium underline underline-offset-2">回收站</Link>里，请到那里恢复，这里会跳过。
+                </p>
               )}
               <div className="flex items-center gap-2 pointer-coarse:min-h-11">
                 <Checkbox id={settingsId} checked={withSettings} onCheckedChange={(on) => setWithSettings(on === true)} />

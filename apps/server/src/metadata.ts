@@ -1,9 +1,9 @@
 import { Hono } from "hono";
-import { eq, inArray } from "drizzle-orm";
+import { eq } from "drizzle-orm";
 import type { AppDeps } from "./app";
 import type { BatchQuery } from "./books";
-import { books, bookScrapeSources, bookTags, chapters, pendingUploads, versions } from "./db/schema";
-import { coverKey, currentOriginalKey, isUuid, versionTextKey } from "./storage/keys";
+import { books, bookTags, pendingUploads, type trashedBooks } from "./db/schema";
+import { coverKey } from "./storage/keys";
 
 type Env = { Variables: { deps: AppDeps } };
 
@@ -82,7 +82,7 @@ export async function deleteStaleFiles({ db, storage }: Pick<AppDeps, "db" | "st
   }
 }
 
-// 书的元数据（书名、作者、简介、标签、封面）与删除。挂在 /api/admin 下，受 session 保护。
+// 书的元数据（书名、作者、简介、标签、封面）。删除见 trash.ts。挂在 /api/admin 下，受 session 保护。
 export function createMetadataRoutes() {
   const app = new Hono<Env>();
 
@@ -178,39 +178,13 @@ export function createMetadataRoutes() {
 
   app.get("/books/:bookId/cover", (c) => serveCover(c.get("deps"), c.req.param("bookId")));
 
-  // 删除书：数据库记录在一个批次中删除，原稿、版本正文与封面随后删除。
-  app.delete("/books/:bookId", async (c) => {
-    const { db, batch } = c.get("deps");
-    const bookId = c.req.param("bookId");
-    if (!isUuid(bookId)) return c.json({ error: "not_found" }, 404);
-    const book = await db
-      .select({ id: books.id, originalKey: books.originalKey, coverKey: books.coverKey })
-      .from(books)
-      .where(eq(books.id, bookId))
-      .get();
-    if (!book) return c.json({ error: "not_found" }, 404);
-    const versionIds = (await db.select({ id: versions.id }).from(versions).where(eq(versions.bookId, bookId))).map((v) => v.id);
-    const stale = [currentOriginalKey(book), ...versionIds.map((v) => versionTextKey(bookId, v))];
-    if (book.coverKey) stale.push(book.coverKey);
-    const queries: BatchQuery[] = [
-      db.delete(books).where(eq(books.id, bookId)),
-      db.delete(bookTags).where(eq(bookTags.bookId, bookId)),
-      db.delete(bookScrapeSources).where(eq(bookScrapeSources.bookId, bookId)),
-      db.delete(versions).where(eq(versions.bookId, bookId)),
-      ...staleFileEntries(db, stale),
-    ];
-    if (versionIds.length > 0) queries.push(db.delete(chapters).where(inArray(chapters.versionId, versionIds)));
-    await batch(queries as [BatchQuery, ...BatchQuery[]]);
-    await deleteStaleFiles(c.get("deps"), stale);
-    return c.json({ deleted: true });
-  });
-
   return app;
 }
 
-/** 返回一本书的封面图片。 */
-export async function serveCover({ db, storage }: Pick<AppDeps, "db" | "storage">, bookId: string): Promise<Response> {
-  const book = await db.select({ coverKey: books.coverKey, coverType: books.coverType }).from(books).where(eq(books.id, bookId)).get();
+/** 返回一本书的封面图片；回收站里的书传 trashedBooks。 */
+export async function serveCover({ db, storage }: Pick<AppDeps, "db" | "storage">, bookId: string, table: typeof books | typeof trashedBooks = books): Promise<Response> {
+  const from = table as typeof books; // 两张表的书目列相同
+  const book = await db.select({ coverKey: from.coverKey, coverType: from.coverType }).from(from).where(eq(from.id, bookId)).get();
   if (!book?.coverKey) return Response.json({ error: "not_found" }, { status: 404 });
   const stream = await storage.get(book.coverKey);
   if (!stream) return Response.json({ error: "not_found" }, { status: 404 });
