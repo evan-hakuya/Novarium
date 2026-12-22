@@ -1,5 +1,6 @@
 import type { Context, Env, MiddlewareHandler } from "hono";
 import { deleteCookie, getCookie, setCookie } from "hono/cookie";
+import { publicOrigin } from "./tokens";
 
 // 所有者登录：密码来自部署时设置的 OWNER_PASSWORD，登录后发放签名 session cookie。
 // session 不落库：cookie 内容是到期时间加 HMAC 签名，签名密钥由 OWNER_PASSWORD 派生，
@@ -60,7 +61,8 @@ export function setSessionCookie(c: Context, value: string) {
   setCookie(c, SESSION_COOKIE, value, {
     httpOnly: true,
     sameSite: "Lax",
-    secure: new URL(c.req.url).protocol === "https:",
+    // 反向代理后面收到的是 HTTP，要看代理传来的协议。伪造这个请求头只影响发给伪造者自己的 cookie。
+    secure: publicOrigin(c).startsWith("https:"),
     path: "/",
     maxAge: SESSION_TTL_MS / 1000,
   });
