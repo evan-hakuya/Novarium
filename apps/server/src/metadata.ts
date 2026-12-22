@@ -1,5 +1,6 @@
 import { Hono } from "hono";
 import { eq, sql, type SQL } from "drizzle-orm";
+import { sniffImageType } from "@novarium/core/image-line";
 import type { AppDeps } from "./app";
 import type { BatchQuery } from "./books";
 import { books, bookTags, pendingUploads, type trashedBooks } from "./db/schema";
@@ -18,16 +19,6 @@ export const MAX_ALIASES = 20;
 export const MAX_ALIAS_LENGTH = 200;
 export const MAX_GENRE_LENGTH = 50;
 export const SERIAL_STATUSES = ["ongoing", "completed"] as const;
-
-/** 按文件头判断图片类型，不信任请求的 Content-Type。 */
-export function sniffImageType(bytes: Uint8Array): string | null {
-  const starts = (...sig: number[]) => sig.every((b, i) => bytes[i] === b);
-  if (starts(0xff, 0xd8, 0xff)) return "image/jpeg";
-  if (starts(0x89, 0x50, 0x4e, 0x47)) return "image/png";
-  if (starts(0x47, 0x49, 0x46, 0x38)) return "image/gif";
-  if (starts(0x52, 0x49, 0x46, 0x46) && String.fromCharCode(...bytes.subarray(8, 12)) === "WEBP") return "image/webp";
-  return null;
-}
 
 /** 校验并规范化标签：去首尾空白、去重、去空。 */
 export function parseTags(value: unknown): string[] | null {

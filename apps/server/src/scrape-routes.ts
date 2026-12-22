@@ -1,5 +1,6 @@
 import { Hono, type Context } from "hono";
 import { eq } from "drizzle-orm";
+import { sniffImageType } from "@novarium/core/image-line";
 import type { AppDeps } from "./app";
 import type { BatchQuery } from "./books";
 import { createDaoSearchSource, DAOSEARCH_USER_AGENT } from "./daosearch";
@@ -19,7 +20,6 @@ import {
   MAX_TAG_LENGTH,
   MAX_TAGS,
   MAX_TITLE_LENGTH,
-  sniffImageType,
   staleFileEntries,
 } from "./metadata";
 import { ScrapeError, type ScrapeCandidate, type ScrapedBook, type ScrapeSource, type ScrapeSourceId } from "./scrape";

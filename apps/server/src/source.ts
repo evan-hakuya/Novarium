@@ -1,6 +1,6 @@
 import { Hono } from "hono";
 import { desc, eq, inArray, or, sql } from "drizzle-orm";
-import { imageLinePath } from "@novarium/core/image-line";
+import { imageLinePath, sniffImageType } from "@novarium/core/image-line";
 import { ZipError } from "@novarium/core/zip";
 import { formatWordCount } from "@novarium/core/word-count";
 import type { AppDeps } from "./app";
@@ -8,7 +8,7 @@ import { readChapter } from "./books";
 import { bookTags, books, chapters, versions } from "./db/schema";
 import { readEpubEntry } from "./epub-image";
 import { exploreOptions, exploreQuery, legadoExploreKinds, legadoExploreUrl } from "./explore";
-import { serveCover, sniffImageType } from "./metadata";
+import { serveCover } from "./metadata";
 import { NOTE_LOGIN_UI, noteContentRule, notesForQysg, notesForSource } from "./notes";
 import { currentOriginalKey, isUuid } from "./storage/keys";
 import { publicOrigin } from "./tokens";
