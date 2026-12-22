@@ -74,7 +74,7 @@ function legadoClient(source: BookSource, fetchApi: (url: string, init?: Request
       return JSON.parse(result || "[]") as { title: string; url: string; type?: string; chars?: string[] }[];
     },
     /** 打开一个入口：执行地址里的 {{…}}。infoMap 是下拉框选中的值，原版阅读没有这个变量。 */
-    async explore(entryUrl: string, page = 1, infoMap?: Record<string, string>) {
+    async explore(entryUrl: string, page = 1, infoMap?: Record<string, string> | null) {
       const filled = entryUrl.replace(/\{\{(.*?)\}\}/g, (_, js: string) => String(new Function("page", "infoMap", `return ${js}`)(page, infoMap)));
       const url = new URL(filled, source.bookSourceUrl).toString();
       const res = await get(url);
@@ -225,7 +225,7 @@ describe("书源", () => {
       await tag(C, "公路");
       const client = legadoClient((await createToken("平板")).bookSource, app.fetchApi);
       const entries = await client.exploreEntries();
-      const open = async (title: string, page = 1, infoMap?: Record<string, string>) =>
+      const open = async (title: string, page = 1, infoMap?: Record<string, string> | null) =>
         (await client.explore(entries.find((e) => e.title === title && e.url)!.url, page, infoMap)).map((b) => b.name);
       return { client, entries, open };
     }
@@ -251,21 +251,24 @@ describe("书源", () => {
       expect(await open("短篇")).toEqual(["100%_纯净", "归藏试读"]);
 
       await set(C, { serialStatus: "ongoing" });
-      expect((await client.exploreEntries()).find((e) => e.title === "连载状态")!.chars).toEqual(["全部", "连载", "完结"]);
-      expect(await open("查看筛选结果")).toHaveLength(3);
+      const updated = await client.exploreEntries();
+      expect(updated.find((e) => e.title === "连载状态")!.chars).toEqual(["全部", "连载", "完结"]);
+      const byStatus = async (status: string) => (await client.explore(updated.find((e) => e.title === "查看筛选结果")!.url, 1, { 连载状态: status })).map((b) => b.name);
+      expect(await byStatus("连载")).toEqual(["长路"]);
+      expect(await byStatus("完结")).toEqual(["100%_纯净", "归藏试读"]);
     });
 
     it("筛选条件同时满足；书库里没有的值被忽略；没有 infoMap 的客户端列出全部", async () => {
       const { open } = await library();
-      const filter = (infoMap?: Record<string, string>, page = 1) => open("查看筛选结果", page, infoMap);
+      const filter = (infoMap?: Record<string, string> | null, page = 1) => open("查看筛选结果", page, infoMap);
       expect(await filter({ 分类: "都市", 标签: "全部", 字数: "全部", 排序: "最新" })).toEqual(["长路", "归藏试读"]);
       expect(await filter({ 分类: "都市", 标签: "试读 & 样章" })).toEqual(["归藏试读"]);
       expect(await filter({ 分类: "都市", 字数: "100–200 万" })).toEqual(["长路"]);
       expect(await filter({ 分类: "玄幻", 标签: "公路" })).toEqual([]);
-      expect(await filter({ 排序: "书名" })).toEqual(["长路", "归藏试读", "100%_纯净"].sort((a, b) => a.localeCompare(b, "zh-CN")));
-      expect(await filter({ 排序: "书名" }, 2)).toEqual([]);
+      expect(await filter({ 排序: "书名" })).toEqual(["100%_纯净", "归藏试读", "长路"]);
       expect(await filter({ 分类: "都市", 标签: "已删除的标签" })).toEqual(["长路", "归藏试读"]);
       expect(await filter()).toHaveLength(3);
+      expect(await filter(null)).toHaveLength(3);
     });
 
     it("取入口失败时没有入口，不把报错当成入口；空书库只有排序可选；旧书源的标签地址照样可用", async () => {
@@ -274,6 +277,7 @@ describe("书源", () => {
       expect(await client.exploreEntries('{"error":"unauthorized"}')).toEqual([]);
       expect((await client.explore(`/api/source/explore?tag=${encodeURIComponent("试读 & 样章")}&page={{page}}`)).map((b) => b.name)).toEqual(["归藏试读"]);
       expect(await client.explore("/api/source/explore?tag=&page={{page}}")).toHaveLength(3);
+      expect(await client.explore("/api/source/explore?words=constructor&status=constructor&page={{page}}")).toHaveLength(3);
 
       app = createTestApp();
       const empty = legadoClient((await createToken("空")).bookSource, app.fetchApi);
@@ -295,6 +299,9 @@ describe("书源", () => {
       expect(second).toHaveLength(1);
       expect(new Set([...first, ...second].map((b) => b.name)).size).toBe(21);
       expect(await client.explore(entry.url, 3)).toEqual([]);
+      const byTitle = await Promise.all([1, 2].map((page) => client.explore(`${entry.url}&sort=${encodeURIComponent("书名")}`, page)));
+      expect(byTitle.map((books) => books.length)).toEqual([20, 1]);
+      expect(new Set(byTitle.flat().map((b) => b.name)).size).toBe(21);
       const results = [...await client.search("长篇", 1), ...await client.search("长篇", 2)];
       expect(results.map((book) => book.name)).toEqual(Array.from({ length: 21 }, (_, i) => `长篇${i}`));
     });

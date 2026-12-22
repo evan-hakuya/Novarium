@@ -9,6 +9,7 @@ import { SOURCE_BASE } from "./source";
 export const EXPLORE_FILTERS = { genre: "分类", tag: "标签", words: "字数", status: "连载状态", sort: "排序" } as const;
 type FilterKey = keyof typeof EXPLORE_FILTERS;
 
+// shortcut: 名为「全部」的标签不能用下拉框筛选，真有人这样命名时再改用不会重名的写法
 const ALL = "全部";
 const SORTS = ["最新", "字数", "书名"];
 const STATUS: Record<string, string> = { 连载: "ongoing", 完结: "completed" };
@@ -55,8 +56,8 @@ export function legadoExploreKinds({ filters, common }: Awaited<ReturnType<typeo
     url: `${SOURCE_BASE}/explore?${query}&page={{page}}`,
     style: { layout_flexGrow: basis > 0 ? 1 : 0, layout_flexBasisPercent: basis },
   });
-  // 没有 infoMap 的客户端（原版阅读）得到空值，列出全部书
-  const chosen = (title: string) => `{{encodeURIComponent(typeof infoMap=='undefined'?'':String(infoMap['${title}']||''))}}`;
+  // 没有 infoMap 的客户端（原版阅读），或 App 重启后 infoMap 还是 null 时，得到空值，列出全部书
+  const chosen = (title: string) => `{{encodeURIComponent(typeof infoMap=='undefined'||!infoMap?'':String(infoMap['${title}']||''))}}`;
   return [
     ...QUICK_ENTRIES.map(([title, sort]) => link(title, `sort=${encodeURIComponent(sort)}`, 0.25)),
     ...filters.map(({ title, values }) => ({
@@ -87,8 +88,8 @@ export async function exploreQuery(db: AppDeps["db"], query: Record<string, stri
   const conditions: SQL[] = [];
   const tag = pick("tag");
   const genre = pick("genre");
-  const words = WORDS[pick("words")];
-  const status = STATUS[pick("status")];
+  const words = new Map(Object.entries(WORDS)).get(pick("words"));
+  const status = new Map(Object.entries(STATUS)).get(pick("status"));
   if (tag) conditions.push(sql`exists (select 1 from ${bookTags} where ${bookTags.bookId} = ${books.id} and ${bookTags.tag} = ${tag})`);
   if (genre) conditions.push(eq(books.genre, genre));
   if (words) conditions.push(gte(books.sourceWordCount, words[0]), lt(books.sourceWordCount, words[1]));
