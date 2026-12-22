@@ -3,7 +3,7 @@ import { eq, sql, type SQL } from "drizzle-orm";
 import type { AppDeps } from "./app";
 import type { BatchQuery } from "./books";
 import { books, bookTags, pendingUploads, type trashedBooks } from "./db/schema";
-import { guardedBatch } from "./db/guarded-batch";
+import { guardedBatch, StateChangedError } from "./db/guarded-batch";
 import { coverKey } from "./storage/keys";
 
 type Env = { Variables: { deps: AppDeps } };
@@ -163,7 +163,8 @@ export function createMetadataRoutes() {
       db.update(books).set({ coverKey: key, coverType: type, updatedAt: new Date() }).where(eq(books.id, bookId)),
       ...staleFileEntries(db, stale),
     ]).catch(async (error: unknown) => {
-      await storage.delete(key);
+      // 其他错误可能是提交成功、只是没收到回应，这时新封面已在使用，不能删。
+      if (error instanceof StateChangedError) await storage.delete(key);
       throw error;
     });
     await deleteStaleFiles(c.get("deps"), stale);

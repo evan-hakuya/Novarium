@@ -192,14 +192,14 @@ export interface NewBook {
   options: ProcessOptions;
 }
 
-/** 下载一本书的原稿，用于重新整理。 */
-export async function fetchOriginal(bookId: string): Promise<ArrayBuffer> {
+/** 下载一本书的原稿，用于重新整理。versionId 是读取原稿时的当前版本。 */
+export async function fetchOriginal(bookId: string): Promise<{ bytes: ArrayBuffer; versionId: string | undefined }> {
   const res = await fetch(`/api/admin/books/${bookId}/original`);
   if (!res.ok) {
     const body = (await res.json().catch(() => null)) as { error?: string } | null;
     throw new ApiError(res.status, body?.error ?? `http_${res.status}`);
   }
-  return res.arrayBuffer();
+  return { bytes: await res.arrayBuffer(), versionId: res.headers.get("x-version-id") ?? undefined };
 }
 
 /** 局域网 HTTP 仍可用 getRandomValues，按 UUID v4 设置版本和变体位。 */

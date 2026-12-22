@@ -240,11 +240,12 @@ export function createBookRoutes() {
   app.get("/books/:bookId/original", async (c) => {
     const bookId = c.req.param("bookId");
     const { db, storage } = c.get("deps");
-    const book = await db.select({ id: books.id, originalKey: books.originalKey }).from(books).where(eq(books.id, bookId)).get();
+    const book = await db.select({ id: books.id, originalKey: books.originalKey, versionId: books.currentVersionId }).from(books).where(eq(books.id, bookId)).get();
     if (!book) return c.json({ error: "not_found" }, 404);
     const stream = await storage.get(currentOriginalKey(book));
     if (!stream) return c.json({ error: "original_missing" }, 500);
-    return new Response(stream, { headers: { "content-type": "application/octet-stream" } });
+    // 和原稿键名一条语句读出：重新整理保存时用它核对原稿没有换过。
+    return new Response(stream, { headers: { "content-type": "application/octet-stream", "x-version-id": book.versionId } });
   });
 
   // 整理稿下载：按当前版本的章节索引把标题和正文拼成一份 TXT。

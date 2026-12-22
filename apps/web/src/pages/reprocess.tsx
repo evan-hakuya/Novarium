@@ -31,29 +31,27 @@ export function ReprocessPage() {
   const navigate = useNavigate();
   const detail = useQuery({ queryKey: ["books", bookId], queryFn: () => fetchBook(bookId) });
   const original = useQuery({ queryKey: ["books", bookId, "original"], queryFn: () => fetchOriginal(bookId), staleTime: Infinity, gcTime: 0 });
+  const manuscript = original.data?.bytes;
   const { options, preview, processing, error, setError, run, patchOptions } = useProcessPreview();
   const [saveStep, setSaveStep] = useState<string | null>(null);
   const [editing, setEditing] = useState(!!edit);
   // 手机上摘要行和「保存为新版本」固定在屏幕底部，和导入页的步骤栏一样（#249）。
   const barRef = useRef<HTMLDivElement>(null);
   useBarHeight(barRef, !!preview);
-  const rerun = useCallback((next: ProcessOptions) => original.data && void run(original.data, next), [original.data, run]);
-  const review = useAiReview({ bytes: original.data ?? null, preview, processing, onChangeOptions: rerun });
-  const images = useLocalImageSource(original.data);
+  const rerun = useCallback((next: ProcessOptions) => manuscript && void run(manuscript, next), [manuscript, run]);
+  const review = useAiReview({ bytes: manuscript ?? null, preview, processing, onChangeOptions: rerun });
+  const images = useLocalImageSource(manuscript);
   const pending = useMemo(
     () => (preview ? countPending(reviewNumbers(preview.version.chapters, preview.options)) : 0) + review.pendingCount,
     [preview, review.pendingCount],
   );
 
-  /** 原稿对应的版本。和原稿一起定下来：detail 会在后台刷新，内存里的原稿不会。 */
-  const baseVersion = useRef<string | undefined>(undefined);
   // 初始值为当前版本记录的整理选项（服务端已补齐早期版本缺少的字段）。
   useEffect(() => {
-    if (detail.data && original.data && !options) {
-      baseVersion.current ??= detail.data.version.id;
-      void run(original.data, detail.data.version.options);
+    if (detail.data && manuscript && !options) {
+      void run(manuscript, detail.data.version.options);
     }
-  }, [detail.data, original.data, options, run]);
+  }, [detail.data, manuscript, options, run]);
 
   // 整理选项（含手动修改与异常处理）与当前版本不同时，离开或刷新前先确认（#240）。保存成功后跳转不再拦截。
   const savedRef = useRef(false);
@@ -66,9 +64,9 @@ export function ReprocessPage() {
   const blocker = useBlocker({ shouldBlockFn: shouldBlockLeave, enableBeforeUnload: shouldBlockLeave, disabled: !unsaved, withResolver: true });
 
   async function useLibraryFilterWords() {
-    if (!options || !original.data) return;
+    if (!options || !manuscript) return;
     const defaults = await queryClient.fetchQuery({ queryKey: processOptionsQueryKey, queryFn: fetchDefaultProcessOptions });
-    void run(original.data, { ...options, filterWords: defaults.filterWords, filterMaxLineLength: defaults.filterMaxLineLength });
+    void run(manuscript, { ...options, filterWords: defaults.filterWords, filterMaxLineLength: defaults.filterMaxLineLength });
   }
 
   async function onSave() {
@@ -80,7 +78,8 @@ export function ReprocessPage() {
         { text: preview.version.text, chapters: preview.version.chapters, options: preview.options },
         (step) => setSaveStep(stepText[step]),
         undefined,
-        baseVersion.current,
+        // 取自原稿的回应，不用 detail：它会在后台刷新，内存里的原稿不会。
+        original.data?.versionId,
       );
       savedRef.current = true;
       await review.clearCache();
@@ -96,7 +95,7 @@ export function ReprocessPage() {
   }
 
   const loadError = detail.error ?? original.error;
-  if (loadError || !detail.data || !original.data || !options) {
+  if (loadError || !detail.data || !manuscript || !options) {
     return (
       <div className="flex flex-col gap-4">
         <h1 className="font-heading text-3xl font-semibold tracking-tight">重新整理</h1>
@@ -142,20 +141,20 @@ export function ReprocessPage() {
       </Link>
       <h1 className="font-heading text-3xl font-semibold tracking-tight">重新整理</h1>
       <p className="text-sm text-muted-foreground">
-        从原稿 {current.book.originalName} 按下面的整理选项重新整理。保存后新版本成为当前版本，旧版本被删除，原稿不变。
+        从原稿 {current.book.originalName} 按下面的整理选项重新整理。保存后新版本成为当前版本，旧版本保留 30 天，可以退回，原稿不变。
       </p>
 
       {/* 编辑时整理选项收起，编辑区直接出现在首屏（#241、#243）。 */}
       {/* 手机上编辑时整理选项整行隐藏，给正文腾地方（#249）。 */}
       {version?.epub && (
         <div className={editing ? "max-md:hidden" : undefined}>
-          <ChapterSourceRow epub={version.epub} options={options} onChange={(next) => void run(original.data, next)} disabled={saving} />
+          <ChapterSourceRow epub={version.epub} options={options} onChange={(next) => void run(manuscript, next)} disabled={saving} />
         </div>
       )}
       <div className={editing ? "max-md:hidden" : undefined}>
         <OptionsPanel
           options={options}
-          onChange={(next) => void run(original.data, next)}
+          onChange={(next) => void run(manuscript, next)}
           disabled={saving}
           open={!editing}
           byToc={version?.epub?.byToc}
@@ -170,7 +169,7 @@ export function ReprocessPage() {
 
       {/* 固定一行高度：整理开始和结束时下面的预览不上下跳。 */}
       <p className="min-h-5 text-sm text-muted-foreground">{saveStep ?? (processing ? "整理中…" : "")}</p>
-      {error && <p className="whitespace-pre-wrap text-sm text-destructive">{error}</p>}
+      {error && <p role="alert" className="whitespace-pre-wrap text-sm text-destructive">{error}</p>}
 
       {version && (
         <>
@@ -197,7 +196,7 @@ export function ReprocessPage() {
             <PreviewBrowser
               version={version}
               options={preview.options}
-              onChangeOptions={(next) => void run(original.data, next)}
+              onChangeOptions={(next) => void run(manuscript, next)}
               onPatchOptions={patchOptions}
               aiItems={review.items}
               aiAvailable={review.available}

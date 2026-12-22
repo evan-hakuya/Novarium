@@ -5,7 +5,7 @@ import type { BatchQuery } from "./books";
 import { createDaoSearchSource, DAOSEARCH_USER_AGENT } from "./daosearch";
 import { books, bookScrapeSources, bookTags, settings } from "./db/schema";
 import { createTuishujunSource, createYpshuoSource, FREE_SOURCE_TIMEOUT_MS, hedgedFetch } from "./free-sources";
-import { guardedBatch } from "./db/guarded-batch";
+import { guardedBatch, StateChangedError } from "./db/guarded-batch";
 import {
   deleteStaleFiles,
   getTags,
@@ -577,7 +577,8 @@ export function createScrapeRoutes() {
     }
     // 读取刮削源和下载封面要几秒，期间书可能进了回收站或换了封面。
     await guardedBatch(deps, hasCover(bookId, current.coverKey), [db.update(books).set(set).where(eq(books.id, bookId)), ...queries]).catch(async (error: unknown) => {
-      if (set.coverKey) await deps.storage.delete(set.coverKey);
+      // 其他错误可能是提交成功、只是没收到回应，这时新封面已在使用，不能删。
+      if (set.coverKey && error instanceof StateChangedError) await deps.storage.delete(set.coverKey);
       throw error;
     });
     await deleteStaleFiles(deps, stale);

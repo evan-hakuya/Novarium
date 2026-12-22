@@ -220,6 +220,7 @@ describe("两个请求交错", () => {
   it("整理期间换过版本：不保存，两份原稿都还在", async () => {
     const v1 = await current();
     const v2 = await save(["二"], "新原稿");
+    expect((await call(`/books/${ID}/original`)).headers.get("x-version-id")).toBe(v2);
     await rollback(v1);
     const res = await commit(await draft({ baseVersionId: v2 }));
     expect([res.status, await res.json()]).toEqual([409, { error: "book_changed" }]);
@@ -271,6 +272,17 @@ describe("两个请求交错", () => {
     interrupt(() => call(`/books/${ID}`, "DELETE"));
     expect((await call(`/books/${ID}/cover`, "PUT", PNG)).status).toBe(409);
     expect(await files()).toEqual(before);
+  });
+
+  it("换封面已经提交、只是没收到回应：新封面不删", async () => {
+    const { batch } = app.deps;
+    app.deps.batch = async (queries) => {
+      app.deps.batch = batch;
+      await batch(queries);
+      throw new Error("Network connection lost");
+    };
+    expect((await call(`/books/${ID}/cover`, "PUT", PNG)).status).toBe(500);
+    expect((await call(`/books/${ID}/cover`)).status).toBe(200);
   });
 
   it("到期清理与保存：刚换下的版本仍可退回", async () => {
