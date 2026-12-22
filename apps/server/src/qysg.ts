@@ -15,6 +15,7 @@ export function qysgHtml(origin: string, token: string) {
 <script>
 (() => {
   const { origin, base, token, filterTitles, quick, styles, icons, panel } = ${config};
+  const EXPIRED = "归藏访问令牌已失效";
   const native = (...args) => window.flutter_inappwebview.callHandler(...args);
   async function read(url) {
     const target = new URL(url);
@@ -22,7 +23,7 @@ export function qysgHtml(origin: string, token: string) {
     target.searchParams.set("format", "qysg");
     const headers = JSON.stringify({ Authorization: "Bearer " + token });
     const response = await native("http", "get", target.href, "", headers, false, "");
-    if (response?.statusCode === 401) throw new Error("归藏访问令牌已失效");
+    if (response?.statusCode === 401) throw new Error(EXPIRED);
     if (response?.statusCode !== 200) throw new Error("读取归藏书库失败");
     return typeof response.data === "string" ? JSON.parse(response.data) : response.data;
   }
@@ -41,10 +42,18 @@ export function qysgHtml(origin: string, token: string) {
   window.search = (key, page) => list(base + "/search?q=" + encodeURIComponent(key), page);
   // 整行（width 3）的条目在 App 里是分组标签，后面的条目归到这一组。下拉框选中的值由 App 写进 cache，键是 title。
   window.getfinds = async () => {
-    const { filters, common } = await read(base + "/explore-entries");
     // App 只给地址里带 page 字样的入口翻页
     const link = (title, query, width) => ({ title, url: base + "/explore?" + query + "&paged=1", type: 0, width });
     const group = title => ({ title, url: "", js: "", type: 0, width: 3 });
+    const library = [group("书库"), ...quick.map(([title, sort]) => link(title, "sort=" + encodeURIComponent(sort), 0))];
+    let entries;
+    try { entries = await read(base + "/explore-entries"); }
+    catch (error) {
+      // 抛错会让发现页整页空白。App 不显示没有条目的分组，按钮又收在筛选面板里，所以提示写成普通入口，地址同第一个快捷入口。
+      const [title, hint] = error?.message === EXPIRED ? ["令牌已失效", "请重新导入书源"] : ["连接失败", "请点右上角刷新"];
+      return JSON.stringify([group(title), { ...library[1], title: hint }, ...library]);
+    }
+    const { filters, common } = entries;
     const selects = await Promise.all(filters.map(async ({ title, values }) => {
       const saved = await native("cache.get", title);
       return {
@@ -53,7 +62,7 @@ export function qysgHtml(origin: string, token: string) {
       };
     }));
     return JSON.stringify([
-      group("书库"), ...quick.map(([title, sort]) => link(title, "sort=" + encodeURIComponent(sort), 0)),
+      ...library,
       ...(common.length ? [group("常用标签"), ...common.map(tag => link(tag, "tag=" + encodeURIComponent(tag), 0))] : []),
       link("筛选结果", "filter=1", 3), ...selects
     ]);
