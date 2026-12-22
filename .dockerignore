@@ -4,4 +4,4 @@
 data
 .git
 .dev.vars
-.scratch
+**/.scratch
