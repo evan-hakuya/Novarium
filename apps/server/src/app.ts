@@ -14,6 +14,7 @@ import {
   setSessionCookie,
   verifyPassword,
 } from "./auth";
+import { createBackupRoutes } from "./backup";
 import { createBookRoutes, type BatchQuery } from "./books";
 import type { Db } from "./db";
 import { checkLoginBlock, clearLoginFailures, recordLoginFailure } from "./login-limit";
@@ -117,6 +118,7 @@ export function createApi(getDeps: (c: { env: unknown }) => AppDeps) {
   api.route("/admin", createAiLineRoutes());
   api.route("/admin", createScrapeRoutes());
   api.route("/admin", createUsageRoutes());
+  api.route("/admin", createBackupRoutes());
 
   // 阅读客户端用的书源 API，凭访问令牌访问。
   const sourcePath = SOURCE_BASE.slice("/api".length);

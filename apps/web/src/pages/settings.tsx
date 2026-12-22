@@ -4,6 +4,7 @@ import type { ProcessOptions } from "@novarium/core";
 import { describeError } from "@/api/books";
 import { fetchDefaultProcessOptions, processOptionsQueryKey, saveDefaultProcessOptions } from "@/api/settings";
 import { AiSettingsCard } from "@/components/ai-settings-card";
+import { BackupCard } from "@/components/backup-card";
 import { CleaningStepsForm, STEPS } from "@/components/process-options-form";
 import { ScrapeSettingsCard } from "@/components/scrape-settings-card";
 import { UsageCard } from "@/components/usage-card";
@@ -53,7 +54,8 @@ export function SettingsPage() {
     },
   });
 
-  if (saved.isError || !draft) {
+  // 读到过一次就一直显示表单：后台刷新失败时不能卸载正在备份的卡片。
+  if (!draft) {
     return (
       <div className="flex flex-col gap-6">
         <h1 className="font-heading text-3xl font-semibold tracking-tight">设置</h1>
@@ -170,6 +172,15 @@ export function SettingsPage() {
       </Card>
       <AiSettingsCard />
       <ScrapeSettingsCard />
+      <BackupCard
+        onSettingsRestored={(options) => {
+          queryClient.setQueryData(processOptionsQueryKey, options);
+          setDraft(options);
+          setWordsText(options.filterWords.join("\n"));
+          setStepsDone(false);
+          setFilterDone(false);
+        }}
+      />
       <UsageCard />
     </div>
   );

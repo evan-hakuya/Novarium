@@ -58,7 +58,7 @@ echo "OWNER_PASSWORD=$(openssl rand -base64 24)" > .env
 docker compose up -d
 ```
 
-打开 `http://<主机>:8080`，用 `.env` 中的密码登录。容器启动时自动执行数据库迁移。数据都在 `./data` 中，备份这个目录即可。
+打开 `http://<主机>:8080`，用 `.env` 中的密码登录。容器启动时自动执行数据库迁移。数据都在 `./data` 中。
 
 升级：`docker compose pull && docker compose up -d`。
 
@@ -66,6 +66,12 @@ docker compose up -d
 
 - 代理需要传递 `X-Forwarded-Proto` 与 `X-Forwarded-Host`，书源中的地址才会是外部地址。
 - 设置环境变量 `TRUST_PROXY=true`，并让代理把客户端地址追加到 `X-Forwarded-For`。登录失败次数按来源 IP 限制；不设置时，所有请求都算作代理的 IP。没有反向代理时不要设置，否则客户端可以伪造来源 IP。
+
+## 备份与恢复
+
+在设置页的「备份与恢复」下载整个书库的 zip，或选择 zip 恢复。Cloudflare 与 Docker 用同一种文件，可以用它在两种部署之间搬家。zip 不含密码、密钥与访问令牌，恢复到新部署后要重新创建访问令牌并导入书源。
+
+Docker 部署也可以直接备份 `./data` 目录。
 
 ## AI 复核（可选）
 

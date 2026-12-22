@@ -200,7 +200,7 @@ export function createBookRoutes() {
     const bookId = c.req.param("bookId");
     // 一条语句取书与当前版本，切换版本时不会读到新旧混合的数据。
     const row = await db
-      .select({ book: books, version: { id: versions.id, options: versions.options, createdAt: versions.createdAt } })
+      .select({ book: books, version: { id: versions.id, options: versions.options, textSize: versions.textSize, createdAt: versions.createdAt } })
       .from(books)
       .innerJoin(versions, eq(versions.id, books.currentVersionId))
       .where(eq(books.id, bookId))
@@ -211,6 +211,7 @@ export function createBookRoutes() {
         order: chapters.ord,
         title: chapters.title,
         number: chapters.number,
+        byteOffset: chapters.byteOffset,
         byteLength: chapters.byteLength,
         volume: chapters.volume,
         notice: chapters.notice,
@@ -389,7 +390,7 @@ interface CreateBookBody {
   chapters?: unknown;
 }
 
-interface IndexEntry {
+export interface IndexEntry {
   order: number;
   title: string;
   number: number | null;
@@ -403,7 +404,7 @@ export type BatchQuery = BatchItem<"sqlite">;
 
 // 用 json_each 一条语句写入全部章节，避免逐行插入撞上 D1 的参数与查询次数上限。
 // 列顺序必须与 chapters 表定义一致。
-function insertChapters(db: AppDeps["db"], versionId: string, index: IndexEntry[]) {
+export function insertChapters(db: AppDeps["db"], versionId: string, index: IndexEntry[]) {
   return db.insert(chapters).select(sql`
     select ${versionId},
            json_extract(value, '$.order'),
@@ -453,14 +454,14 @@ export async function readChapter(
   return "text_missing";
 }
 
-async function bookExists(db: AppDeps["db"], id: string) {
+export async function bookExists(db: AppDeps["db"], id: string) {
   return !!(await db.select({ id: books.id }).from(books).where(eq(books.id, id)).get());
 }
 
-async function storeUpload(c: import("hono").Context<Env>, key: string) {
+export async function storeUpload(c: import("hono").Context<Env>, key: string, maxBytes = MAX_UPLOAD_BYTES) {
   const length = Number(c.req.header("content-length"));
   if (!Number.isSafeInteger(length) || length <= 0) return c.json({ error: "content_length_required" }, 411);
-  if (length > MAX_UPLOAD_BYTES) return c.json({ error: "too_large", maxBytes: MAX_UPLOAD_BYTES }, 413);
+  if (length > maxBytes) return c.json({ error: "too_large", maxBytes }, 413);
   const body = c.req.raw.body;
   if (!body) return c.json({ error: "empty_body" }, 400);
   const { db, storage } = c.get("deps");

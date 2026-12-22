@@ -1,5 +1,6 @@
-// 只读 zip：解析末尾文件目录、解压单个条目。按字节进、按字节出，服务端用 Range 读取时复用（ADR 0010）。
-// 不支持 ZIP64：上传上限 100 MB 碰不到它的界限。
+// zip 的读取与写入。读取：解析末尾文件目录、解压单个条目，按字节进、按字节出，服务端用 Range 读取时复用（ADR 0010）。
+// 写入：逐个加入条目，给备份用（ADR 0012）。
+// shortcut: 不支持 ZIP64，zip 最大 4 GB、65,534 个条目；书库大到要分批备份仍不够用时再支持。
 
 export type ZipEntry = {
   name: string;
@@ -7,6 +8,7 @@ export type ZipEntry = {
   method: number;
   compressedSize: number;
   size: number;
+  crc: number;
   /** 本地文件头在 zip 中的偏移 */
   localOffset: number;
 };
@@ -50,6 +52,7 @@ export function parseCentralDirectory(bytes: Uint8Array): ZipEntry[] {
       // shortcut: 条目名一律按 UTF-8 解码，不处理旧的 CP437 名；EPUB 的条目名基本是 ASCII 或 UTF-8。
       name: utf8.decode(bytes.subarray(i + 46, i + 46 + nameLength)),
       method: v.getUint16(i + 10, true),
+      crc: v.getUint32(i + 16, true),
       compressedSize: v.getUint32(i + 20, true),
       size: v.getUint32(i + 24, true),
       localOffset: v.getUint32(i + 42, true),
@@ -122,6 +125,75 @@ export function openZip(bytes: Uint8Array) {
       const start = entry.localOffset + localHeaderLength(bytes.subarray(entry.localOffset, entry.localOffset + LOCAL_HEADER_SIZE));
       if (start + entry.compressedSize > bytes.length) throw new ZipError("zip 文件不完整");
       return inflateEntry(entry, bytes.subarray(start, start + entry.compressedSize));
+    },
+  };
+}
+
+const CRC_TABLE = Uint32Array.from({ length: 256 }, (_, n) => {
+  for (let k = 0; k < 8; k++) n = n & 1 ? 0xedb88320 ^ (n >>> 1) : n >>> 1;
+  return n;
+});
+
+export function crc32(bytes: Uint8Array): number {
+  let crc = 0xffffffff;
+  for (let i = 0; i < bytes.length; i++) crc = CRC_TABLE[(crc ^ bytes[i]!) & 0xff]! ^ (crc >>> 8);
+  return (crc ^ 0xffffffff) >>> 0;
+}
+
+async function deflate(data: Uint8Array): Promise<Uint8Array> {
+  const stream = new Blob([data as Uint8Array<ArrayBuffer>]).stream().pipeThrough(new CompressionStream("deflate-raw"));
+  return new Uint8Array(await new Response(stream).arrayBuffer());
+}
+
+/** 逐个写入条目。add 与 finish 返回要依次接到文件末尾的字节，调用方自己保存，写过的内容不留在内存里。 */
+export function createZipWriter() {
+  const encoder = new TextEncoder();
+  const directory: Uint8Array[] = [];
+  let offset = 0;
+  let directorySize = 0;
+  return {
+    async add(name: string, data: Uint8Array): Promise<Uint8Array[]> {
+      const packed = await deflate(data);
+      // EPUB 与图片本来就压缩过，再压缩变大时原样存放。
+      const method = packed.length < data.length ? 8 : 0;
+      const body = method ? packed : data;
+      const nameBytes = encoder.encode(name);
+      const local = new Uint8Array(LOCAL_HEADER_SIZE + nameBytes.length);
+      if (offset + local.length + body.length > 0xffffffff || directory.length >= 0xfffe) throw new ZipError("zip 超过 4 GB");
+      // 本地文件头与文件目录中相同的一段：版本、UTF-8 标志、压缩方式、时间（1980-01-01）、校验和、大小、名称长度。
+      const common = new Uint8Array(26);
+      const v = view(common);
+      v.setUint16(0, 20, true);
+      v.setUint16(2, 0x800, true);
+      v.setUint16(4, method, true);
+      v.setUint16(8, 0x21, true);
+      v.setUint32(10, crc32(data), true);
+      v.setUint32(14, body.length, true);
+      v.setUint32(18, data.length, true);
+      v.setUint16(22, nameBytes.length, true);
+      view(local).setUint32(0, LOCAL_SIGNATURE, true);
+      local.set(common, 4);
+      local.set(nameBytes, LOCAL_HEADER_SIZE);
+      const entry = new Uint8Array(46 + nameBytes.length);
+      view(entry).setUint32(0, CENTRAL_SIGNATURE, true);
+      view(entry).setUint16(4, 20, true);
+      entry.set(common, 6);
+      view(entry).setUint32(42, offset, true);
+      entry.set(nameBytes, 46);
+      directory.push(entry);
+      directorySize += entry.length;
+      offset += local.length + body.length;
+      return [local, body];
+    },
+    finish(): Uint8Array[] {
+      const end = new Uint8Array(22);
+      const v = view(end);
+      v.setUint32(0, EOCD_SIGNATURE, true);
+      v.setUint16(8, directory.length, true);
+      v.setUint16(10, directory.length, true);
+      v.setUint32(12, directorySize, true);
+      v.setUint32(16, offset, true);
+      return [...directory, end];
     },
   };
 }
