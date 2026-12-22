@@ -219,6 +219,8 @@ export async function saveNewVersion(
   onStep?: (step: "original" | "text" | "index") => void,
   /** 同时替换原稿：把重复导入的原稿作为这本书的新版本。 */
   original?: File,
+  /** 整理所用原稿对应的版本；保存时已不是当前版本则不保存。 */
+  baseVersionId?: string,
 ) {
   const versionId = randomId();
   let replacement: { uploadId: string; name: string } | undefined;
@@ -237,7 +239,7 @@ export async function saveNewVersion(
   await request(`/api/admin/books/${bookId}/versions`, {
     method: "POST",
     headers: { "content-type": "application/json" },
-    body: JSON.stringify({ versionId, options: draft.options, chapters: draft.chapters, original: replacement }),
+    body: JSON.stringify({ versionId, options: draft.options, chapters: draft.chapters, original: replacement, baseVersionId }),
   });
   return versionId;
 }
@@ -299,6 +301,8 @@ const errorText: Record<string, string> = {
   invalid_chapter_index: "章节索引没有通过服务端校验。",
   book_exists: "这本书已经存在。",
   book_in_trash: "这本书在回收站里，请到回收站恢复。",
+  book_changed: "这本书刚在别的页面改过，没有保存。请刷新页面后再试。",
+  upgrading: "归藏正在升级，请过一分钟再试。",
   previous_changed: "上一版已经变化或到期，没有退回。请关闭后重新查看。",
   invalid_title: "书名不能为空，且不能超过 200 字。",
   invalid_author: "作者不能超过 100 字。",

@@ -190,3 +190,116 @@ describe("退回上一版", () => {
     }
   });
 });
+
+describe("两个请求交错", () => {
+  /** 下一次提交批次之前，先让另一个请求完整执行：被打断的请求手里是过时的状态。 */
+  function interrupt(other: () => Promise<unknown>) {
+    const { batch } = app.deps;
+    app.deps.batch = async (queries) => {
+      app.deps.batch = batch;
+      await other();
+      return batch(queries);
+    };
+  }
+  const current = async () => (await json<Detail>(`/books/${ID}`)).version.id;
+  const rollback = (versionId: string) => call(`/books/${ID}/previous`, "POST", { versionId });
+  /** 上传好正文，返回提交新版本的请求体。 */
+  async function draft(extra: object = {}) {
+    const versionId = crypto.randomUUID();
+    await call(`/books/${ID}/versions/${versionId}/text`, "PUT", enc.encode("丙"));
+    return { versionId, options: DEFAULT_PROCESS_OPTIONS, chapters: [{ order: 0, title: "交错", number: 1, byteOffset: 0, byteLength: 3 }], ...extra };
+  }
+  const commit = (body: object) => call(`/books/${ID}/versions`, "POST", body);
+  /** 当前版本的原稿与每一章都读得到。 */
+  async function expectReadable() {
+    const { chapters } = await json<Detail>(`/books/${ID}`);
+    expect((await call(`/books/${ID}/original`)).status).toBe(200);
+    for (const [i] of chapters.entries()) expect((await call(`/books/${ID}/chapters/${i}`)).status).toBe(200);
+  }
+
+  it("整理期间换过版本：不保存，两份原稿都还在", async () => {
+    const v1 = await current();
+    const v2 = await save(["二"], "新原稿");
+    await rollback(v1);
+    const res = await commit(await draft({ baseVersionId: v2 }));
+    expect([res.status, await res.json()]).toEqual([409, { error: "book_changed" }]);
+    expect((await rollback(v2)).status).toBe(200);
+    expect(await (await call(`/books/${ID}/original`)).text()).toBe("新原稿");
+    expect((await commit(await draft({ baseVersionId: v2 }))).status).toBe(201);
+  });
+
+  it("保存与退回", async () => {
+    const v1 = await current();
+    const v2 = await save(["二"], "新原稿");
+    const saving = await draft();
+    interrupt(() => rollback(v1));
+    expect((await commit(saving)).status).toBe(409);
+    expect(await current()).toBe(v1);
+    await expectReadable();
+    const other = await draft();
+    interrupt(() => commit(other));
+    expect((await rollback(v2)).status).toBe(409);
+    expect(await current()).toBe(other.versionId);
+    await expectReadable();
+  });
+
+  it("保存与删除：书在回收站里保持原样", async () => {
+    const v1 = await current();
+    const saving = await draft();
+    interrupt(() => call(`/books/${ID}`, "DELETE"));
+    expect((await commit(saving)).status).toBe(409);
+    await call(`/trash/${ID}/restore`, "POST");
+    expect(await current()).toBe(v1);
+    expect(await json(`/books/${ID}/previous`)).toEqual({ previous: null });
+    await expectReadable();
+  });
+
+  it("彻底删除与恢复：先完成的有效", async () => {
+    await call(`/books/${ID}`, "DELETE");
+    interrupt(() => call(`/trash/${ID}/restore`, "POST"));
+    expect((await call(`/trash/${ID}`, "DELETE")).status).toBe(409);
+    await expectReadable();
+    await call(`/books/${ID}`, "DELETE");
+    interrupt(() => call(`/trash/${ID}`, "DELETE"));
+    expect((await call(`/trash/${ID}/restore`, "POST")).status).toBe(409);
+    expect(await files()).toEqual([]);
+  });
+
+  it("换封面与删除：旧封面保留，新封面不留下", async () => {
+    await call(`/books/${ID}/cover`, "PUT", PNG);
+    const before = await files();
+    interrupt(() => call(`/books/${ID}`, "DELETE"));
+    expect((await call(`/books/${ID}/cover`, "PUT", PNG)).status).toBe(409);
+    expect(await files()).toEqual(before);
+  });
+
+  it("到期清理与保存：刚换下的版本仍可退回", async () => {
+    await save(["二"]);
+    await app.deps.db.update(schema.previousVersions).set({ savedAt: new Date(Date.now() - RETENTION_MS - 2 * HOUR) });
+    const v2 = await current();
+    const saving = await draft();
+    interrupt(() => commit(saving));
+    await cleanupExpired(app.deps);
+    expect(await json(`/books/${ID}/previous`)).toMatchObject({ previous: { versionId: v2 } });
+    expect((await rollback(v2)).status).toBe(200);
+    await expectReadable();
+  });
+
+  it("回收站里的 ID 不能用来新建书；到期后备份不再提示它在回收站，恢复时先彻底删除旧的", async () => {
+    await call(`/books/${ID}`, "DELETE");
+    expect((await call(`/books/${ID}/original`, "PUT", PNG)).status).toBe(409);
+    expect((await commitNew()).status).toBe(409);
+    await app.deps.db.update(schema.trashedBooks).set({ deletedAt: new Date(Date.now() - RETENTION_MS - 1) });
+    expect(await json("/backup")).toMatchObject({ trashed: [] });
+    expect((await call(`/books/${ID}/restore/original/${OTHER}`, "PUT", PNG)).status).toBe(201);
+    expect(await rowCounts()).toMatchObject([0, 0, 0, 0, 0, 0, 0, expect.any(Number)]);
+  });
+  const commitNew = () => call("/books", "POST", { id: ID, versionId: OTHER, title: "x", originalName: "x.txt", options: DEFAULT_PROCESS_OPTIONS, chapters: [] });
+
+  it("迁移还没执行时提示正在升级，不改动书", async () => {
+    app.deps.db.run("drop table previous_versions");
+    const res = await commit(await draft());
+    expect([res.status, await res.json()]).toEqual([503, { error: "upgrading" }]);
+    await expectReadable();
+  });
+});

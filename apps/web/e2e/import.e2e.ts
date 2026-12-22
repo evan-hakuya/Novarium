@@ -2860,5 +2860,13 @@ test("rolls back to the previous version and forward again (#398)", async ({ pag
   await dialog.getByRole("button", { name: "取消" }).click();
   await expect(page.getByText("1 章 · 原稿")).toBeVisible();
   await expect(page.getByText("全部正文")).toBeVisible();
+
+  // 重新整理页打开期间，另一个页面退回了版本：不保存，说明原因。
+  await page.getByRole("link", { name: "重新整理", exact: true }).click();
+  const save = page.getByRole("button", { name: "保存为新版本" }).first();
+  await expect(save).toBeEnabled({ timeout: 60_000 });
+  await page.request.post(`/api/admin/books/${id}/previous`, { data: { versionId: version.id } });
+  await save.click();
+  await expect(page.getByRole("alert")).toContainText("这本书刚在别的页面改过，没有保存");
   await page.request.delete(`/api/admin/books/${id}`);
 });

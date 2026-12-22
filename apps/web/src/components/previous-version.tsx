@@ -24,7 +24,8 @@ export function PreviousVersionLine({ data, onRolledBack }: { data: BookDetail; 
     // 上一版已经变了（例如在别的页面保存过）：重新读取，关掉后能看到新的。
     onError: () => void queryClient.invalidateQueries({ queryKey: ["books", book.id] }),
   });
-  if (!previous.data) return null;
+  // 对话框开着时上一版到期或变化：对话框留着显示原因。
+  if (!previous.data && !target) return null;
   const close = () => !rollback.isPending && setTarget(null);
   const volumes = (n: number) => (n ? `${n} 卷` : "没有");
   const rows: [label: string, now: string, before: string][] = target
@@ -38,6 +39,7 @@ export function PreviousVersionLine({ data, onRolledBack }: { data: BookDetail; 
     : [];
   return (
     <>
+      {previous.data && (
       <p className="mt-1 flex w-fit flex-wrap items-center gap-x-2 text-xs text-muted-foreground">
         <span>
           整理于 {formatDateTime(version.createdAt)}，上一版保留到 {formatDateTime(previous.data.expiresAt).slice(0, 10)}
@@ -48,12 +50,13 @@ export function PreviousVersionLine({ data, onRolledBack }: { data: BookDetail; 
           className="h-auto px-0 pointer-coarse:min-h-11"
           onClick={() => {
             rollback.reset();
-            setTarget(previous.data);
+            setTarget(previous.data!);
           }}
         >
           退回上一版
         </Button>
       </p>
+      )}
       <Dialog open={target !== null} onOpenChange={(open) => !open && close()}>
         <DialogContent className="max-w-lg" dismissible={!rollback.isPending}>
           <DialogTitle>退回上一版？</DialogTitle>

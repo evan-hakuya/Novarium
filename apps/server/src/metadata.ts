@@ -1,8 +1,9 @@
 import { Hono } from "hono";
-import { eq } from "drizzle-orm";
+import { eq, sql, type SQL } from "drizzle-orm";
 import type { AppDeps } from "./app";
 import type { BatchQuery } from "./books";
 import { books, bookTags, pendingUploads, type trashedBooks } from "./db/schema";
+import { guardedBatch } from "./db/guarded-batch";
 import { coverKey } from "./storage/keys";
 
 type Env = { Variables: { deps: AppDeps } };
@@ -82,6 +83,10 @@ export async function deleteStaleFiles({ db, storage }: Pick<AppDeps, "db" | "st
   }
 }
 
+/** 用于 guardedBatch：书在书库中，封面仍是读到的那个。 */
+export const hasCover = (bookId: string, key: string | null): SQL =>
+  sql`exists (select 1 from ${books} where ${books.id} = ${bookId} and ${books.coverKey} is ${key})`;
+
 // 书的元数据（书名、作者、简介、标签、封面）。删除见 trash.ts。挂在 /api/admin 下，受 session 保护。
 export function createMetadataRoutes() {
   const app = new Hono<Env>();
@@ -140,7 +145,7 @@ export function createMetadataRoutes() {
   });
 
   app.put("/books/:bookId/cover", async (c) => {
-    const { db, storage, batch } = c.get("deps");
+    const { db, storage } = c.get("deps");
     const bookId = c.req.param("bookId");
     const book = await db.select({ coverKey: books.coverKey }).from(books).where(eq(books.id, bookId)).get();
     if (!book) return c.json({ error: "not_found" }, 404);
@@ -154,21 +159,24 @@ export function createMetadataRoutes() {
     const key = coverKey(bookId, crypto.randomUUID());
     await storage.put(key, bytes);
     const stale = book.coverKey ? [book.coverKey] : [];
-    await batch([
+    await guardedBatch(c.get("deps"), hasCover(bookId, book.coverKey), [
       db.update(books).set({ coverKey: key, coverType: type, updatedAt: new Date() }).where(eq(books.id, bookId)),
       ...staleFileEntries(db, stale),
-    ]);
+    ]).catch(async (error: unknown) => {
+      await storage.delete(key);
+      throw error;
+    });
     await deleteStaleFiles(c.get("deps"), stale);
     return c.json({ coverKey: key }, 201);
   });
 
   app.delete("/books/:bookId/cover", async (c) => {
-    const { db, batch } = c.get("deps");
+    const { db } = c.get("deps");
     const bookId = c.req.param("bookId");
     const book = await db.select({ coverKey: books.coverKey }).from(books).where(eq(books.id, bookId)).get();
     if (!book) return c.json({ error: "not_found" }, 404);
     const stale = book.coverKey ? [book.coverKey] : [];
-    await batch([
+    await guardedBatch(c.get("deps"), hasCover(bookId, book.coverKey), [
       db.update(books).set({ coverKey: null, coverType: null, updatedAt: new Date() }).where(eq(books.id, bookId)),
       ...staleFileEntries(db, stale),
     ]);

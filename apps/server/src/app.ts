@@ -1,4 +1,5 @@
 import { Hono, type Context } from "hono";
+import { HTTPException } from "hono/http-exception";
 import { sql } from "drizzle-orm";
 import { getCookie } from "hono/cookie";
 import type { AiClient, GatewayClient } from "./ai";
@@ -14,6 +15,7 @@ import {
   setSessionCookie,
   verifyPassword,
 } from "./auth";
+import { errorMessages } from "./db/guarded-batch";
 import { createBackupRoutes } from "./backup";
 import { createBookRoutes, type BatchQuery } from "./books";
 import type { Db } from "./db";
@@ -132,6 +134,13 @@ export function createApi(getDeps: (c: { env: unknown }) => AppDeps) {
   api.route(NOTE_ICON_BASE.slice("/api".length), createNoteIconRoutes());
 
   api.notFound((c) => c.json({ error: "not_found" }, 404));
+  api.onError((error, c) => {
+    if (error instanceof HTTPException) return error.getResponse();
+    console.error(error);
+    // 部署先发布代码、再执行迁移，中间几秒新表还不存在。批次是事务，这时什么都没有写入，请所有者稍后再试。
+    if (/no such (table|column)/.test(errorMessages(error))) return c.json({ error: "upgrading" }, 503);
+    return c.json({ error: "internal_error" }, 500);
+  });
 
   return api;
 }

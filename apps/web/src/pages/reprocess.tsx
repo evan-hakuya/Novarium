@@ -45,9 +45,12 @@ export function ReprocessPage() {
     [preview, review.pendingCount],
   );
 
+  /** 原稿对应的版本。和原稿一起定下来：detail 会在后台刷新，内存里的原稿不会。 */
+  const baseVersion = useRef<string | undefined>(undefined);
   // 初始值为当前版本记录的整理选项（服务端已补齐早期版本缺少的字段）。
   useEffect(() => {
     if (detail.data && original.data && !options) {
+      baseVersion.current ??= detail.data.version.id;
       void run(original.data, detail.data.version.options);
     }
   }, [detail.data, original.data, options, run]);
@@ -76,6 +79,8 @@ export function ReprocessPage() {
         bookId,
         { text: preview.version.text, chapters: preview.version.chapters, options: preview.options },
         (step) => setSaveStep(stepText[step]),
+        undefined,
+        baseVersion.current,
       );
       savedRef.current = true;
       await review.clearCache();

@@ -5,9 +5,11 @@ import type { BatchQuery } from "./books";
 import { createDaoSearchSource, DAOSEARCH_USER_AGENT } from "./daosearch";
 import { books, bookScrapeSources, bookTags, settings } from "./db/schema";
 import { createTuishujunSource, createYpshuoSource, FREE_SOURCE_TIMEOUT_MS, hedgedFetch } from "./free-sources";
+import { guardedBatch } from "./db/guarded-batch";
 import {
   deleteStaleFiles,
   getTags,
+  hasCover,
   MAX_AUTHOR_LENGTH,
   MAX_COVER_BYTES,
   MAX_ALIAS_LENGTH,
@@ -407,7 +409,7 @@ export function createScrapeRoutes() {
   // 服务端按作品 ID 重新读取各源（通常命中缓存），只写读到的值，不信任浏览器传来的值；不在该源标签里的标签忽略。
   app.post("/books/:bookId/scrape", async (c) => {
     const deps = c.get("deps");
-    const { db, batch } = deps;
+    const { db } = deps;
     const bookId = c.req.param("bookId");
     const body = (await c.req.json().catch(() => null)) as { refs?: unknown; fields?: unknown; clear?: unknown; lists?: unknown } | null;
     const refs = body?.refs && typeof body.refs === "object" ? (body.refs as Record<string, unknown>) : null;
@@ -573,7 +575,11 @@ export function createScrapeRoutes() {
           .onConflictDoUpdate({ target: [bookScrapeSources.bookId, bookScrapeSources.source], set: record }),
       );
     }
-    await batch([db.update(books).set(set).where(eq(books.id, bookId)), ...queries]);
+    // 读取刮削源和下载封面要几秒，期间书可能进了回收站或换了封面。
+    await guardedBatch(deps, hasCover(bookId, current.coverKey), [db.update(books).set(set).where(eq(books.id, bookId)), ...queries]).catch(async (error: unknown) => {
+      if (set.coverKey) await deps.storage.delete(set.coverKey);
+      throw error;
+    });
     await deleteStaleFiles(deps, stale);
     return c.json(coverFailed ? { ok: true, coverFailed: true } : { ok: true });
   });
