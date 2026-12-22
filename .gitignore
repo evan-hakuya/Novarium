@@ -9,8 +9,10 @@ data/
 test-results/
 playwright-report/
 .DS_Store
-# UI 预览页只在讨论设计时用，定稿后移到 /tmp（docs/agents/ui-preview.md）。
+# UI 预览页只在讨论设计时用，定稿后移到 .scratch/（docs/agents/ui-preview.md）。
 apps/web/preview/
+# 讨论记录与设计稿，只在本机有用；里面可能有书名。
+.scratch/
 .impeccable/config.local.json
 .impeccable/hook.cache.json
 # 评审快照与 live 会话只在本机有用；ignore.md 是评审排除项，要提交。

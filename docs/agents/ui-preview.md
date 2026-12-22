@@ -15,10 +15,10 @@ A design preview is a throwaway page that shows a proposed UI next to the curren
    - **Owner unsure what they want** (vague request, "我也不确定"): show 2–3 distinct options side by side, not one guess. Name each option by what differs.
    - Show light and dark, desktop and 390 px phone. Look at the screenshots yourself before sending.
    - Mark changes on the proposal: green outline for new, amber for changed, none for kept.
-3. **Iterate.** Each round of feedback changes the preview only. Record each decision in `/tmp/novarium-tickets/design/<slug>/meta.json` (`versions[]` with the feedback that caused each version, and `decisions[]`), so the work survives a context compaction and step 4 can copy the decisions into the issue. Done when the owner says OK to a specific version.
+3. **Iterate.** Each round of feedback changes the preview only. Record each decision in `.scratch/design/<slug>/meta.json` (`versions[]` with the feedback that caused each version, and `decisions[]`), so the work survives a context compaction or a reboot and step 4 can copy the decisions into the issue. Done when the owner says OK to a specific version.
 4. **Implement.** Open the issue with the approved decisions, then follow `workflow.md`. A visible deviation from the approved preview goes back to step 3.
-5. **Verify.** Before opening the PR, screenshot the real page in the same states and viewports: write `apps/web/e2e/shots/<slug>.shots.ts`, run `SHOTS_DIR=/tmp/novarium-tickets/design/<slug>/verify pnpm --filter @novarium/web shots` (its own test server; `pnpm e2e` does not run it), then move the spec to `/tmp/novarium-tickets/trash/` and compare with the approved preview. Report every difference: promised changes present, nothing else moved. Put the screenshots in the PR evidence.
-6. **Clean up.** Move the preview files to `/tmp/novarium-tickets/design/<slug>/` and stop the preview server.
+5. **Verify.** Before opening the PR, screenshot the real page in the same states and viewports: write `apps/web/e2e/shots/<slug>.shots.ts`, run `SHOTS_DIR="$(git rev-parse --show-toplevel)/.scratch/design/<slug>/verify" pnpm --filter @novarium/web shots` (its own test server; `pnpm e2e` does not run it), then move the spec to `/tmp/novarium-tickets/trash/` and compare with the approved preview. Report every difference: promised changes present, nothing else moved. Put the screenshots in the PR evidence.
+6. **Clean up.** Move the preview files to `.scratch/design/<slug>/` and stop the preview server.
 
 ## Harness
 
