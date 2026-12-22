@@ -73,6 +73,10 @@ export function BackupCard({ onSettingsRestored }: { onSettingsRestored: (option
   );
   const shouldBlockLeave = useCallback(() => busy, [busy]);
   const blocker = useBlocker({ shouldBlockFn: shouldBlockLeave, enableBeforeUnload: shouldBlockLeave, disabled: !busy, withResolver: true });
+  // 确认框打开时任务结束了：收起确认框，留在本页看结果。
+  useEffect(() => {
+    if (!busy && blocker.status === "blocked") blocker.reset();
+  }, [busy, blocker]);
 
   const books = info.data?.books ?? [];
   const chosen = picked ? books.filter((b) => picked.has(b.id)) : books;
@@ -364,7 +368,7 @@ export function BackupCard({ onSettingsRestored }: { onSettingsRestored: (option
           )}
         </section>
         <ConfirmDialog
-          open={blocker.status === "blocked"}
+          open={busy && blocker.status === "blocked"}
           onOpenChange={(open) => !open && blocker.reset?.()}
           title={backingUp ? "备份还没有完成，要离开吗？" : "恢复还没有完成，要离开吗？"}
           description={backingUp ? "离开后备份会取消，不会保存文件。" : "离开后恢复会停止，已恢复的书会保留。"}

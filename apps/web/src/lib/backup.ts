@@ -8,6 +8,7 @@ import type { BackupBook, BackupManifest, BookFiles } from "@/api/backup";
 //   books/<书 ID>/original|text|cover 原稿、正文、封面（没有封面时没有这一项）
 const MANIFEST = "novarium.json";
 const VERSION = 1;
+const UUID = /^[0-9a-f]{8}(-[0-9a-f]{4}){3}-[0-9a-f]{12}$/;
 const utf8 = new TextEncoder();
 const json = (value: unknown) => utf8.encode(JSON.stringify(value));
 
@@ -75,7 +76,8 @@ export async function openBackup(file: Blob) {
     if (manifest?.format !== "novarium-backup" || !Array.isArray(manifest.books)) throw new ZipError("不是归藏的备份");
     if (manifest.version > VERSION) throw new BackupFileError("这个备份来自更新版本的归藏，请先更新再恢复。没有写入任何内容。");
     for (const book of manifest.books) {
-      if (typeof book?.id !== "string" || typeof book.title !== "string") throw new ZipError("清单损坏");
+      // ID 会拼进请求路径，不是 UUID 的可能指向别的接口。
+      if (typeof book?.id !== "string" || !UUID.test(book.id) || typeof book.title !== "string") throw new ZipError("清单损坏");
       for (const name of ["book.json", "original", "text"]) if (!entries.has(`books/${book.id}/${name}`)) throw new ZipError("缺少文件");
     }
     return {
@@ -101,7 +103,7 @@ export function failureReason(error: unknown): string {
   if (error instanceof SyntaxError) return "备份文件中这本书的内容已损坏";
   if (error instanceof ApiError) {
     const text = describeError(error).replace(/。$/, "");
-    return ["original_missing", "text_missing", "file_damaged"].includes(error.code) ? `${text}。重试仍失败时，可以放弃后用「只备份部分书」跳过它` : text;
+    return ["original_missing", "text_missing", "cover_missing", "file_damaged"].includes(error.code) ? `${text}。重试仍失败时，可以放弃后用「只备份部分书」跳过它` : text;
   }
   // fetch 的网络错误是 TypeError。
   if (error instanceof TypeError) return "网络连接中断";

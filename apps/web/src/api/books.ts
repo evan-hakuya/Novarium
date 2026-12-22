@@ -289,6 +289,7 @@ export async function importBook(book: NewBook, onStep?: (step: "original" | "te
 const errorText: Record<string, string> = {
   version_text_missing: "新版本正文没有上传完整。",
   text_missing: "正文文件丢失。",
+  cover_missing: "封面文件丢失。",
   file_damaged: "存储中的文件不完整。",
   bad_response: "服务端的回应无法识别。",
   invalid_backup: "备份中的书目信息无法识别。",

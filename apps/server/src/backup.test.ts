@@ -106,7 +106,6 @@ describe("备份与恢复", () => {
     expect((await bad({ createdAt: "昨天" })).details).toEqual(["createdAt"]);
     expect((await bad({ id: "../x" })).details).toEqual(["book.id"]);
     for (const json of [null, {}, { record: [] }, { ...body, record: { ...record, chapters: [] } }]) expect((await restore(json)).status).toBe(400);
-    expect((await restore({ ...body, coverUploadId: OTHER })).status).toBe(415);
     for (const table of [schema.books, schema.versions, schema.chapters]) expect(await target.deps.db.select().from(table)).toEqual([]);
   });
 
@@ -130,6 +129,16 @@ describe("备份与恢复", () => {
       scrapes: [{ source: "tuishujun", ref: "9", url: "" }],
     });
     expect(restored.version).toMatchObject({ options: DEFAULT_PROCESS_OPTIONS });
+  });
+
+  it("封面无法识别时不带封面恢复，封面文件留给定时清理", async () => {
+    await fullBook();
+    const target = createTestApp();
+    const body = await upload(app, target);
+    await call(target, `/books/${ID}/restore/cover/${OTHER}`, { method: "PUT", bytes: new TextEncoder().encode("<html></html>") });
+    expect((await call(target, "/books/restore", { method: "POST", json: { ...body, coverUploadId: OTHER } })).status).toBe(201);
+    expect((await readRecord(target)).book).toMatchObject({ title: "长路", coverKey: null, coverType: null });
+    expect((await target.deps.db.select().from(schema.pendingUploads)).map((p) => p.key)).toContain(`books/${ID}/covers/${OTHER}`);
   });
 
   it("删除后从备份恢复的书算有变化，其他书不受影响", async () => {

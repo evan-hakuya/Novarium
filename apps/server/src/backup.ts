@@ -115,9 +115,11 @@ export function createBackupRoutes() {
       const size = await storage.size(key);
       const head = size ? await storage.get(key, { offset: 0, length: Math.min(size, 12) }) : null;
       const coverType = head && sniffImageType(new Uint8Array(await new Response(head).arrayBuffer()));
-      if (!coverType) return c.json({ error: "unsupported_image" }, 415);
-      cover = { coverKey: key, coverType };
-      keys.push(key);
+      // 封面无法识别时不带封面恢复，不挡住原稿与正文；没有引用的文件由定时清理删除。
+      if (coverType) {
+        cover = { coverKey: key, coverType };
+        keys.push(key);
+      }
     }
 
     const queries: [BatchQuery, ...BatchQuery[]] = [

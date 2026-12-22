@@ -2704,10 +2704,19 @@ test("backs up books to a zip, resumes after a failure, and restores deleted boo
     await expect(page).toHaveURL(/\/settings$/);
   });
   const downloading = page.waitForEvent("download");
+  // 离开确认框打开时备份完成：确认框收起，留在本页。
+  let release = () => {};
+  const held = new Promise<void>((resolve) => (release = resolve));
+  await page.route(url, async (route) => (await held, route.continue()));
   await backup.getByRole("button", { name: "从这本继续" }).click();
+  await page.getByRole("navigation").getByRole("link").first().click();
+  await expect(page.getByText("备份还没有完成，要离开吗？")).toBeVisible();
+  release();
   const download = await downloading;
   expect(download.suggestedFilename()).toMatch(/^novarium-备份-\d{4}-\d\d-\d\d\.zip$/);
   await expect(backup.getByRole("status")).toContainText("（2 本，");
+  await expect(page.getByText("要离开吗？")).toHaveCount(0);
+  await page.unroute(url);
   // 还有其他书没备份，不算一次完整的备份。
   await expect(backup.getByText("还没有备份过")).toBeVisible();
   const zip = info.outputPath("backup.zip");
