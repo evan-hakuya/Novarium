@@ -30,7 +30,7 @@ function ranked(values: string[]) {
 /** 发现页的内容：能区分出书的筛选项（至少两个值），以及至少 2 本书用到的常用标签。 */
 export async function exploreOptions(db: AppDeps["db"]) {
   const rows = await db.select({ genre: books.genre, status: books.serialStatus, words: books.sourceWordCount }).from(books);
-  const tags = ranked((await db.select({ tag: bookTags.tag }).from(bookTags)).map((r) => r.tag));
+  const tags = ranked((await db.select({ tag: bookTags.tag }).from(bookTags).innerJoin(books, eq(books.id, bookTags.bookId))).map((r) => r.tag));
   const values: Record<Exclude<FilterKey, "sort">, string[]> = {
     genre: ranked(rows.flatMap((r) => r.genre || [])).map(([v]) => v),
     tag: tags.map(([v]) => v),

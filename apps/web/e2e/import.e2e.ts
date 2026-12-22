@@ -1134,7 +1134,7 @@ test("deletes a book and manages tokens through accessible confirmation dialogs"
   await deleteBookBtn.click();
   const bookDialog = page.getByRole("dialog", { name: "删除《待删测试书》？" });
   await expect(bookDialog).toBeVisible();
-  await expect(bookDialog).toContainText("不能恢复");
+  await expect(bookDialog).toContainText("移到回收站，保留 30 天");
   // 按 Escape 关闭弹窗不删除。
   await page.keyboard.press("Escape");
   await expect(bookDialog).toBeHidden();
@@ -1142,9 +1142,53 @@ test("deletes a book and manages tokens through accessible confirmation dialogs"
 
   await deleteBookBtn.click();
   await expect(bookDialog).toBeVisible();
-  await bookDialog.getByRole("button", { name: "确认删除", exact: true }).click();
+  const row = page.getByRole("listitem").filter({ hasText: "待删测试书" });
+  const deleted = page.getByRole("status").filter({ hasText: "《待删测试书》已移到回收站" });
+  await bookDialog.getByRole("button", { name: "移到回收站", exact: true }).click();
   await expect(page).toHaveURL(/\/$/, { timeout: 30_000 });
-  await expect(page.getByText("待删测试书")).toHaveCount(0);
+  await expect(row).toHaveCount(0);
+
+  await test.step("undo, then restore and purge from the recycle bin (#398)", async () => {
+    await deleted.getByRole("button", { name: "撤销" }).click();
+    await expect(row).toBeVisible();
+    await expect(deleted).toHaveCount(0);
+
+    const remove = async () => {
+      await row.getByRole("link").click();
+      await deleteBookBtn.click();
+      await bookDialog.getByRole("button", { name: "移到回收站", exact: true }).click();
+      await expect(deleted).toBeVisible();
+      await page.getByRole("link", { name: /^回收站（\d+）$/ }).click();
+    };
+    await remove();
+    await expect(row).toContainText("还剩 30 天");
+    await page.route("**/api/admin/trash/*/restore", (route) => route.abort(), { times: 1 });
+    await row.getByRole("button", { name: "恢复《待删测试书》" }).click();
+    await expect(page.getByRole("alert")).toContainText("《待删测试书》恢复失败");
+    await row.getByRole("button", { name: "恢复《待删测试书》" }).click();
+    await expect(page.getByRole("status")).toContainText("《待删测试书》已放回书库");
+    await expect(row).toHaveCount(0);
+
+    await page.getByRole("main").getByRole("link", { name: "书库" }).click();
+    await remove();
+    await row.getByRole("button", { name: "彻底删除《待删测试书》" }).click();
+    const purge = page.getByRole("dialog", { name: "彻底删除《待删测试书》？" });
+    await expect(purge).toContainText("不能恢复");
+    await purge.getByRole("button", { name: "彻底删除", exact: true }).click();
+    await expect(purge).toBeHidden();
+    await expect(row).toHaveCount(0);
+
+    // 清空其余的书后，书库不再显示入口。
+    const empty = page.getByRole("button", { name: "清空回收站" });
+    if (await empty.isVisible()) {
+      await empty.click();
+      await page.getByRole("dialog").getByRole("button", { name: "彻底删除", exact: true }).click();
+    }
+    await expect(page.getByText("回收站是空的")).toBeVisible();
+    await page.getByRole("main").getByRole("link", { name: "书库" }).click();
+    await expect(page.getByRole("link", { name: "导入" })).toBeVisible();
+    await expect(page.getByRole("link", { name: /^回收站/ })).toHaveCount(0);
+  });
 
   // 访问令牌页：删除强于撤销；撤销与删除均通过 Dialog 确认。
   await page.goto("/tokens");
@@ -2736,6 +2780,12 @@ test("backs up books to a zip, resumes after a failure, and restores deleted boo
 
   await test.step("deleted books come back unchanged, settings only when ticked", async () => {
     for (const b of books) await page.request.delete(`/api/admin/books/${b.id}`);
+    // 还在回收站里的书不从备份恢复。
+    await chooser.setInputFiles(zip);
+    await expect(restore.getByText("有 2 本在回收站里，请到那里恢复，这里会跳过。")).toBeVisible();
+    await expect(restore.getByRole("button", { name: /^恢复 \d+ 本$/ })).toHaveCount(0);
+    await restore.getByRole("button", { name: "关闭" }).click();
+    for (const b of books) await page.request.delete(`/api/admin/trash/${b.id}`);
     await words.fill("备份后加的词");
     await words.locator("xpath=ancestor::*[@data-slot='card']").getByRole("button", { name: "保存" }).click();
     await expect(page.getByText("已保存", { exact: true })).toBeVisible();
@@ -2765,4 +2815,58 @@ test("backs up books to a zip, resumes after a failure, and restores deleted boo
   books.push(unpicked);
 
   for (const b of books) await page.request.delete(`/api/admin/books/${b.id}`);
+});
+
+test("rolls back to the previous version and forward again (#398)", async ({ page }) => {
+  await login(page);
+  await page.goto("/import");
+  await page.locator("#file").setInputFiles({
+    name: "退回测试书.txt",
+    mimeType: "text/plain",
+    buffer: Buffer.from("第一章 开端\n　　他推门走了进去。\n第二章 继续\n　　雨一直没有停。\n"),
+  });
+  await expect(page.getByText("2 章 · 整理后")).toBeVisible({ timeout: 60_000 });
+  await page.getByRole("button", { name: "导入这本书", exact: true }).click();
+  await expect(page).toHaveURL(/\/books\/[^/]+$/, { timeout: 60_000 });
+  const open = page.getByRole("button", { name: "退回上一版" });
+  await expect(page.getByText("2 章 · 原稿")).toBeVisible();
+  await expect(open).toHaveCount(0);
+
+  // 保存一个只有一章的新版本。
+  const id = page.url().split("/").pop()!;
+  const { version } = await (await page.request.get(`/api/admin/books/${id}`)).json();
+  const versionId = crypto.randomUUID();
+  await page.request.put(`/api/admin/books/${id}/versions/${versionId}/text`, { data: Buffer.from("全部正文") });
+  const chapters = [{ order: 0, title: "整本", number: null, byteOffset: 0, byteLength: 12, volume: "卷一" }];
+  expect((await page.request.post(`/api/admin/books/${id}/versions`, { data: { versionId, options: version.options, chapters } })).status()).toBe(201);
+  await page.reload();
+  await expect(page.getByText("1 章 · 原稿")).toBeVisible();
+
+  const dialog = page.getByRole("dialog", { name: "退回上一版？" });
+  await open.click();
+  await expect(dialog.getByRole("row", { name: "章节" })).toHaveText("章节1 章2 章");
+  await expect(dialog.getByRole("row", { name: "分卷" })).toHaveText("分卷1 卷没有");
+  await dialog.getByRole("button", { name: "退回上一版" }).click();
+  await expect(page.getByRole("status").filter({ hasText: "已换到" })).toBeVisible();
+  await expect(page.getByText("2 章 · 原稿")).toBeVisible();
+  await expect(page.getByText("他推门走了进去。")).toBeVisible();
+
+  // 再换回来；另一个页面已经换过时不会换错，给出说明。
+  await open.click();
+  await expect(dialog).toBeVisible();
+  await page.request.post(`/api/admin/books/${id}/previous`, { data: { versionId } });
+  await dialog.getByRole("button", { name: "退回上一版" }).click();
+  await expect(dialog.getByRole("alert")).toContainText("没有退回");
+  await dialog.getByRole("button", { name: "取消" }).click();
+  await expect(page.getByText("1 章 · 原稿")).toBeVisible();
+  await expect(page.getByText("全部正文")).toBeVisible();
+
+  // 重新整理页打开期间，另一个页面退回了版本：不保存，说明原因。
+  await page.getByRole("link", { name: "重新整理", exact: true }).click();
+  const save = page.getByRole("button", { name: "保存为新版本" }).first();
+  await expect(save).toBeEnabled({ timeout: 60_000 });
+  await page.request.post(`/api/admin/books/${id}/previous`, { data: { versionId: version.id } });
+  await save.click();
+  await expect(page.getByRole("alert")).toContainText("这本书刚在别的页面改过，没有保存");
+  await page.request.delete(`/api/admin/books/${id}`);
 });

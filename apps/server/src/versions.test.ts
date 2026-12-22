@@ -5,7 +5,7 @@ import { chapters, versions } from "./db/schema";
 import { originalKey, replacementOriginalKey, versionTextKey } from "./storage/keys";
 import { createTestApp, ownerCookieHeader } from "./test-app";
 
-// 重新整理：上传新版本正文，提交章节索引，切换当前版本，删除旧版本。
+// 重新整理：上传新版本正文，提交章节索引，切换当前版本，旧版本留作上一版（ADR 0013）。
 
 const encoder = new TextEncoder();
 
@@ -148,7 +148,7 @@ describe("重新整理", () => {
     });
   });
 
-  it("切换到新版本，删除旧版本的正文与索引，原稿不变", async () => {
+  it("切换到新版本，旧版本留作上一版；再切换一次时删除更早的正文与索引，原稿不变", async () => {
     // 早期客户端不提交作者公告，视为不是公告。
     expect((await detail()).chapters.map((c) => c.notice)).toEqual([false, false]);
     const v = await uploadVersion(newChapters);
@@ -160,7 +160,14 @@ describe("重新整理", () => {
     expect(d.chapters.map((c) => [c.title, c.notice])).toEqual([["卷一 全", true]]);
 
     const { storage, db } = app.deps;
+    expect(await storage.exists(versionTextKey(bookId, oldVersionId))).toBe(true);
+    const chapter = await app.fetchApi(`/api/admin/books/${bookId}/chapters/0`, { headers: { cookie } });
+    expect(((await chapter.json()) as { content: string }).content).toBe("卷一 全\n正文一。正文二。\n");
+
+    const third = await uploadVersion(newChapters);
+    expect((await post(`/api/admin/books/${bookId}/versions`, { versionId: third.versionId, options: newOptions, chapters: third.chapters })).status).toBe(201);
     expect(await storage.exists(versionTextKey(bookId, oldVersionId))).toBe(false);
+    expect(await storage.exists(versionTextKey(bookId, v.versionId))).toBe(true);
     expect(await storage.size(originalKey(bookId))).toBe(original.byteLength);
     const leftovers = await db.all<{ n: number }>(
       `select (select count(*) from versions where id = '${oldVersionId}')
@@ -168,9 +175,6 @@ describe("重新整理", () => {
             + (select count(*) from pending_uploads) as n`,
     );
     expect(leftovers[0]!.n).toBe(0);
-
-    const chapter = await app.fetchApi(`/api/admin/books/${bookId}/chapters/0`, { headers: { cookie } });
-    expect(((await chapter.json()) as { content: string }).content).toBe("卷一 全\n正文一。正文二。\n");
   });
 
   it("新版本不完整时不切换", async () => {
@@ -189,7 +193,7 @@ describe("重新整理", () => {
     expect(await app.deps.storage.exists(versionTextKey(bookId, oldVersionId))).toBe(true);
   });
 
-  it("读章节时恰好切换版本、旧正文已删除：改读新版本，不报错", async () => {
+  it("读章节时恰好切换版本、读到的旧正文已删除：改读新版本，不报错", async () => {
     const v = await uploadVersion(newChapters);
     const { storage } = app.deps;
     const realGet = storage.get.bind(storage);
@@ -198,6 +202,7 @@ describe("重新整理", () => {
       if (!switched && key === versionTextKey(bookId, oldVersionId)) {
         switched = true;
         await post(`/api/admin/books/${bookId}/versions`, { versionId: v.versionId, options: newOptions, chapters: v.chapters });
+        await storage.delete(key);
       }
       return realGet(key, range);
     };
@@ -216,7 +221,7 @@ describe("重新整理", () => {
     expect((await app.fetchApi("/api/admin/books/duplicates?title=测试")).status).toBe(401);
   });
 
-  it("作为新版本导入：替换原稿并切换版本，旧原稿与旧正文被删除", async () => {
+  it("作为新版本导入：替换原稿并切换版本，旧原稿与旧正文留给上一版", async () => {
     const uploadId = crypto.randomUUID();
     const newOriginal = encoder.encode("卷一 全\n正文一。正文二。\n");
     expect((await put(`/api/admin/books/${bookId}/originals/${uploadId}`, newOriginal)).status).toBe(201);
@@ -237,6 +242,11 @@ describe("重新整理", () => {
     expect(new Uint8Array(await downloaded.arrayBuffer())).toEqual(newOriginal);
 
     const { storage, db } = app.deps;
+    expect(await storage.exists(originalKey(bookId))).toBe(true);
+    expect(await storage.exists(versionTextKey(bookId, oldVersionId))).toBe(true);
+    // 用新原稿再整理一次：旧原稿不再有版本使用，和更早的正文一起删除。
+    const third = await uploadVersion(newChapters);
+    expect((await post(`/api/admin/books/${bookId}/versions`, { versionId: third.versionId, options: newOptions, chapters: third.chapters })).status).toBe(201);
     expect(await storage.exists(originalKey(bookId))).toBe(false);
     expect(await storage.exists(versionTextKey(bookId, oldVersionId))).toBe(false);
     expect(await storage.exists(replacementOriginalKey(bookId, uploadId))).toBe(true);

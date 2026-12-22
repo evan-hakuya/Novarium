@@ -9,12 +9,15 @@ import {
   fetchBook,
   fetchChapter,
   formatBytes,
+  formatDateTime,
   type BookDetail as BookDetailData,
 } from "@/api/books";
 import { fetchScrapeStatus, scrapeStatusQueryKey } from "@/api/scrape";
 import { ChapterBrowser, ChapterText } from "@/components/chapter-browser";
 import { BookMetadataPanel } from "@/components/book-metadata";
+import { Notice } from "@/components/notice";
 import { ItemText } from "@/components/number-review-panel";
+import { PreviousVersionLine } from "@/components/previous-version";
 import { STEPS } from "@/components/process-options-form";
 import { Button, buttonVariants } from "@/components/ui/button";
 import { ImageSourceContext, serverImageSource } from "@/lib/epub-images";
@@ -59,6 +62,8 @@ function BookDetail({ bookId, data }: { bookId: string; data: BookDetailData }) 
   useEffect(() => {
     clearJustImported(bookId);
   }, [bookId]);
+  /** 刚退回到的版本的整理时间，用于提示。 */
+  const [rolledBack, setRolledBack] = useState<string | null>(null);
   const scrapeStatus = useQuery({ queryKey: scrapeStatusQueryKey, queryFn: fetchScrapeStatus, staleTime: 60_000 });
   // 只在书的数据变化时重算：选中章节会让页面重新渲染，长书每次重算异常与卷分组太慢。
   const advisory = useMemo(
@@ -104,6 +109,11 @@ function BookDetail({ bookId, data }: { bookId: string; data: BookDetailData }) 
           </Button>
         </div>
       )}
+      {rolledBack && (
+        <Notice action={<Button size="xs" variant="ghost" className="pointer-coarse:h-11" onClick={() => setRolledBack(null)}>关闭</Button>}>
+          已换到 {formatDateTime(rolledBack)} 整理的版本。
+        </Notice>
+      )}
       <BookMetadataPanel
         key={`${book.id}:${book.title}:${book.coverKey}`}
         book={book}
@@ -115,6 +125,7 @@ function BookDetail({ bookId, data }: { bookId: string; data: BookDetailData }) 
             <p className="text-sm text-muted-foreground">
               {book.author || "佚名"} · {chapters.length} 章 · 原稿 {book.originalName}（{formatBytes(book.originalSize)}）
             </p>
+            <PreviousVersionLine data={data} onRolledBack={setRolledBack} />
             <OptionsSummary options={version.options} />
           </div>
         }

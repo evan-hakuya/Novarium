@@ -13,6 +13,7 @@ import { createAiClient, createGatewayAiClient } from "./ai";
 import { createApi, type AppDeps } from "./app";
 import { cleanupScrapeCache, cleanupStaleUploads, STALE_UPLOAD_MS } from "./cleanup";
 import * as schema from "./db/schema";
+import { cleanupExpired } from "./trash";
 import { createFsStorage } from "./storage/fs";
 
 // Node.js 入口（Docker 自部署）。数据全部放在 DATA_DIR 中。
@@ -70,12 +71,14 @@ if (!deps.ownerPassword) {
   console.warn(JSON.stringify({ message: "OWNER_PASSWORD is not set; owner login is disabled" }));
 }
 
-// 启动时清理一次，之后每小时清理一次导入失败留下的孤立文件与过期的刮削缓存。
+// 启动时清理一次，之后每小时清理一次到期的回收站与上一版、孤立文件，以及过期的刮削缓存。
 const runCleanup = () =>
   Promise.all([
-    cleanupStaleUploads(deps).catch((error) =>
-      console.error(JSON.stringify({ message: "stale upload cleanup failed", error: String(error) })),
-    ),
+    // 先清理到期的记录，它们的文件随后一起删除。
+    cleanupExpired(deps)
+      .catch((error) => console.error(JSON.stringify({ message: "expired cleanup failed", error: String(error) })))
+      .then(() => cleanupStaleUploads(deps))
+      .catch((error) => console.error(JSON.stringify({ message: "stale upload cleanup failed", error: String(error) }))),
     cleanupScrapeCache(deps).catch((error) =>
       console.error(JSON.stringify({ message: "scrape cache cleanup failed", error: String(error) })),
     ),

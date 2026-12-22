@@ -1,9 +1,9 @@
 import { Hono } from "hono";
-import { and, desc, eq, inArray, sql } from "drizzle-orm";
+import { and, desc, eq, gt, inArray, sql } from "drizzle-orm";
 import { DEFAULT_PROCESS_OPTIONS, parseProcessOptions, validateChapterIndex } from "@novarium/core/validate";
 import type { AppDeps } from "./app";
 import { bookExists, bookHealth, insertChapters, storeUpload, type BatchQuery, type IndexEntry } from "./books";
-import { books, bookScrapeSources, bookTags, pendingUploads, settings, versions } from "./db/schema";
+import { books, bookScrapeSources, bookTags, pendingUploads, settings, trashedBooks, versions } from "./db/schema";
 import {
   MAX_AUTHOR_LENGTH,
   MAX_COVER_BYTES,
@@ -17,6 +17,7 @@ import {
 } from "./metadata";
 import type { Released, ScrapeSnapshot, ScrapeSourceId } from "./scrape";
 import { SOURCE_IDS } from "./scrape-routes";
+import { blockedByTrash, trashCutoff } from "./trash";
 import { coverKey, isUuid, replacementOriginalKey, versionTextKey } from "./storage/keys";
 
 type Env = { Variables: { deps: AppDeps } };
@@ -41,8 +42,11 @@ export function createBackupRoutes() {
       .from(books)
       .innerJoin(versions, eq(versions.id, books.currentVersionId))
       .orderBy(desc(books.createdAt));
+    // 恢复时跳过仍在回收站里的书：它们从回收站放回来，内容可能比备份新。
+    const trashed = (await db.select({ id: trashedBooks.id }).from(trashedBooks).where(gt(trashedBooks.deletedAt, trashCutoff()))).map((b) => b.id);
     return c.json({
       now,
+      trashed,
       lastAt: last?.at ?? null,
       books: rows.map((b) => ({
         id: b.id,
@@ -85,6 +89,7 @@ export function createBackupRoutes() {
     const { bookId, kind, uploadId } = c.req.param();
     if (!isUuid(bookId) || !isUuid(uploadId)) return c.json({ error: "invalid_id" }, 400);
     if (await bookExists(c.get("deps").db, bookId)) return c.json({ error: "book_exists" }, 409);
+    if (await blockedByTrash(c.get("deps"), bookId)) return c.json({ error: "book_in_trash" }, 409);
     return kind === "cover" ? storeUpload(c, coverKey(bookId, uploadId), MAX_COVER_BYTES) : storeUpload(c, replacementOriginalKey(bookId, uploadId));
   });
 
@@ -99,6 +104,7 @@ export function createBackupRoutes() {
     const validId = (v: unknown): v is string => typeof v === "string" && isUuid(v);
     if (!validId(versionId) || !validId(originalUploadId) || (coverUploadId !== undefined && !validId(coverUploadId))) return c.json({ error: "invalid_id" }, 400);
     if (await bookExists(db, id)) return c.json({ error: "book_exists" }, 409);
+    if (await blockedByTrash(c.get("deps"), id)) return c.json({ error: "book_in_trash" }, 409);
 
     const newOriginalKey = replacementOriginalKey(id, originalUploadId);
     const keys = [newOriginalKey, versionTextKey(id, versionId)];

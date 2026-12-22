@@ -179,6 +179,7 @@ export const uploadCover = (id: string, file: File) =>
 
 export const removeCover = (id: string) => request<{ ok: true }>(`/api/admin/books/${id}/cover`, { method: "DELETE" });
 
+/** 移到回收站。 */
 export const deleteBook = (id: string) => request<{ deleted: true }>(`/api/admin/books/${id}`, { method: "DELETE" });
 
 export interface NewBook {
@@ -191,14 +192,14 @@ export interface NewBook {
   options: ProcessOptions;
 }
 
-/** 下载一本书的原稿，用于重新整理。 */
-export async function fetchOriginal(bookId: string): Promise<ArrayBuffer> {
+/** 下载一本书的原稿，用于重新整理。versionId 是读取原稿时的当前版本。 */
+export async function fetchOriginal(bookId: string): Promise<{ bytes: ArrayBuffer; versionId: string | undefined }> {
   const res = await fetch(`/api/admin/books/${bookId}/original`);
   if (!res.ok) {
     const body = (await res.json().catch(() => null)) as { error?: string } | null;
     throw new ApiError(res.status, body?.error ?? `http_${res.status}`);
   }
-  return res.arrayBuffer();
+  return { bytes: await res.arrayBuffer(), versionId: res.headers.get("x-version-id") ?? undefined };
 }
 
 /** 局域网 HTTP 仍可用 getRandomValues，按 UUID v4 设置版本和变体位。 */
@@ -211,13 +212,15 @@ export function randomId(): string {
   return `${hex.slice(0, 8)}-${hex.slice(8, 12)}-${hex.slice(12, 16)}-${hex.slice(16, 20)}-${hex.slice(20)}`;
 }
 
-/** 重新整理后保存为新版本：先上传正文，再提交章节索引；服务端随后切换当前版本并删除旧版本。 */
+/** 重新整理后保存为新版本：先上传正文，再提交章节索引；服务端随后切换当前版本，旧版本留作上一版。 */
 export async function saveNewVersion(
   bookId: string,
   draft: { text: Uint8Array; chapters: ChapterDraft[]; options: ProcessOptions },
   onStep?: (step: "original" | "text" | "index") => void,
   /** 同时替换原稿：把重复导入的原稿作为这本书的新版本。 */
   original?: File,
+  /** 整理所用原稿对应的版本；保存时已不是当前版本则不保存。 */
+  baseVersionId?: string,
 ) {
   const versionId = randomId();
   let replacement: { uploadId: string; name: string } | undefined;
@@ -236,7 +239,7 @@ export async function saveNewVersion(
   await request(`/api/admin/books/${bookId}/versions`, {
     method: "POST",
     headers: { "content-type": "application/json" },
-    body: JSON.stringify({ versionId, options: draft.options, chapters: draft.chapters, original: replacement }),
+    body: JSON.stringify({ versionId, options: draft.options, chapters: draft.chapters, original: replacement, baseVersionId }),
   });
   return versionId;
 }
@@ -297,6 +300,10 @@ const errorText: Record<string, string> = {
   too_large: "文件超过 100 MB，无法上传。",
   invalid_chapter_index: "章节索引没有通过服务端校验。",
   book_exists: "这本书已经存在。",
+  book_in_trash: "这本书在回收站里，请到回收站恢复。",
+  book_changed: "这本书刚在别的页面改过，没有保存。请刷新页面后再试。",
+  upgrading: "归藏正在升级，请过一分钟再试。",
+  previous_changed: "上一版已经变化或到期，没有退回。请关闭后重新查看。",
   invalid_title: "书名不能为空，且不能超过 200 字。",
   invalid_author: "作者不能超过 100 字。",
   invalid_intro: "简介不能超过 5000 字。",

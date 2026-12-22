@@ -1,15 +1,18 @@
 import { useEffect, useMemo, useState } from "react";
-import { useQuery } from "@tanstack/react-query";
+import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { Link } from "@tanstack/react-router";
-import { Check, ChevronDown, Info, TriangleAlert, X } from "lucide-react";
+import { Check, ChevronDown, Info, Trash2, TriangleAlert, Undo2, X } from "lucide-react";
 import { booksQueryKey, describeError, fetchBooks, formatBytes, type BookSummary } from "@/api/books";
 import { formatDate } from "@/api/scrape";
+import { fetchTrash, restoreTrashed, trashQueryKey } from "@/api/trash";
 import { BookCover } from "@/components/book-metadata";
+import { Notice } from "@/components/notice";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { Card, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
 import { Input } from "@/components/ui/input";
 import { Segmented } from "@/components/ui/segmented";
+import { clearJustDeleted, peekJustDeleted } from "@/lib/trash";
 import { cn } from "@/lib/utils";
 import {
   filterBooks,
@@ -40,6 +43,17 @@ const TAG_LIMIT = 12;
 
 export function BooksPage() {
   const books = useQuery({ queryKey: booksQueryKey, queryFn: fetchBooks });
+  const queryClient = useQueryClient();
+  const trash = useQuery({ queryKey: trashQueryKey, queryFn: fetchTrash });
+  const [deleted, setDeleted] = useState(peekJustDeleted);
+  useEffect(clearJustDeleted, []);
+  const undo = useMutation({
+    mutationFn: restoreTrashed,
+    onSuccess: async () => {
+      await Promise.all([booksQueryKey, trashQueryKey].map((queryKey) => queryClient.invalidateQueries({ queryKey })));
+      setDeleted(null);
+    },
+  });
   const [query, setQuery] = useState(() => sessionStorage.getItem(QUERY_KEY) ?? "");
   const [sort, setSort] = useState<LibrarySort>(savedSort);
   const [filtersOpen, setFiltersOpen] = useState(false);
@@ -65,12 +79,40 @@ export function BooksPage() {
 
   return (
     <div className="flex flex-col gap-4">
-      <div className="flex items-center justify-between">
+      <div className="flex items-center justify-between gap-3">
         <h1 className="font-heading text-3xl font-semibold tracking-tight">书库</h1>
-        <Button asChild>
-          <Link to="/import">导入</Link>
-        </Button>
+        <div className="flex items-center gap-2">
+          {/* 回收站空着时不显示入口。 */}
+          {!!trash.data?.length && (
+            <Button asChild variant="ghost" className="text-muted-foreground pointer-coarse:h-11">
+              <Link to="/trash">
+                <Trash2 aria-hidden />
+                回收站（{trash.data.length}）
+              </Link>
+            </Button>
+          )}
+          <Button asChild className="pointer-coarse:h-11">
+            <Link to="/import">导入</Link>
+          </Button>
+        </div>
       </div>
+      {deleted && (
+        <Notice
+          action={
+            <Button size="sm" variant="outline" className="pointer-coarse:h-11" disabled={undo.isPending} onClick={() => undo.mutate(deleted.id)}>
+              <Undo2 aria-hidden />
+              {undo.isPending ? "撤销中…" : "撤销"}
+            </Button>
+          }
+        >
+          《{deleted.title}》已移到回收站，保留 30 天。
+        </Notice>
+      )}
+      {undo.isError && (
+        <p role="alert" className="text-sm text-destructive">
+          撤销失败：{describeError(undo.error)}
+        </p>
+      )}
       {books.isError && (
         <div role="alert" className="flex flex-wrap items-center gap-2 text-sm text-destructive">
           <span>{describeError(books.error)}</span>

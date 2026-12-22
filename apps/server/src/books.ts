@@ -12,6 +12,8 @@ import type { AppDeps } from "./app";
 import { assembleText, toDownloadText } from "./assemble-text";
 import { books, bookScrapeSources, bookTags, chapters, pendingUploads, versions } from "./db/schema";
 import { deleteStaleFiles, getTags, MAX_INTRO_LENGTH, staleFileEntries } from "./metadata";
+import { guardedBatch } from "./db/guarded-batch";
+import { blockedByTrash, dropPrevious, getPrevious, isCurrentVersion, keepAsPrevious } from "./trash";
 import { currentOriginalKey, isUuid, originalKey, replacementOriginalKey, versionTextKey } from "./storage/keys";
 
 /** 单个上传文件（原稿或版本正文）的上限。 */
@@ -31,6 +33,7 @@ export function createBookRoutes() {
     if (!isUuid(bookId)) return c.json({ error: "invalid_id" }, 400);
     const { db } = c.get("deps");
     if (await bookExists(db, bookId)) return c.json({ error: "book_exists" }, 409);
+    if (await blockedByTrash(c.get("deps"), bookId)) return c.json({ error: "book_in_trash" }, 409);
     return storeUpload(c, originalKey(bookId));
   });
 
@@ -89,6 +92,7 @@ export function createBookRoutes() {
     const parsedOptions = parseProcessOptions(options);
     if (!parsedOptions.ok) return c.json({ error: "invalid_options", details: [parsedOptions.error] }, 400);
     if (await bookExists(db, id)) return c.json({ error: "book_exists" }, 409);
+    if (await blockedByTrash(c.get("deps"), id)) return c.json({ error: "book_in_trash" }, 409);
 
     const [originalSize, textSize] = await Promise.all([
       storage.size(originalKey(id)),
@@ -236,11 +240,12 @@ export function createBookRoutes() {
   app.get("/books/:bookId/original", async (c) => {
     const bookId = c.req.param("bookId");
     const { db, storage } = c.get("deps");
-    const book = await db.select({ id: books.id, originalKey: books.originalKey }).from(books).where(eq(books.id, bookId)).get();
+    const book = await db.select({ id: books.id, originalKey: books.originalKey, versionId: books.currentVersionId }).from(books).where(eq(books.id, bookId)).get();
     if (!book) return c.json({ error: "not_found" }, 404);
     const stream = await storage.get(currentOriginalKey(book));
     if (!stream) return c.json({ error: "original_missing" }, 500);
-    return new Response(stream, { headers: { "content-type": "application/octet-stream" } });
+    // 和原稿键名一条语句读出：重新整理保存时用它核对原稿没有换过。
+    return new Response(stream, { headers: { "content-type": "application/octet-stream", "x-version-id": book.versionId } });
   });
 
   // 整理稿下载：按当前版本的章节索引把标题和正文拼成一份 TXT。
@@ -272,14 +277,16 @@ export function createBookRoutes() {
   });
 
   // 重新整理：浏览器先 PUT 新版本正文，再提交章节索引。
-  // 新版本的记录、章节索引与当前版本的切换在一个批次中原子完成；旧版本的记录同批删除。
+  // 新版本的记录、章节索引与当前版本的切换在一个批次中原子完成。被换下的版本与原稿留作上一版（ADR 0013），更早的上一版同批删除。
   // 提交时可以带上新原稿（original.uploadId），在同一批次中替换原稿，用于把重复导入的原稿作为新版本。
   // 被替换的旧文件随后删除，并先登记为待清理文件，删除失败时由定时清理补上。
+  // baseVersionId 是整理所用原稿对应的版本：期间换过版本时不保存，否则新正文会配上另一份原稿。带新原稿时不用。
   app.post("/books/:bookId/versions", async (c) => {
-    const { db, storage, batch } = c.get("deps");
+    const { db, storage } = c.get("deps");
     const bookId = c.req.param("bookId");
     const body = (await c.req.json().catch(() => null)) as {
       versionId?: unknown;
+      baseVersionId?: unknown;
       options?: unknown;
       chapters?: unknown;
       original?: { uploadId?: unknown; name?: unknown };
@@ -289,11 +296,18 @@ export function createBookRoutes() {
     const parsedOptions = parseProcessOptions(body?.options);
     if (!parsedOptions.ok) return c.json({ error: "invalid_options", details: [parsedOptions.error] }, 400);
     const book = await db
-      .select({ id: books.id, currentVersionId: books.currentVersionId, originalKey: books.originalKey })
+      .select({
+        id: books.id,
+        currentVersionId: books.currentVersionId,
+        originalKey: books.originalKey,
+        originalName: books.originalName,
+        originalSize: books.originalSize,
+      })
       .from(books)
       .where(eq(books.id, bookId))
       .get();
     if (!book) return c.json({ error: "not_found" }, 404);
+    if (body?.baseVersionId !== undefined && body.baseVersionId !== book.currentVersionId) return c.json({ error: "book_changed" }, 409);
     if (await db.select({ id: versions.id }).from(versions).where(eq(versions.id, versionId)).get()) {
       return c.json({ error: "version_exists" }, 409);
     }
@@ -314,11 +328,10 @@ export function createBookRoutes() {
     if (errors.length > 0) return c.json({ error: "invalid_chapter_index", details: errors }, 400);
     const index = body!.chapters as IndexEntry[];
 
-    const oldVersionId = book.currentVersionId;
-    const staleKeys = [versionTextKey(bookId, oldVersionId)];
-    if (newOriginal) staleKeys.push(currentOriginalKey(book));
+    const previous = await getPrevious(db, bookId);
+    const dropped = previous ? dropPrevious(db, previous, currentOriginalKey(book)) : { queries: [], files: [] };
     const now = new Date();
-    await batch([
+    await guardedBatch(c.get("deps"), isCurrentVersion(bookId, book.currentVersionId), [
       db.insert(versions).values({
         id: versionId,
         bookId,
@@ -337,12 +350,12 @@ export function createBookRoutes() {
           ...(newOriginal && { originalKey: newOriginal.key, originalName: newOriginal.name, originalSize: newOriginal.size }),
         })
         .where(eq(books.id, bookId)),
-      db.delete(chapters).where(eq(chapters.versionId, oldVersionId)),
-      db.delete(versions).where(eq(versions.id, oldVersionId)),
+      keepAsPrevious(db, book, now),
+      ...dropped.queries,
       db.delete(pendingUploads).where(inArray(pendingUploads.key, newOriginal ? [newKey, newOriginal.key] : [newKey])),
-      ...staleFileEntries(db, staleKeys),
+      ...staleFileEntries(db, dropped.files),
     ]);
-    await deleteStaleFiles(c.get("deps"), staleKeys);
+    await deleteStaleFiles(c.get("deps"), dropped.files);
     return c.json({ versionId }, 201);
   });
 

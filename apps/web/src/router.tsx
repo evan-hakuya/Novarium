@@ -23,6 +23,7 @@ import { LoginPage } from "./pages/login";
 import { ReprocessPage } from "./pages/reprocess";
 import { SettingsPage } from "./pages/settings";
 import { TokensPage } from "./pages/tokens";
+import { TrashPage } from "./pages/trash";
 
 interface RouterContext {
   queryClient: QueryClient;
@@ -165,11 +166,17 @@ const settingsRoute = createRoute({
   component: SettingsPage,
 });
 
+const trashRoute = createRoute({
+  getParentRoute: () => ownerRoute,
+  path: "/trash",
+  component: TrashPage,
+});
+
 export function createAppRouter(queryClient: QueryClient) {
   return createRouter({
     routeTree: rootRoute.addChildren([
       loginRoute,
-      ownerRoute.addChildren([booksRoute, importRoute, bookRoute, reprocessRoute, tokensRoute, settingsRoute]),
+      ownerRoute.addChildren([booksRoute, importRoute, bookRoute, reprocessRoute, tokensRoute, settingsRoute, trashRoute]),
     ]),
     context: { queryClient },
   });

@@ -21,8 +21,7 @@ export const settings = sqliteTable("settings", {
   updatedAt: integer("updated_at", { mode: "timestamp_ms" }).notNull(),
 });
 
-// 书。原稿与当前版本的正文都存在对象存储中，键名见 storage/keys.ts。
-export const books = sqliteTable("books", {
+const bookColumns = {
   id: text("id").primaryKey(),
   title: text("title").notNull(),
   author: text("author").notNull().default(""),
@@ -67,6 +66,27 @@ export const books = sqliteTable("books", {
   currentVersionId: text("current_version_id").notNull(),
   createdAt: integer("created_at", { mode: "timestamp_ms" }).notNull(),
   updatedAt: integer("updated_at", { mode: "timestamp_ms" }).notNull(),
+};
+
+// 书。原稿与当前版本的正文都存在对象存储中，键名见 storage/keys.ts。
+export const books = sqliteTable("books", bookColumns);
+
+// 回收站（ADR 0013）：删除时把 books 的一行原样移到这里，标签、刮削记录、版本与章节留在原处。
+// 列与 books 相同，读书库的查询都从 books 出发，所以不用逐处排除回收站里的书。
+export const trashedBooks = sqliteTable("trashed_books", {
+  ...bookColumns,
+  deletedAt: integer("deleted_at", { mode: "timestamp_ms" }).notNull(),
+});
+
+// 每本书保留的上一版（ADR 0013）：版本与章节的记录、正文文件都还在，这里记下是哪个版本、当时的原稿，以及从什么时候开始保留。
+export const previousVersions = sqliteTable("previous_versions", {
+  bookId: text("book_id").primaryKey(),
+  versionId: text("version_id").notNull(),
+  /** 生成上一版所用原稿的键名；和当前原稿相同表示没有换过。 */
+  originalKey: text("original_key").notNull(),
+  originalName: text("original_name").notNull(),
+  originalSize: integer("original_size").notNull(),
+  savedAt: integer("saved_at", { mode: "timestamp_ms" }).notNull(),
 });
 
 // 书的标签。tag 保存所有者输入的文本，(book_id, tag) 唯一。

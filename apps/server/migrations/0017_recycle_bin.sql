@@ -1,0 +1,41 @@
+CREATE TABLE `previous_versions` (
+	`book_id` text PRIMARY KEY NOT NULL,
+	`version_id` text NOT NULL,
+	`original_key` text NOT NULL,
+	`original_name` text NOT NULL,
+	`original_size` integer NOT NULL,
+	`saved_at` integer NOT NULL
+);
+--> statement-breakpoint
+CREATE TABLE `trashed_books` (
+	`id` text PRIMARY KEY NOT NULL,
+	`title` text NOT NULL,
+	`author` text DEFAULT '' NOT NULL,
+	`original_name` text NOT NULL,
+	`original_size` integer NOT NULL,
+	`original_key` text,
+	`intro` text DEFAULT '' NOT NULL,
+	`cover_key` text,
+	`cover_type` text,
+	`scrape_source` text,
+	`scrape_ref` text,
+	`scrape_url` text,
+	`scraped_at` integer,
+	`genre` text,
+	`subgenre` text,
+	`serial_status` text,
+	`aliases` text DEFAULT '[]' NOT NULL,
+	`author_en` text,
+	`source_word_count` integer,
+	`released` text,
+	`source_updated_at` integer,
+	`facets` text,
+	`mature` integer,
+	`source_url` text,
+	`also_on` text,
+	`snapshot` text,
+	`current_version_id` text NOT NULL,
+	`created_at` integer NOT NULL,
+	`updated_at` integer NOT NULL,
+	`deleted_at` integer NOT NULL
+);

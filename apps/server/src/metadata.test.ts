@@ -1,12 +1,12 @@
 import { beforeEach, describe, expect, it } from "vitest";
-import { originalKey, versionTextKey } from "./storage/keys";
+import { originalKey } from "./storage/keys";
 import { addBook, createTestApp, ORIGIN, ownerCookieHeader } from "./test-app";
 
 const BOOK = "11111111-1111-4111-8111-111111111111";
 const PNG = Uint8Array.from([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a, 1, 2, 3]);
 const JPEG = Uint8Array.from([0xff, 0xd8, 0xff, 0xe0, 4, 5, 6]);
 
-describe("书的元数据与删除", () => {
+describe("书的元数据", () => {
   let app: ReturnType<typeof createTestApp>;
   let cookie: string;
   let auth: Record<string, string>;
@@ -79,20 +79,12 @@ describe("书的元数据与删除", () => {
     expect((await admin(`/api/admin/books/${BOOK}/cover`)).status).toBe(404);
   });
 
-  it("删除书：同时删除原稿、版本正文、封面与数据库记录", async () => {
-    await patch({ tags: ["校园"] });
-    const { coverKey } = (await (await putCover(PNG)).json()) as { coverKey: string };
-    const { db, storage } = app.deps;
-    const versionId = (await db.all<{ id: string }>(`select id from versions where book_id = '${BOOK}'`))[0]!.id;
-
-    expect((await admin(`/api/admin/books/${BOOK}`, { method: "DELETE" })).status).toBe(200);
-    expect((await admin(`/api/admin/books/${BOOK}`, { method: "DELETE" })).status).toBe(404);
-    for (const key of [originalKey(BOOK), versionTextKey(BOOK, versionId), coverKey]) expect(await storage.exists(key)).toBe(false);
-    const [counts] = await db.all<Record<string, number>>(
-      `select (select count(*) from books) b, (select count(*) from versions) v, (select count(*) from chapters) c,
-              (select count(*) from book_tags) t, (select count(*) from pending_uploads) p`,
-    );
-    expect(counts).toEqual({ b: 0, v: 0, c: 0, t: 0, p: 0 });
-    expect((await source("/api/source/search?q=旧书名")).books).toEqual([]);
+  it("移到回收站的书，阅读客户端搜不到；恢复后又能搜到", async () => {
+    const titles = async () => (await source("/api/source/search?q=旧书名")).books.length;
+    expect(await titles()).toBe(1);
+    await admin(`/api/admin/books/${BOOK}`, { method: "DELETE" });
+    expect(await titles()).toBe(0);
+    await admin(`/api/admin/trash/${BOOK}/restore`, { method: "POST" });
+    expect(await titles()).toBe(1);
   });
 });

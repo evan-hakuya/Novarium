@@ -17,6 +17,8 @@ export interface BackupInfo {
   now: number;
   lastAt: number | null;
   books: BackupBook[];
+  /** 仍在回收站里的书的 ID：恢复时跳过，要到回收站恢复。 */
+  trashed: string[];
 }
 
 export const fetchBackupInfo = () => request<BackupInfo>("/api/admin/backup");
