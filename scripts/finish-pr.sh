@@ -28,14 +28,16 @@ wait_ci() {
   return 1
 }
 branch=$(gh pr view "$pr" --json headRefName -q .headRefName) # PR 号写错或 gh 未登录时立刻失败，不白等
-head=$(retry git ls-remote --exit-code origin "refs/heads/$branch" | cut -f1) # 直接问 git：PR 接口里的最新提交可能滞后
-echo "waiting for CI on ${head:0:7}"
-wait_ci
-
 # 合并请求成功、回包却超时时，再次合并会报「已合并」：以 PR 状态为准。
 merged() { [ "$(gh pr view "$pr" --json state -q .state)" = MERGED ]; }
 merge() { gh pr merge "$pr" --squash --delete-branch --match-head-commit "$head" || merged; }
-retry merge
+if ! merged; then # 合并后的步骤失败时可以重跑：远端分支已删，直接接着做
+  # 直接问 git：PR 接口里的最新提交可能滞后
+  head=$(retry git ls-remote --exit-code origin "refs/heads/$branch" | cut -f1) || { echo "remote branch not found: $branch"; exit 1; }
+  echo "waiting for CI on ${head:0:7}"
+  wait_ci
+  retry merge
+fi
 # 合并后才勾选，合并失败时 issue 不会被误勾。
 body=$(gh issue view "$issue" --json body -q .body)
 retry gh issue edit "$issue" --body "${body//- \[ \]/- [x]}" >/dev/null
