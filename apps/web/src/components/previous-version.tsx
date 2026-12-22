@@ -7,8 +7,8 @@ import { Dialog, DialogContent, DialogDescription, DialogTitle } from "@/compone
 import { volumeNames } from "@/lib/process";
 import { cn } from "@/lib/utils";
 
-/** 书详情页标题下的「退回上一版」（ADR 0013）。没有上一版或读取失败时不显示。 */
-export function PreviousVersionLine({ data, onRolledBack }: { data: BookDetail; onRolledBack: (processedAt: string) => void }) {
+/** 书详情页的「回退版本」（ADR 0013）。没有上一版或读取失败时不显示。 */
+export function RollbackButton({ data, onRolledBack }: { data: BookDetail; onRolledBack: (processedAt: string) => void }) {
   const { book, version, chapters } = data;
   const queryClient = useQueryClient();
   const previous = useQuery({ queryKey: previousQueryKey(book.id), queryFn: () => fetchPrevious(book.id) });
@@ -40,26 +40,20 @@ export function PreviousVersionLine({ data, onRolledBack }: { data: BookDetail; 
   return (
     <>
       {previous.data && (
-      <p className="mt-1 flex w-fit flex-wrap items-center gap-x-2 text-xs text-muted-foreground">
-        <span>
-          整理于 {formatDateTime(version.createdAt)}，上一版保留到 {formatDateTime(previous.data.expiresAt).slice(0, 10)}
-        </span>
         <Button
-          size="xs"
-          variant="link"
-          className="h-auto px-0 pointer-coarse:min-h-11"
+          size="sm"
+          variant="outline"
           onClick={() => {
             rollback.reset();
             setTarget(previous.data!);
           }}
         >
-          退回上一版
+          回退版本
         </Button>
-      </p>
       )}
       <Dialog open={target !== null} onOpenChange={(open) => !open && close()}>
         <DialogContent className="max-w-lg" dismissible={!rollback.isPending}>
-          <DialogTitle>退回上一版？</DialogTitle>
+          <DialogTitle>回退到上一版？</DialogTitle>
           <table className="w-full text-sm">
             <thead>
               <tr className="text-left text-muted-foreground">
@@ -80,7 +74,8 @@ export function PreviousVersionLine({ data, onRolledBack }: { data: BookDetail; 
             </tbody>
           </table>
           <DialogDescription>
-            退回后，现在的版本会成为「上一版」，再保留 30 天，可以随时换回来。书名、简介、标签和封面不变。阅读客户端刷新目录后看到退回的版本。
+            {target && `上一版保留到 ${formatDateTime(target.expiresAt).slice(0, 10)}。`}
+            回退后，现在的版本会成为「上一版」，再保留 30 天，可以随时换回来。书名、简介、标签和封面不变。阅读客户端刷新目录后看到回退的版本。
           </DialogDescription>
           {rollback.isError && <p role="alert" className="text-sm text-destructive">{describeError(rollback.error)}</p>}
           <div className="flex justify-end gap-2">
@@ -88,7 +83,7 @@ export function PreviousVersionLine({ data, onRolledBack }: { data: BookDetail; 
               取消
             </Button>
             <Button size="sm" className="pointer-coarse:h-11" disabled={rollback.isPending} onClick={() => target && rollback.mutate(target)}>
-              {rollback.isPending ? "退回中…" : "退回上一版"}
+              {rollback.isPending ? "回退中…" : "回退版本"}
             </Button>
           </div>
         </DialogContent>

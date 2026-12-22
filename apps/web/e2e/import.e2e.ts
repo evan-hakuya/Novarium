@@ -2821,14 +2821,14 @@ test("rolls back to the previous version and forward again (#398)", async ({ pag
   await login(page);
   await page.goto("/import");
   await page.locator("#file").setInputFiles({
-    name: "退回测试书.txt",
+    name: "回退测试书.txt",
     mimeType: "text/plain",
     buffer: Buffer.from("第一章 开端\n　　他推门走了进去。\n第二章 继续\n　　雨一直没有停。\n"),
   });
   await expect(page.getByText("2 章 · 整理后")).toBeVisible({ timeout: 60_000 });
   await page.getByRole("button", { name: "导入这本书", exact: true }).click();
   await expect(page).toHaveURL(/\/books\/[^/]+$/, { timeout: 60_000 });
-  const open = page.getByRole("button", { name: "退回上一版" });
+  const open = page.getByRole("button", { name: "回退版本" });
   await expect(page.getByText("2 章 · 原稿")).toBeVisible();
   await expect(open).toHaveCount(0);
 
@@ -2842,11 +2842,12 @@ test("rolls back to the previous version and forward again (#398)", async ({ pag
   await page.reload();
   await expect(page.getByText("1 章 · 原稿")).toBeVisible();
 
-  const dialog = page.getByRole("dialog", { name: "退回上一版？" });
+  const dialog = page.getByRole("dialog", { name: "回退到上一版？" });
   await open.click();
   await expect(dialog.getByRole("row", { name: "章节" })).toHaveText("章节1 章2 章");
   await expect(dialog.getByRole("row", { name: "分卷" })).toHaveText("分卷1 卷没有");
-  await dialog.getByRole("button", { name: "退回上一版" }).click();
+  await expect(dialog).toContainText(/上一版保留到 \d{4}-\d\d-\d\d。/);
+  await dialog.getByRole("button", { name: "回退版本" }).click();
   await expect(page.getByRole("status").filter({ hasText: "已换到" })).toBeVisible();
   await expect(page.getByText("2 章 · 原稿")).toBeVisible();
   await expect(page.getByText("他推门走了进去。")).toBeVisible();
@@ -2855,13 +2856,13 @@ test("rolls back to the previous version and forward again (#398)", async ({ pag
   await open.click();
   await expect(dialog).toBeVisible();
   await page.request.post(`/api/admin/books/${id}/previous`, { data: { versionId } });
-  await dialog.getByRole("button", { name: "退回上一版" }).click();
-  await expect(dialog.getByRole("alert")).toContainText("没有退回");
+  await dialog.getByRole("button", { name: "回退版本" }).click();
+  await expect(dialog.getByRole("alert")).toContainText("没有回退");
   await dialog.getByRole("button", { name: "取消" }).click();
   await expect(page.getByText("1 章 · 原稿")).toBeVisible();
   await expect(page.getByText("全部正文")).toBeVisible();
 
-  // 重新整理页打开期间，另一个页面退回了版本：不保存，说明原因。
+  // 重新整理页打开期间，另一个页面回退了版本：不保存，说明原因。
   await page.getByRole("link", { name: "重新整理", exact: true }).click();
   const save = page.getByRole("button", { name: "保存为新版本" }).first();
   await expect(save).toBeEnabled({ timeout: 60_000 });

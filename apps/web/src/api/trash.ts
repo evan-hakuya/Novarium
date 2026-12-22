@@ -19,7 +19,7 @@ export const restoreTrashed = (id: string) => request<{ id: string }>(`/api/admi
 export const purgeTrashed = (id: string) => request<{ deleted: true }>(`/api/admin/trash/${id}`, { method: "DELETE" });
 export const trashedCoverUrl = (book: TrashedBook) => (book.coverKey ? `/api/admin/trash/${book.id}/cover` : null);
 
-/** 可以退回的上一版。 */
+/** 可以回退的上一版。 */
 export interface PreviousVersion {
   versionId: string;
   processedAt: string;
@@ -30,7 +30,7 @@ export interface PreviousVersion {
   expiresAt: string;
 }
 
-/** 放在 ["books", id] 之下：保存新版本或退回后随书一起重新读取。 */
+/** 放在 ["books", id] 之下：保存新版本或回退后随书一起重新读取。 */
 export const previousQueryKey = (bookId: string) => ["books", bookId, "previous"] as const;
 export const fetchPrevious = (bookId: string) =>
   request<{ previous: PreviousVersion | null }>(`/api/admin/books/${bookId}/previous`).then((r) => r.previous);
