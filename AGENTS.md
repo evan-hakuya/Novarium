@@ -14,7 +14,7 @@ Single-context: one `GLOSSARY.md` and `docs/adr/` at the repo root. See `docs/ag
 
 ### Grilling
 
-Append each decision to `/tmp/novarium-tickets/grill-<topic>.md` the moment the owner confirms it (round and question, e.g. `R2-Q3`, the decision, the owner's words). After a context compaction, read every `/tmp/novarium-tickets/grill-*.md` before asking the next question; when grilling ends, move each decision where it belongs (ADR, `GLOSSARY.md` or issue).
+Append each decision to `.scratch/grill-<topic>.md` the moment the owner confirms it (round and question, e.g. `R2-Q3`, the decision, the owner's words). After a context compaction, read every `.scratch/grill-*.md` before asking the next question. `.scratch/` is git-ignored and survives a reboot. When grilling ends, move each decision where it belongs (ADR, `GLOSSARY.md` or issue).
 
 ### Book source debugging
 
