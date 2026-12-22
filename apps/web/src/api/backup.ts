@@ -1,5 +1,5 @@
 import type { ProcessOptions } from "@novarium/core";
-import { ApiError, request, type BookDetail } from "./books";
+import { ApiError, randomId, request, type BookDetail } from "./books";
 
 export const backupQueryKey = ["backup"] as const;
 
@@ -40,34 +40,38 @@ export interface BookFiles {
   cover: Uint8Array | null;
 }
 
-/** 读取一本书的全部内容。书已被删除时返回 null。 */
+/** 读取一本书的全部内容。只有服务端明确回答没有这本书（已被删除）时才返回 null，其他情况都抛错，不能悄悄漏掉。 */
 export async function fetchBookFiles(id: string, signal: AbortSignal): Promise<BookFiles | null> {
   const base = `/api/admin/books/${id}`;
-  const record = await request<BookDetail>(base, { signal }).catch((error: unknown) => {
-    if (error instanceof ApiError && error.status === 404) return null;
+  const record = await request<BookDetail | null>(base, { signal }).catch((error: unknown) => {
+    if (error instanceof ApiError && error.code === "not_found") return "deleted" as const;
     throw error;
   });
-  if (!record) return null;
+  if (record === "deleted") return null;
+  // 回应断在中途或被代理换成别的页面时，状态仍可能是 200。
+  if (record?.book?.id !== id || !record.version?.id || !Array.isArray(record.chapters)) throw new ApiError(502, "bad_response");
   const original = await fetchBytes(`${base}/original`, signal);
   const cover = record.book.coverKey ? await fetchBytes(`${base}/cover?v=${record.book.coverKey.split("/").pop()}`, signal) : null;
-  // 正文最后读：期间保存了新版本的话，这个版本已经删除，读取失败，不会混入新旧两版。
+  // 正文最后读：期间保存了新版本的话，读取失败，不会混入新旧两版。
   const text = await fetchBytes(`${base}/versions/${record.version.id}/text`, signal);
+  if (original.length !== record.book.originalSize || text.length !== record.version.textSize) throw new ApiError(500, "file_damaged");
   return { record, original, text, cover };
 }
 
 /** 把一本书写入书库。文件先上传，最后一步一次写入全部记录；书已经在书库中时不改动它。 */
-export async function restoreBookFiles({ record, original, text, cover }: BookFiles, coverUploadId: string, signal: AbortSignal) {
-  const id = record.book.id;
-  const base = `/api/admin/books/${id}`;
+export async function restoreBookFiles({ record, original, text, cover }: BookFiles, signal: AbortSignal) {
+  const base = `/api/admin/books/${record.book.id}`;
+  // 每次都用新的 ID，不会改写另一个页面正在恢复的同一本书。
+  const [versionId, originalUploadId, coverUploadId] = [randomId(), randomId(), randomId()];
   const put = (path: string, body: Uint8Array) => request(path, { method: "PUT", body: body as Uint8Array<ArrayBuffer>, signal });
   try {
-    await put(`${base}/original`, original);
-    await put(`${base}/versions/${record.version.id}/text`, text);
-    if (cover) await put(`${base}/covers/${coverUploadId}`, cover);
+    await put(`${base}/restore/original/${originalUploadId}`, original);
+    await put(`${base}/versions/${versionId}/text`, text);
+    if (cover) await put(`${base}/restore/cover/${coverUploadId}`, cover);
     await request("/api/admin/books/restore", {
       method: "POST",
       headers: { "content-type": "application/json" },
-      body: JSON.stringify({ record, ...(cover && { coverUploadId }) }),
+      body: JSON.stringify({ record, versionId, originalUploadId, ...(cover && { coverUploadId }) }),
       signal,
     });
   } catch (error) {

@@ -27,7 +27,7 @@ export function createBackup(books: BackupBook[], fetchFiles: (id: string, signa
   };
   let next = 0;
   return {
-    async run(processOptions: ProcessOptions, onProgress: (p: Progress) => void, signal: AbortSignal): Promise<{ file: Blob; count: number }> {
+    async run(processOptions: ProcessOptions, onProgress: (p: Progress) => void, signal: AbortSignal): Promise<{ file: Blob; ids: string[] }> {
       for (; next < books.length; next++) {
         const { id, title } = books[next]!;
         onProgress({ done: next, total: books.length, title });
@@ -44,7 +44,7 @@ export function createBackup(books: BackupBook[], fetchFiles: (id: string, signa
       const manifest: BackupManifest = { format: "novarium-backup", version: VERSION, createdAt: new Date().toISOString(), books: included, processOptions };
       await add(MANIFEST, json(manifest));
       signal.throwIfAborted();
-      return { file: new Blob([...parts, ...(zip.finish() as Uint8Array<ArrayBuffer>[])], { type: "application/zip" }), count: included.length };
+      return { file: new Blob([...parts, ...(zip.finish() as Uint8Array<ArrayBuffer>[])], { type: "application/zip" }), ids: included.map((b) => b.id) };
     },
   };
 }
@@ -101,7 +101,7 @@ export function failureReason(error: unknown): string {
   if (error instanceof SyntaxError) return "备份文件中这本书的内容已损坏";
   if (error instanceof ApiError) {
     const text = describeError(error).replace(/。$/, "");
-    return ["original_missing", "text_missing", "not_found"].includes(error.code) ? `${text}。重试仍失败时，可以放弃后用「只备份部分书」跳过它` : text;
+    return ["original_missing", "text_missing", "file_damaged"].includes(error.code) ? `${text}。重试仍失败时，可以放弃后用「只备份部分书」跳过它` : text;
   }
   // fetch 的网络错误是 TypeError。
   if (error instanceof TypeError) return "网络连接中断";

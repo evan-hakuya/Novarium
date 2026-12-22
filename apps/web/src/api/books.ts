@@ -106,7 +106,7 @@ export interface BookDetail {
     scrapes: { source: ScrapeSourceId; ref: string; url: string; scrapedAt: string }[];
   };
   /** 当前版本。options 是生成它的整理选项。 */
-  version: { id: string; options: ProcessOptions; createdAt: string };
+  version: { id: string; options: ProcessOptions; textSize: number; createdAt: string };
   chapters: { order: number; title: string; number: number | null; byteOffset: number; byteLength: number; volume: string | null; notice: boolean }[];
 }
 
@@ -289,6 +289,8 @@ export async function importBook(book: NewBook, onStep?: (step: "original" | "te
 const errorText: Record<string, string> = {
   version_text_missing: "新版本正文没有上传完整。",
   text_missing: "正文文件丢失。",
+  file_damaged: "存储中的文件不完整。",
+  bad_response: "服务端的回应无法识别。",
   invalid_backup: "备份中的书目信息无法识别。",
   original_missing: "原稿文件丢失。",
   too_large: "文件超过 100 MB，无法上传。",

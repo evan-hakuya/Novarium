@@ -54,7 +54,8 @@ export function SettingsPage() {
     },
   });
 
-  if (saved.isError || !draft) {
+  // 读到过一次就一直显示表单：后台刷新失败时不能卸载正在备份的卡片。
+  if (!draft) {
     return (
       <div className="flex flex-col gap-6">
         <h1 className="font-heading text-3xl font-semibold tracking-tight">设置</h1>

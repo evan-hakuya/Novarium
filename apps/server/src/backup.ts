@@ -1,6 +1,6 @@
 import { Hono } from "hono";
-import { desc, eq, inArray } from "drizzle-orm";
-import { parseProcessOptions, validateChapterIndex } from "@novarium/core/validate";
+import { and, desc, eq, inArray, sql } from "drizzle-orm";
+import { DEFAULT_PROCESS_OPTIONS, parseProcessOptions, validateChapterIndex } from "@novarium/core/validate";
 import type { AppDeps } from "./app";
 import { bookExists, bookHealth, insertChapters, storeUpload, type BatchQuery, type IndexEntry } from "./books";
 import { books, bookScrapeSources, bookTags, pendingUploads, settings, versions } from "./db/schema";
@@ -17,7 +17,7 @@ import {
 } from "./metadata";
 import type { Released, ScrapeSnapshot, ScrapeSourceId } from "./scrape";
 import { SOURCE_IDS } from "./scrape-routes";
-import { coverKey, isUuid, originalKey, versionTextKey } from "./storage/keys";
+import { coverKey, isUuid, replacementOriginalKey, versionTextKey } from "./storage/keys";
 
 type Env = { Variables: { deps: AppDeps } };
 
@@ -69,32 +69,39 @@ export function createBackupRoutes() {
     return c.json({ ok: true });
   });
 
-  // 某个版本的正文原文。读取期间切换了版本时返回 404，备份不会混入新旧版本。
+  // 当前版本的正文原文。读取期间切换了版本时返回 404，备份不会混入新旧版本；旧文件可能还没删掉，所以查记录而不是只看文件。
   app.get("/books/:bookId/versions/:versionId/text", async (c) => {
     const { bookId, versionId } = c.req.param();
-    const stream = isUuid(bookId) && isUuid(versionId) ? await c.get("deps").storage.get(versionTextKey(bookId, versionId)) : null;
+    const { db, storage } = c.get("deps");
+    const current = await db.select({ id: books.id }).from(books).where(and(eq(books.id, bookId), eq(books.currentVersionId, versionId))).get();
+    const stream = current ? await storage.get(versionTextKey(bookId, versionId)) : null;
     if (!stream) return c.json({ error: "text_missing" }, 404);
     return new Response(stream, { headers: { "content-type": "text/plain; charset=utf-8" } });
   });
 
-  // 恢复一本书：先上传原稿、正文（与导入同样的地址）和封面，再提交书目信息，全部记录在一个批次中写入。
-  app.put("/books/:bookId/covers/:uploadId", async (c) => {
-    const { bookId, uploadId } = c.req.param();
+  // 恢复一本书：先上传原稿、封面和正文（正文与导入同样的地址），再提交书目信息，全部记录在一个批次中写入。
+  // 每次恢复都用新的上传 ID 与版本 ID：两个页面同时恢复同一本书时，不会改写对方已经提交的文件。
+  app.put("/books/:bookId/restore/:kind{original|cover}/:uploadId", async (c) => {
+    const { bookId, kind, uploadId } = c.req.param();
     if (!isUuid(bookId) || !isUuid(uploadId)) return c.json({ error: "invalid_id" }, 400);
     if (await bookExists(c.get("deps").db, bookId)) return c.json({ error: "book_exists" }, 409);
-    return storeUpload(c, coverKey(bookId, uploadId), MAX_COVER_BYTES);
+    return kind === "cover" ? storeUpload(c, coverKey(bookId, uploadId), MAX_COVER_BYTES) : storeUpload(c, replacementOriginalKey(bookId, uploadId));
   });
 
   app.post("/books/restore", async (c) => {
     const { db, storage, batch } = c.get("deps");
-    const body = (await c.req.json().catch(() => null)) as { record?: unknown; coverUploadId?: unknown } | null;
+    const body = (await c.req.json().catch(() => null)) as { record?: unknown; versionId?: unknown; originalUploadId?: unknown; coverUploadId?: unknown } | null;
     const parsed = parseRecord(body?.record);
     if (typeof parsed === "string") return c.json({ error: "invalid_backup", details: [parsed] }, 400);
     const { book, version, chapters: rawChapters, tags, scrapes } = parsed;
     const id = book.id;
+    const { versionId, originalUploadId, coverUploadId } = body!;
+    const validId = (v: unknown): v is string => typeof v === "string" && isUuid(v);
+    if (!validId(versionId) || !validId(originalUploadId) || (coverUploadId !== undefined && !validId(coverUploadId))) return c.json({ error: "invalid_id" }, 400);
     if (await bookExists(db, id)) return c.json({ error: "book_exists" }, 409);
 
-    const keys = [originalKey(id), versionTextKey(id, version.id)];
+    const newOriginalKey = replacementOriginalKey(id, originalUploadId);
+    const keys = [newOriginalKey, versionTextKey(id, versionId)];
     const [originalSize, textSize] = await Promise.all(keys.map((key) => storage.size(key)));
     if (originalSize == null) return c.json({ error: "original_missing" }, 400);
     if (textSize == null) return c.json({ error: "version_text_missing" }, 400);
@@ -103,10 +110,8 @@ export function createBackupRoutes() {
     const index = rawChapters as IndexEntry[];
 
     let cover: { coverKey: string; coverType: string } | null = null;
-    if (body!.coverUploadId !== undefined) {
-      const uploadId = body!.coverUploadId;
-      if (typeof uploadId !== "string" || !isUuid(uploadId)) return c.json({ error: "invalid_id" }, 400);
-      const key = coverKey(id, uploadId);
+    if (coverUploadId !== undefined) {
+      const key = coverKey(id, coverUploadId);
       const size = await storage.size(key);
       const head = size ? await storage.get(key, { offset: 0, length: Math.min(size, 12) }) : null;
       const coverType = head && sniffImageType(new Uint8Array(await new Response(head).arrayBuffer()));
@@ -117,7 +122,7 @@ export function createBackupRoutes() {
 
     const queries: [BatchQuery, ...BatchQuery[]] = [
       db.insert(versions).values({
-        id: version.id,
+        id: versionId,
         bookId: id,
         options: version.options,
         textSize,
@@ -125,9 +130,14 @@ export function createBackupRoutes() {
         health: bookHealth(index, version.options),
         createdAt: version.createdAt,
       }),
-      insertChapters(db, version.id, index),
-      db.insert(books).values({ ...book, ...cover, originalSize, currentVersionId: version.id }),
+      insertChapters(db, versionId, index),
+      db.insert(books).values({ ...book, ...cover, originalKey: newOriginalKey, originalSize, currentVersionId: versionId }),
       db.delete(pendingUploads).where(inArray(pendingUploads.key, keys)),
+      // 恢复进来的是旧内容：从「上次备份」中去掉这本书，它才会显示为有变化。
+      db
+        .update(settings)
+        .set({ value: sql`json_set(${settings.value}, '$.ids', json((select json_group_array(j.value) from json_each(${settings.value}, '$.ids') j where j.value <> ${id})))` })
+        .where(eq(settings.key, LAST_BACKUP_KEY)),
     ];
     if (tags.length > 0) queries.push(db.insert(bookTags).values(tags.map((tag) => ({ bookId: id, tag }))));
     if (scrapes.length > 0) queries.push(db.insert(bookScrapeSources).values(scrapes.map((s) => ({ ...s, bookId: id }))));
@@ -140,7 +150,10 @@ export function createBackupRoutes() {
 
 class Invalid extends Error {}
 
-/** 校验备份里的一本书（GET /books/:bookId 的返回）。无效时返回出错的字段名。 */
+/**
+ * 校验备份里的一本书（GET /books/:bookId 的返回）。书名、作者、简介、标签、日期等无效时返回出错的字段名。
+ * 只供显示的刮削信息无效时丢弃或裁剪，整理选项无效时用默认值，不因此挡住整本书。
+ */
 function parseRecord(value: unknown) {
   const obj = (v: unknown, name: string) => {
     if (typeof v !== "object" || v === null || Array.isArray(v)) throw new Invalid(name);
@@ -151,30 +164,36 @@ function parseRecord(value: unknown) {
     return v as T;
   };
   const text = (o: Record<string, unknown>, name: string, max: number) => check<string>(typeof o[name] === "string" && (o[name] as string).length <= max, o[name], name);
-  const optional = <T>(o: Record<string, unknown>, name: string, read: (o: Record<string, unknown>, name: string) => T): T | null =>
-    o[name] === null || o[name] === undefined ? null : read(o, name);
   const date = (o: Record<string, unknown>, name: string) => {
     const d = new Date(typeof o[name] === "string" ? o[name] : NaN);
     return check<Date>(!Number.isNaN(d.getTime()), d, name);
   };
+  const id = (o: Record<string, unknown>, name: string) => check<string>(typeof o.id === "string" && isUuid(o.id), o.id, name);
+  // 以下用于只供显示的字段。
+  const soft = <T>(read: () => T): T | null => {
+    try {
+      return read();
+    } catch (error) {
+      if (error instanceof Invalid) return null;
+      throw error;
+    }
+  };
+  const clip = (o: Record<string, unknown>, name: string, max = 200) => check<string>(typeof o[name] === "string", o[name], name).slice(0, max);
   // 这些地址会显示成链接，只接受 http(s)。
   const url = (o: Record<string, unknown>, name: string) => check<string>(/^https?:\/\//i.test(text(o, name, 2000)), o[name], name);
-  const list = <T>(v: unknown, name: string, read: (o: Record<string, unknown>) => T): T[] => check<unknown[]>(Array.isArray(v) && v.length <= 100, v, name).map((e) => read(obj(e, name)));
-  const id = (o: Record<string, unknown>, name: string) => check<string>(typeof o.id === "string" && isUuid(o.id), o.id, name);
+  const list = <T>(v: unknown, read: (o: Record<string, unknown>) => T): T[] | null =>
+    Array.isArray(v) ? v.slice(0, 100).flatMap((e) => soft(() => [read(obj(e, "item"))]) ?? []) : null;
   try {
     const record = obj(value, "record");
     const b = obj(record.book, "book");
     const v = obj(record.version, "version");
     const options = parseProcessOptions(v.options);
-    if (!options.ok) throw new Invalid(`options: ${options.error}`);
     const tags = parseTags(b.tags);
     const aliases = parseAliases(b.aliases);
     if (!tags) throw new Invalid("tags");
     if (!aliases) throw new Invalid("aliases");
     const title = text(b, "title", MAX_TITLE_LENGTH);
     if (!title.trim()) throw new Invalid("title");
-    const short = (o: Record<string, unknown>, name: string) => text(o, name, 200);
-    const facet = (f: Record<string, unknown>) => ({ key: short(f, "key"), label: short(f, "label"), value: short(f, "value"), ...(f.raw !== undefined && { raw: short(f, "raw") }) });
     return {
       book: {
         id: id(b, "book.id"),
@@ -182,39 +201,40 @@ function parseRecord(value: unknown) {
         author: text(b, "author", MAX_AUTHOR_LENGTH),
         originalName: text(b, "originalName", 255),
         intro: text(b, "intro", MAX_INTRO_LENGTH),
-        scrapeSource: optional(b, "scrapeSource", short),
-        scrapeRef: optional(b, "scrapeRef", short),
-        scrapeUrl: optional(b, "scrapeUrl", url),
-        scrapedAt: optional(b, "scrapedAt", date),
-        genre: optional(b, "genre", (o, n) => text(o, n, MAX_GENRE_LENGTH)),
-        subgenre: optional(b, "subgenre", (o, n) => text(o, n, MAX_GENRE_LENGTH)),
-        serialStatus: optional(b, "serialStatus", (o, n) => check<string>((SERIAL_STATUSES as readonly unknown[]).includes(o[n]), o[n], n)),
+        scrapeSource: soft(() => text(b, "scrapeSource", 200)),
+        scrapeRef: soft(() => text(b, "scrapeRef", 200)),
+        scrapeUrl: soft(() => url(b, "scrapeUrl")),
+        scrapedAt: soft(() => date(b, "scrapedAt")),
+        genre: soft(() => clip(b, "genre", MAX_GENRE_LENGTH)),
+        subgenre: soft(() => clip(b, "subgenre", MAX_GENRE_LENGTH)),
+        serialStatus: SERIAL_STATUSES.find((s) => s === b.serialStatus) ?? null,
         aliases,
-        authorEn: optional(b, "authorEn", (o, n) => text(o, n, MAX_AUTHOR_LENGTH)),
-        sourceWordCount: optional(b, "sourceWordCount", (o, n) => check<number>(Number.isSafeInteger(o[n]) && (o[n] as number) >= 0, o[n], n)),
-        released: optional(b, "released", (o, n): Released => {
-          const r = obj(o[n], n);
-          return { date: short(r, "date"), precision: short(r, "precision"), estimated: check<boolean>(typeof r.estimated === "boolean", r.estimated, n) };
+        authorEn: soft(() => clip(b, "authorEn", MAX_AUTHOR_LENGTH)),
+        sourceWordCount: typeof b.sourceWordCount === "number" && b.sourceWordCount >= 0 ? Math.round(b.sourceWordCount) : null,
+        released: soft((): Released => {
+          const r = obj(b.released, "released");
+          return { date: clip(r, "date"), precision: clip(r, "precision"), estimated: r.estimated === true };
         }),
-        sourceUpdatedAt: optional(b, "sourceUpdatedAt", date),
-        facets: optional(b, "facets", (o, n) => list(o[n], n, facet)),
-        mature: optional(b, "mature", (o, n) => check<boolean>(typeof o[n] === "boolean", o[n], n)),
-        sourceUrl: optional(b, "sourceUrl", url),
-        alsoOn: optional(b, "alsoOn", (o, n) => list(o[n], n, (e) => ({ platform: short(e, "platform"), url: url(e, "url") }))),
+        sourceUpdatedAt: soft(() => date(b, "sourceUpdatedAt")),
+        facets: list(b.facets, (f) => ({ key: clip(f, "key"), label: clip(f, "label"), value: clip(f, "value"), ...(f.raw !== undefined && { raw: clip(f, "raw") }) })),
+        mature: typeof b.mature === "boolean" ? b.mature : null,
+        sourceUrl: soft(() => url(b, "sourceUrl")),
+        alsoOn: list(b.alsoOn, (e) => ({ platform: clip(e, "platform"), url: url(e, "url") })),
         // 快照现在不显示，只保存（#119），所以只确认是对象。
-        snapshot: optional(b, "snapshot", (o, n) => obj(o[n], n) as unknown as ScrapeSnapshot),
+        snapshot: soft(() => obj(b.snapshot, "snapshot") as unknown as ScrapeSnapshot),
         createdAt: date(b, "createdAt"),
         updatedAt: date(b, "updatedAt"),
       },
-      version: { id: id(v, "version.id"), options: options.options, createdAt: date(v, "createdAt") },
+      version: { options: options.ok ? options.options : DEFAULT_PROCESS_OPTIONS, createdAt: date(v, "createdAt") },
       chapters: record.chapters,
       tags,
-      scrapes: list(b.scrapes, "scrapes", (s) => ({
-        source: check<ScrapeSourceId>((SOURCE_IDS as readonly unknown[]).includes(s.source), s.source, "source"),
-        ref: short(s, "ref"),
-        url: s.url === "" ? "" : url(s, "url"),
-        scrapedAt: date(s, "scrapedAt"),
-      })),
+      scrapes:
+        list(b.scrapes, (s) => ({
+          source: check<ScrapeSourceId>((SOURCE_IDS as readonly unknown[]).includes(s.source), s.source, "source"),
+          ref: text(s, "ref", 200),
+          url: soft(() => url(s, "url")) ?? "",
+          scrapedAt: date(s, "scrapedAt"),
+        })) ?? [],
     };
   } catch (error) {
     if (error instanceof Invalid) return error.message;

@@ -200,7 +200,7 @@ export function createBookRoutes() {
     const bookId = c.req.param("bookId");
     // 一条语句取书与当前版本，切换版本时不会读到新旧混合的数据。
     const row = await db
-      .select({ book: books, version: { id: versions.id, options: versions.options, createdAt: versions.createdAt } })
+      .select({ book: books, version: { id: versions.id, options: versions.options, textSize: versions.textSize, createdAt: versions.createdAt } })
       .from(books)
       .innerJoin(versions, eq(versions.id, books.currentVersionId))
       .where(eq(books.id, bookId))

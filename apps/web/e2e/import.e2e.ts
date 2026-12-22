@@ -2662,7 +2662,8 @@ test("backs up books to a zip, resumes after a failure, and restores deleted boo
   }
   const read = async (id: string) => {
     const detail = await (await page.request.get(`/api/admin/books/${id}`)).json();
-    return { ...detail, book: { ...detail.book, coverKey: null } };
+    // 恢复后版本 ID 与文件的键名是新的，其余都不变。
+    return { ...detail, version: { ...detail.version, id: "" }, book: { ...detail.book, coverKey: null, originalKey: null, currentVersionId: "" } };
   };
   const unpicked = books.pop()!; // 丙不选，留在书库里
   const before = await Promise.all(books.map((b) => read(b.id)));
@@ -2686,6 +2687,22 @@ test("backs up books to a zip, resumes after a failure, and restores deleted boo
   await expect(backup.getByRole("alert")).toContainText("《备份测试甲》读取失败：网络连接中断");
   await expect(restore.getByRole("button", { name: "选择备份文件" })).toBeDisabled();
   await page.unroute(url);
+  await test.step("a failed background refresh or a cancelled navigation keeps the backup", async () => {
+    const options = "**/api/admin/settings/process-options";
+    let failures = 0;
+    await page.route(options, (route) => (failures++, route.fulfill({ status: 500, json: { error: "x" } })));
+    await page.evaluate(() => (window.dispatchEvent(new Event("offline")), window.dispatchEvent(new Event("online"))));
+    // 首次加 3 次重试都失败后，查询才进入错误状态。
+    await expect.poll(() => failures, { timeout: 20_000 }).toBe(4);
+    await page.waitForTimeout(500);
+    await page.unroute(options);
+    await expect(backup.getByRole("button", { name: "从这本继续" })).toBeVisible();
+    await page.getByRole("navigation").getByRole("link").first().click();
+    const dialog = page.getByRole("alertdialog").or(page.getByRole("dialog"));
+    await expect(dialog).toContainText("备份还没有完成，要离开吗？");
+    await dialog.getByRole("button", { name: "取消" }).click();
+    await expect(page).toHaveURL(/\/settings$/);
+  });
   const downloading = page.waitForEvent("download");
   await backup.getByRole("button", { name: "从这本继续" }).click();
   const download = await downloading;

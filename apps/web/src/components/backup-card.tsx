@@ -1,14 +1,15 @@
-import { useEffect, useId, useRef, useState, type ReactNode } from "react";
-import { Link } from "@tanstack/react-router";
+import { useCallback, useEffect, useId, useRef, useState, type ReactNode } from "react";
+import { Link, useBlocker } from "@tanstack/react-router";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import type { ProcessOptions } from "@novarium/core";
 import { CircleCheck, Download, Upload } from "lucide-react";
 import { backupQueryKey, fetchBackupInfo, fetchBookFiles, restoreBookFiles, saveLastBackup, type BackupBook, type BackupInfo } from "@/api/backup";
-import { booksQueryKey, describeError, formatBytes, formatDateTime, randomId } from "@/api/books";
+import { booksQueryKey, describeError, formatBytes, formatDateTime } from "@/api/books";
 import { fetchDefaultProcessOptions, saveDefaultProcessOptions } from "@/api/settings";
 import { Button } from "@/components/ui/button";
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
 import { Checkbox } from "@/components/ui/checkbox";
+import { ConfirmDialog } from "@/components/ui/dialog";
 import { Label } from "@/components/ui/label";
 import { BackupFileError, createBackup, failureReason, openBackup, type OpenedBackup, type Progress } from "@/lib/backup";
 
@@ -21,6 +22,7 @@ type BackupState =
 type RestoreState =
   | { kind: "reading" }
   | { kind: "confirm" }
+  | { kind: "saving" }
   | ({ kind: "running" } & Progress)
   | ({ kind: "failed"; reason: string } & Progress)
   | { kind: "error"; reason: string }
@@ -53,21 +55,24 @@ export function BackupCard({ onSettingsRestored }: { onSettingsRestored: (option
   const [withSettings, setWithSettings] = useState(false);
   const fileInput = useRef<HTMLInputElement>(null);
   const settingsId = useId();
-  const abort = useRef<AbortController | null>(null);
+  const backupAbort = useRef<AbortController | null>(null);
+  const restoreAbort = useRef<AbortController | null>(null);
   /** 中断后继续用的进度。 */
   const backupJob = useRef<{ run: ReturnType<typeof createBackup>["run"]; info: BackupInfo; options: ProcessOptions; ids: Set<string> } | null>(null);
   const restoreJob = useRef({ next: 0, restored: 0, skipped: 0 });
 
   const backingUp = backup?.kind === "starting" || backup?.kind === "running" || backup?.kind === "failed";
-  const restoring = restore?.kind === "running" || restore?.kind === "failed";
+  const restoring = restore?.kind === "running" || restore?.kind === "failed" || restore?.kind === "saving";
   const busy = backingUp || restoring;
-  useEffect(() => () => abort.current?.abort(), []);
-  useEffect(() => {
-    if (!busy) return;
-    const warn = (e: BeforeUnloadEvent) => e.preventDefault();
-    window.addEventListener("beforeunload", warn);
-    return () => window.removeEventListener("beforeunload", warn);
-  }, [busy]);
+  useEffect(
+    () => () => {
+      backupAbort.current?.abort();
+      restoreAbort.current?.abort();
+    },
+    [],
+  );
+  const shouldBlockLeave = useCallback(() => busy, [busy]);
+  const blocker = useBlocker({ shouldBlockFn: shouldBlockLeave, enableBeforeUnload: shouldBlockLeave, disabled: !busy, withResolver: true });
 
   const books = info.data?.books ?? [];
   const chosen = picked ? books.filter((b) => picked.has(b.id)) : books;
@@ -75,7 +80,7 @@ export function BackupCard({ onSettingsRestored }: { onSettingsRestored: (option
   const lastAt = info.data?.lastAt ?? null;
 
   async function runBackup() {
-    const { signal } = (abort.current = new AbortController());
+    const { signal } = (backupAbort.current = new AbortController());
     let progress: Progress = { done: 0, total: 0, title: "" };
     try {
       if (!backupJob.current) {
@@ -90,16 +95,18 @@ export function BackupCard({ onSettingsRestored }: { onSettingsRestored: (option
         backupJob.current = { run: createBackup(list, fetchBookFiles).run, info: fresh, options, ids: new Set(list.map((b) => b.id)) };
       }
       const job = backupJob.current;
-      const { file, count } = await job.run(job.options, (p) => setBackup({ kind: "running", ...(progress = p) }), signal);
+      const { file, ids } = await job.run(job.options, (p) => setBackup({ kind: "running", ...(progress = p) }), signal);
       const name = `novarium-备份-${today()}.zip`;
       saveFile(file, name);
       backupJob.current = null;
       // 只备份了一部分、还有变化的书没包含时，不算一次完整的备份。
       if (job.info.books.every((b) => !b.changed || job.ids.has(b.id))) {
-        await saveLastBackup(job.info.now, job.info.books.map((b) => b.id)).catch((error: unknown) => console.error(error));
+        // 没选的书没有变化，仍算备份过；选了却没有打包进去的（期间被删除）不算。
+        const covered = job.info.books.filter((b) => ids.includes(b.id) || !job.ids.has(b.id)).map((b) => b.id);
+        await saveLastBackup(job.info.now, covered).catch((error: unknown) => console.error(error));
       }
       setPicked(null);
-      setBackup({ kind: "done", name, size: file.size, count });
+      setBackup({ kind: "done", name, size: file.size, count: ids.length });
       void queryClient.invalidateQueries({ queryKey: backupQueryKey });
     } catch (error) {
       if (signal.aborted) return;
@@ -108,7 +115,7 @@ export function BackupCard({ onSettingsRestored }: { onSettingsRestored: (option
     }
   }
   function cancelBackup() {
-    abort.current?.abort();
+    backupAbort.current?.abort();
     backupJob.current = null;
     setBackup(null);
   }
@@ -131,7 +138,7 @@ export function BackupCard({ onSettingsRestored }: { onSettingsRestored: (option
   }
   async function runRestore() {
     if (!selected) return;
-    const { signal } = (abort.current = new AbortController());
+    const { signal } = (restoreAbort.current = new AbortController());
     const job = restoreJob.current;
     const { add, backup: opened } = selected;
     let title = "";
@@ -139,11 +146,14 @@ export function BackupCard({ onSettingsRestored }: { onSettingsRestored: (option
       for (; job.next < add.length; job.next++) {
         title = add[job.next]!.title;
         setRestore({ kind: "running", done: job.next, total: add.length, title });
-        await restoreBookFiles(await opened.readBook(add[job.next]!.id), randomId(), signal);
+        await restoreBookFiles(await opened.readBook(add[job.next]!.id), signal);
         job.restored++;
       }
       title = "";
-      if (withSettings) onSettingsRestored(await saveDefaultProcessOptions(opened.manifest.processOptions));
+      if (withSettings) {
+        setRestore({ kind: "saving" });
+        onSettingsRestored(await saveDefaultProcessOptions(opened.manifest.processOptions));
+      }
       setSelected(null);
       setRestore({ kind: "done", count: job.restored, skipped: job.skipped, settings: withSettings });
     } catch (error) {
@@ -157,7 +167,7 @@ export function BackupCard({ onSettingsRestored }: { onSettingsRestored: (option
     }
   }
   function stopRestore() {
-    abort.current?.abort();
+    restoreAbort.current?.abort();
     setSelected(null);
     setRestore(null);
   }
@@ -216,7 +226,7 @@ export function BackupCard({ onSettingsRestored }: { onSettingsRestored: (option
             <>
               {picked && <BookPicker books={books} changed={lastAt === null ? null : changed} picked={picked} onPick={setPicked} />}
               <div className="flex flex-wrap items-center gap-x-3 gap-y-2">
-                <Button disabled={busy || chosen.length === 0} onClick={() => void runBackup()}>
+                <Button disabled={busy || restore?.kind === "reading" || chosen.length === 0} onClick={() => void runBackup()}>
                   <Download aria-hidden />
                   {backup?.kind === "starting" ? "准备中…" : "下载备份"}
                 </Button>
@@ -240,7 +250,7 @@ export function BackupCard({ onSettingsRestored }: { onSettingsRestored: (option
               </div>
               {backup?.kind === "done" && (
                 <Done>
-                  已保存 {backup.name}（{backup.count} 本，{formatBytes(backup.size)}）
+                  已下载 {backup.name}（{backup.count} 本，{formatBytes(backup.size)}），请确认浏览器已经保存好文件。
                 </Done>
               )}
               {backup?.kind === "error" && <p role="alert" className="text-sm text-destructive">{backup.reason}</p>}
@@ -296,6 +306,7 @@ export function BackupCard({ onSettingsRestored }: { onSettingsRestored: (option
               </div>
             </>
           )}
+          {restore?.kind === "saving" && <p role="status" className={muted}>正在恢复默认整理选项和过滤词表…</p>}
           {restore?.kind === "failed" && (
             <>
               <ProgressBar label="停在" {...restore} />
@@ -352,6 +363,15 @@ export function BackupCard({ onSettingsRestored }: { onSettingsRestored: (option
             </>
           )}
         </section>
+        <ConfirmDialog
+          open={blocker.status === "blocked"}
+          onOpenChange={(open) => !open && blocker.reset?.()}
+          title={backingUp ? "备份还没有完成，要离开吗？" : "恢复还没有完成，要离开吗？"}
+          description={backingUp ? "离开后备份会取消，不会保存文件。" : "离开后恢复会停止，已恢复的书会保留。"}
+          confirmLabel="离开"
+          confirmVariant="destructive"
+          onConfirm={() => blocker.proceed?.()}
+        />
       </CardContent>
     </Card>
   );
