@@ -303,7 +303,7 @@ const errorText: Record<string, string> = {
   book_in_trash: "这本书在回收站里，请到回收站恢复。",
   book_changed: "这本书刚在别的页面改过，没有保存。请刷新页面后再试。",
   upgrading: "归藏正在升级，请过一分钟再试。",
-  previous_changed: "上一版已经变化或到期，没有退回。请关闭后重新查看。",
+  previous_changed: "上一版已经变化或到期，没有回退。请关闭后重新查看。",
   invalid_title: "书名不能为空，且不能超过 200 字。",
   invalid_author: "作者不能超过 100 字。",
   invalid_intro: "简介不能超过 5000 字。",

@@ -17,7 +17,7 @@ import { ChapterBrowser, ChapterText } from "@/components/chapter-browser";
 import { BookMetadataPanel } from "@/components/book-metadata";
 import { Notice } from "@/components/notice";
 import { ItemText } from "@/components/number-review-panel";
-import { PreviousVersionLine } from "@/components/previous-version";
+import { RollbackButton } from "@/components/previous-version";
 import { STEPS } from "@/components/process-options-form";
 import { Button, buttonVariants } from "@/components/ui/button";
 import { ImageSourceContext, serverImageSource } from "@/lib/epub-images";
@@ -62,7 +62,7 @@ function BookDetail({ bookId, data }: { bookId: string; data: BookDetailData }) 
   useEffect(() => {
     clearJustImported(bookId);
   }, [bookId]);
-  /** 刚退回到的版本的整理时间，用于提示。 */
+  /** 刚回退到的版本的整理时间，用于提示。 */
   const [rolledBack, setRolledBack] = useState<string | null>(null);
   const scrapeStatus = useQuery({ queryKey: scrapeStatusQueryKey, queryFn: fetchScrapeStatus, staleTime: 60_000 });
   // 只在书的数据变化时重算：选中章节会让页面重新渲染，长书每次重算异常与卷分组太慢。
@@ -125,7 +125,6 @@ function BookDetail({ bookId, data }: { bookId: string; data: BookDetailData }) 
             <p className="text-sm text-muted-foreground">
               {book.author || "佚名"} · {chapters.length} 章 · 原稿 {book.originalName}（{formatBytes(book.originalSize)}）
             </p>
-            <PreviousVersionLine data={data} onRolledBack={setRolledBack} />
             <OptionsSummary options={version.options} />
           </div>
         }
@@ -142,6 +141,7 @@ function BookDetail({ bookId, data }: { bookId: string; data: BookDetailData }) 
                 重新整理
               </Link>
             </Button>
+            <RollbackButton data={data} onRolledBack={setRolledBack} />
           </>
         }
       />

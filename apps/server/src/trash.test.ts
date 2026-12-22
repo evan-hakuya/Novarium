@@ -130,7 +130,7 @@ describe("回收站", () => {
   });
 });
 
-describe("退回上一版", () => {
+describe("回退到上一版", () => {
   const rollback = (versionId: string) => call(`/books/${ID}/previous`, "POST", { versionId });
   const read = async () => {
     const { book, chapters } = await json<Detail>(`/books/${ID}`);
@@ -150,13 +150,13 @@ describe("退回上一版", () => {
     expect(await read()).toEqual(old);
     expect(await (await call(`/books/${ID}/chapters/0`)).json()).toMatchObject({ content: "甲" });
     expect(await json(`/books/${ID}/previous`)).toMatchObject({ previous: { versionId: newVersion, volumeCount: 1 } });
-    // 重复提交同一次退回不会换回去
+    // 重复提交同一次回退不会换回去
     expect((await rollback(oldVersion)).status).toBe(409);
     expect((await rollback(newVersion)).status).toBe(200);
     expect(await read()).toEqual(next);
   });
 
-  it("退回后再整理：只留刚被换下的版本，仍在使用的原稿不删", async () => {
+  it("回退后再整理：只留刚被换下的版本，仍在使用的原稿不删", async () => {
     const oldVersion = (await json<Detail>(`/books/${ID}`)).version.id;
     await save(["新第一章"], "新原稿");
     await rollback(oldVersion);
@@ -166,7 +166,7 @@ describe("退回上一版", () => {
     expect(await rowCounts()).toEqual([1, 0, 2, 3, 0, 0, 1, 0]);
   });
 
-  it("到期后不能退回，清理时只删上一版", async () => {
+  it("到期后不能回退，清理时只删上一版", async () => {
     const oldVersion = (await json<Detail>(`/books/${ID}`)).version.id;
     const latest = await save(["新第一章"], "新原稿");
     await app.deps.db.update(schema.previousVersions).set({ savedAt: new Date(Date.now() - RETENTION_MS - 2 * HOUR) }).where(eq(schema.previousVersions.bookId, ID));
@@ -229,7 +229,7 @@ describe("两个请求交错", () => {
     expect((await commit(await draft({ baseVersionId: v2 }))).status).toBe(201);
   });
 
-  it("保存与退回", async () => {
+  it("保存与回退", async () => {
     const v1 = await current();
     const v2 = await save(["二"], "新原稿");
     const saving = await draft();
@@ -285,7 +285,7 @@ describe("两个请求交错", () => {
     expect((await call(`/books/${ID}/cover`)).status).toBe(200);
   });
 
-  it("到期清理与保存：刚换下的版本仍可退回", async () => {
+  it("到期清理与保存：刚换下的版本仍可回退", async () => {
     await save(["二"]);
     await app.deps.db.update(schema.previousVersions).set({ savedAt: new Date(Date.now() - RETENTION_MS - 2 * HOUR) });
     const v2 = await current();

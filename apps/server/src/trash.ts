@@ -11,7 +11,7 @@ type Env = { Variables: { deps: AppDeps } };
 
 /** 回收站里的书与上一版的保留时长（ADR 0013）。 */
 export const RETENTION_MS = 30 * 24 * 60 * 60 * 1000;
-/** 到期后再过这么久才清理：到期就不能恢复或退回，所以清理不会碰上正在进行的操作。 */
+/** 到期后再过这么久才清理：到期就不能恢复或回退，所以清理不会碰上正在进行的操作。 */
 const PURGE_GRACE_MS = 60 * 60 * 1000;
 /** 每次清理最多处理的本数，避免撞上 Workers 免费版每次调用 50 次查询的上限。 */
 const PURGE_BATCH = 2;
@@ -184,7 +184,7 @@ export function createTrashRoutes() {
     return c.json({ deleted: true });
   });
 
-  // 可以退回的上一版；没有或已到期时为 null。
+  // 可以回退的上一版；没有或已到期时为 null。
   app.get("/books/:bookId/previous", async (c) => {
     const { db } = c.get("deps");
     const row = await db
@@ -209,7 +209,7 @@ export function createTrashRoutes() {
     return c.json({ previous: { ...previous, volumeCount, expiresAt: expiresAt(savedAt) } });
   });
 
-  // 退回上一版：与当前版本互换，原稿一起换。versionId 是所有者确认时看到的那一版，已经变了就不换。
+  // 回退到上一版：与当前版本互换，原稿一起换。versionId 是所有者确认时看到的那一版，已经变了就不换。
   app.post("/books/:bookId/previous", async (c) => {
     const { db, storage } = c.get("deps");
     const id = c.req.param("bookId");

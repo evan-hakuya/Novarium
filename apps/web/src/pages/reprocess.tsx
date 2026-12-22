@@ -141,7 +141,7 @@ export function ReprocessPage() {
       </Link>
       <h1 className="font-heading text-3xl font-semibold tracking-tight">重新整理</h1>
       <p className="text-sm text-muted-foreground">
-        从原稿 {current.book.originalName} 按下面的整理选项重新整理。保存后新版本成为当前版本，旧版本保留 30 天，可以退回，原稿不变。
+        从原稿 {current.book.originalName} 按下面的整理选项重新整理。保存后新版本成为当前版本，旧版本保留 30 天，可以回退，原稿不变。
       </p>
 
       {/* 编辑时整理选项收起，编辑区直接出现在首屏（#241、#243）。 */}
