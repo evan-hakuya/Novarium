@@ -62,6 +62,7 @@ function BookDetail({ bookId, data }: { bookId: string; data: BookDetailData }) 
   const [selected, setSelected] = useState(0);
   const [reveal, setReveal] = useState(0);
   const [scraping, setScraping] = useState(false);
+  const epub = useEpubExport(bookId);
   const [importedNotice, setImportedNotice] = useState(() => peekJustImported(bookId));
   useEffect(() => {
     clearJustImported(bookId);
@@ -134,7 +135,7 @@ function BookDetail({ bookId, data }: { bookId: string; data: BookDetailData }) 
         }
         extraActions={
           <>
-            <DownloadMenu bookId={bookId} originalName={book.originalName} />
+            <DownloadMenu bookId={bookId} originalName={book.originalName} epub={epub} />
             <Button size="sm" variant="outline" asChild>
               <Link to="/books/$bookId/reprocess" params={{ bookId }} search={{ edit: true }}>
                 编辑
@@ -176,16 +177,14 @@ function BookDetail({ bookId, data }: { bookId: string; data: BookDetailData }) 
   );
 }
 
-/** 「下载」：悬停或点按（含键盘回车）时展开原稿与两种整理稿，Esc 收起。EPUB 在浏览器里生成（ADR 0014）。 */
-function DownloadMenu({ bookId, originalName }: { bookId: string; originalName: string }) {
-  const [open, setOpen] = useState(false);
-  const menuId = useId();
-  const button = useRef<HTMLButtonElement>(null);
-  const item = `${buttonVariants({ variant: "ghost", size: "sm" })} justify-start pointer-coarse:h-11`;
+/** 生成并保存 EPUB。放在书页而不是菜单里：进入编辑信息时菜单会卸载，生成不能跟着中断。 */
+function useEpubExport(bookId: string) {
   const abort = useRef<AbortController | null>(null);
   // 离开这本书就停下，不在别的页面弹出下载。
   useEffect(() => () => abort.current?.abort(), []);
-  const epub = useMutation({
+  return useMutation({
+    // 离线时直接报错，不停在「正在生成」。
+    networkMode: "always",
     mutationFn: async () => {
       const { signal } = (abort.current = new AbortController());
       const files = await fetchBookFiles(bookId, signal);
@@ -196,6 +195,22 @@ function DownloadMenu({ bookId, originalName }: { bookId: string; originalName: 
       saveFile(file, `${title}${author ? ` - ${author}` : ""}.epub`);
     },
   });
+}
+
+function epubError(error: unknown): string {
+  if (error instanceof ApiError && error.code === "not_found") return "这本书已被删除。";
+  // fetch 的网络错误是 TypeError。
+  if (error instanceof TypeError) return "网络连接中断，请重试。";
+  return describeError(error);
+}
+
+/** 「下载」：悬停或点按（含键盘回车）时展开原稿与两种整理稿，Esc 收起。EPUB 在浏览器里生成（ADR 0014）。 */
+function DownloadMenu({ bookId, originalName, epub }: { bookId: string; originalName: string; epub: ReturnType<typeof useEpubExport> }) {
+  const [open, setOpen] = useState(false);
+  const menuId = useId();
+  const button = useRef<HTMLButtonElement>(null);
+  // transition-colors：默认的过渡带上 visibility，收起时文字会比底板晚消失。
+  const item = `${buttonVariants({ variant: "ghost", size: "sm" })} justify-start transition-colors pointer-coarse:h-11`;
   return (
     <>
       <div
@@ -239,7 +254,7 @@ function DownloadMenu({ bookId, originalName }: { bookId: string; originalName: 
       </div>
       {epub.isError && (
         <p role="alert" className="basis-full text-sm text-destructive">
-          EPUB 没有生成：{describeError(epub.error)}
+          EPUB 没有生成：{epubError(epub.error)}
         </p>
       )}
     </>

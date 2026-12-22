@@ -539,8 +539,12 @@ test("imports an EPUB, splits chapters by its table of contents and can switch t
   const saving = page.waitForEvent("download");
   await exportItem.click();
   await expect(page.getByRole("button", { name: "正在生成 EPUB…" })).toBeFocused();
+  // 期间打开「编辑信息」会卸载菜单，生成不中断。
+  await page.getByRole("button", { name: "编辑信息" }).click();
   release();
   const exported = await saving;
+  await page.getByRole("button", { name: "取消", exact: true }).click();
+  await expect(menuButton).toBeVisible();
   await expect(page.getByRole("alert")).toHaveCount(0);
   expect(exported.suggestedFilename()).toBe("EPUB 测试书 - 测试作者.epub");
   const exportedBytes = Buffer.concat(await (await exported.createReadStream()).toArray());

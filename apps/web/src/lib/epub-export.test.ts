@@ -17,7 +17,7 @@ function files(drafts: Draft[], over: Partial<BookFiles> = {}, book: object = {}
   return {
     record: {
       book: { id: "00000000-0000-4000-8000-000000000000", title: "测试 <书>", author: "甲 & 乙", intro: "一。\n\n二。", tags: ["奇幻"], genre: "玄幻", subgenre: null, ...book },
-      version: { id: "v", createdAt: "2026-01-02T03:04:05.678Z" },
+      version: { id: "v" },
       chapters,
     } as unknown as BookFiles["record"],
     original: enc.encode("TXT 原稿"),
@@ -67,7 +67,7 @@ describe("createEpub", () => {
     );
     const opf = (await read("content.opf"))!;
     expect([...opf.matchAll(/idref="([^"]+)"/g)].map((m) => m[1])).toEqual(["info", "c0", "v0", "c1", "c2", "c3", "c4"]);
-    expect(opf).toContain('<meta property="dcterms:modified">2026-01-02T03:04:05Z</meta>');
+    expect(opf).toMatch(/<meta property="dcterms:modified">\d{4}-\d\d-\d\dT\d\d:\d\d:\d\dZ<\/meta>/);
   });
 
   it("文字转义，去掉 XML 不允许的字符", async () => {

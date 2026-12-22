@@ -22,7 +22,7 @@ ${body}
 </body>
 </html>`;
 
-// 不指定字体与正文颜色，换字体和夜间模式由阅读器决定；注脚的红色在深浅底色上都看得清。
+// 不指定字体与正文颜色，换字体和夜间模式由阅读器决定；注脚的红色在白底上对比度够 4.5:1，深色底上也看得清。
 const CSS = `body{margin:0;line-height:1.8;text-align:justify}
 p{margin:0;text-indent:2em}
 h1,h2{font-weight:bold;text-align:center;line-height:1.4;text-indent:0}
@@ -37,8 +37,8 @@ h1.volume{font-size:1.8em;margin:35% 0 0}
 .info .by,.info .meta{text-align:center;text-indent:0}
 .info .meta{font-size:.85em;opacity:.65;margin:.6em 0 2em}
 a.note{font-size:.7em;vertical-align:super;line-height:0}
-a.note,.notes a{text-decoration:none;color:#C8553D}
-.notes{margin-top:2.5em;border-top:1px solid;padding-top:.8em;font-size:.85em;opacity:.8}
+a.note,.notes a{text-decoration:none;color:#C2503A}
+.notes{margin-top:2.5em;border-top:1px solid;padding-top:.8em;font-size:.85em}
 .notes p{text-indent:0;margin:.4em 0}
 `;
 
@@ -53,7 +53,7 @@ interface TocItem {
 }
 
 /** 把当前版本打包成 EPUB。插图从 EPUB 原稿里取，取不到的跳过。 */
-export async function createEpub({ record: { book, version, chapters }, original, text, cover }: BookFiles): Promise<Blob> {
+export async function createEpub({ record: { book, chapters }, original, text, cover }: BookFiles): Promise<Blob> {
   const zip = createZipWriter();
   const parts: Uint8Array[] = [];
   const manifest: string[] = [];
@@ -186,6 +186,7 @@ ${intro.join("\n")}</section>`,
     `<?xml version="1.0" encoding="utf-8"?><ncx xmlns="http://www.daisy.org/z3986/2005/ncx/" version="2005-1"><head><meta name="dtb:uid" content="${uid}"/></head><docTitle><text>${esc(book.title)}</text></docTitle><navMap>${toc.map(point).join("\n")}</navMap></ncx>`,
   );
 
+  // 修改时间用导出的时间：只改书名或封面时版本不变，阅读器要靠它发现文件更新了。
   const subjects = new Set([book.genre, book.subgenre, ...book.tags].filter((s) => s !== null && s !== ""));
   await add(
     "OEBPS/content.opf",
@@ -193,7 +194,7 @@ ${intro.join("\n")}</section>`,
 <package xmlns="http://www.idpf.org/2007/opf" version="3.0" unique-identifier="id" xml:lang="zh-CN">
 <metadata xmlns:dc="http://purl.org/dc/elements/1.1/"><dc:identifier id="id">${uid}</dc:identifier><dc:title>${esc(book.title)}</dc:title><dc:language>zh-CN</dc:language>
 ${book.author && `<dc:creator>${esc(book.author)}</dc:creator>`}${intro.length ? `<dc:description>${esc(book.intro.trim())}</dc:description>` : ""}${[...subjects].map((s) => `<dc:subject>${esc(s!)}</dc:subject>`).join("")}
-<meta property="dcterms:modified">${new Date(version.createdAt).toISOString().slice(0, 19)}Z</meta>${coverType ? `<meta name="cover" content="cover-image"/>` : ""}</metadata>
+<meta property="dcterms:modified">${new Date().toISOString().slice(0, 19)}Z</meta>${coverType ? `<meta name="cover" content="cover-image"/>` : ""}</metadata>
 <manifest>${manifest.join("\n")}</manifest>
 <spine toc="ncx">${spine.join("\n")}</spine>
 </package>`,
