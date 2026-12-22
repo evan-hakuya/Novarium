@@ -2643,3 +2643,100 @@ test("settings enable and order the scrape sources (#306)", async ({ page }) => 
   await page.getByRole("button", { name: "下移 阅评说" }).click();
   await expect(page.getByRole("button", { name: "上移 DaoSearch" })).toHaveAttribute("aria-disabled", "true");
 });
+
+test("backs up books to a zip, resumes after a failure, and restores deleted books (#396)", async ({ page }, info) => {
+  await login(page);
+  const png = Buffer.from("iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNk+M9QDwADhgGAWjR9awAAAABJRU5ErkJggg==", "base64");
+  const text = "正文一。正文二。";
+  const books: { id: string; title: string }[] = [];
+  for (const title of ["备份测试甲", "备份测试乙", "备份测试丙"]) {
+    const [id, versionId] = [crypto.randomUUID(), crypto.randomUUID()];
+    await page.request.put(`/api/admin/books/${id}/original`, { data: Buffer.from(`${title}的原稿`) });
+    await page.request.put(`/api/admin/books/${id}/versions/${versionId}/text`, { data: Buffer.from(text) });
+    const { options } = await (await page.request.get("/api/admin/settings/process-options")).json();
+    const chapters = [0, 1].map((order) => ({ order, title: `第${order + 1}章`, number: order + 1, byteOffset: order * 12, byteLength: 12, volume: "卷一", notice: false }));
+    expect((await page.request.post("/api/admin/books", { data: { id, versionId, title, originalName: `${title}.txt`, options, chapters } })).status()).toBe(201);
+    await page.request.put(`/api/admin/books/${id}/cover`, { data: png });
+    await page.request.patch(`/api/admin/books/${id}`, { data: { tags: ["备份"], intro: "简介" } });
+    books.push({ id, title });
+  }
+  const read = async (id: string) => {
+    const detail = await (await page.request.get(`/api/admin/books/${id}`)).json();
+    return { ...detail, book: { ...detail.book, coverKey: null } };
+  };
+  const unpicked = books.pop()!; // 丙不选，留在书库里
+  const before = await Promise.all(books.map((b) => read(b.id)));
+
+  await page.goto("/settings");
+  const backup = page.getByRole("region", { name: "备份", exact: true });
+  const restore = page.getByRole("region", { name: "恢复", exact: true });
+  const words = page.locator("#filter-words");
+  const originalWords = await words.inputValue();
+  await expect(backup.getByText("还没有备份过")).toBeVisible();
+
+  // 只选这两本；第二本读取失败一次后从那本继续。
+  await backup.getByRole("button", { name: "只备份部分书" }).click();
+  await backup.getByRole("button", { name: "全不选" }).click();
+  await expect(backup.getByRole("button", { name: "下载备份" })).toBeDisabled();
+  for (const b of books) await backup.getByText(b.title, { exact: true }).click();
+  await expect(backup.getByText("已选 2 本")).toBeVisible();
+  const url = `**/api/admin/books/${books[0]!.id}/original`; // 列表里新书在前，甲排第二
+  await page.route(url, (route) => route.abort());
+  await backup.getByRole("button", { name: "下载备份" }).click();
+  await expect(backup.getByRole("alert")).toContainText("《备份测试甲》读取失败：网络连接中断");
+  await expect(restore.getByRole("button", { name: "选择备份文件" })).toBeDisabled();
+  await page.unroute(url);
+  const downloading = page.waitForEvent("download");
+  await backup.getByRole("button", { name: "从这本继续" }).click();
+  const download = await downloading;
+  expect(download.suggestedFilename()).toMatch(/^novarium-备份-\d{4}-\d\d-\d\d\.zip$/);
+  await expect(backup.getByRole("status")).toContainText("（2 本，");
+  // 还有其他书没备份，不算一次完整的备份。
+  await expect(backup.getByText("还没有备份过")).toBeVisible();
+  const zip = info.outputPath("backup.zip");
+  await download.saveAs(zip);
+
+  const chooser = page.getByLabel("备份文件", { exact: true });
+  await test.step("a wrong file changes nothing", async () => {
+    await chooser.setInputFiles({ name: "x.zip", mimeType: "application/zip", buffer: Buffer.from("不是 zip") });
+    await expect(restore.getByRole("alert")).toContainText("这不是归藏的备份文件");
+  });
+
+  await test.step("books still in the library are skipped", async () => {
+    await chooser.setInputFiles(zip);
+    await expect(restore.getByText("备份里的书都已在书库中，不需要恢复。")).toBeVisible();
+    await restore.getByRole("button", { name: "关闭" }).click();
+  });
+
+  await test.step("deleted books come back unchanged, settings only when ticked", async () => {
+    for (const b of books) await page.request.delete(`/api/admin/books/${b.id}`);
+    await words.fill("备份后加的词");
+    await words.locator("xpath=ancestor::*[@data-slot='card']").getByRole("button", { name: "保存" }).click();
+    await expect(page.getByText("已保存", { exact: true })).toBeVisible();
+    await chooser.setInputFiles(zip);
+    await expect(restore.getByText("将加入 2 本")).toBeVisible();
+    await restore.getByRole("checkbox").click();
+    await page.route("**/api/admin/books/restore", (route) => route.abort(), { times: 1 });
+    await restore.getByRole("button", { name: "恢复 2 本" }).click();
+    await expect(restore.getByRole("alert")).toContainText("恢复失败：网络连接中断");
+    await restore.getByRole("button", { name: "从这本继续" }).click();
+    await expect(restore.getByRole("status")).toContainText("已恢复 2 本，以及默认整理选项和过滤词表");
+    await expect(words).toHaveValue(originalWords);
+    expect(await Promise.all(books.map((b) => read(b.id)))).toEqual(before);
+    expect((await page.request.get(`/api/admin/books/${books[0]!.id}/cover`)).status()).toBe(200);
+    expect(await (await page.request.get(`/api/admin/books/${books[0]!.id}/original`)).text()).toBe("备份测试甲的原稿");
+  });
+
+  await test.step("a full backup records the time, later edits show as changed", async () => {
+    await backup.getByRole("button", { name: "下载备份" }).click();
+    await expect(backup.getByText(/^上次备份 [\d-]+ [\d:]+$/)).toBeVisible();
+    await page.request.patch(`/api/admin/books/${unpicked.id}`, { data: { intro: "改过" } });
+    await page.reload();
+    await expect(backup.getByText("，之后有 1 本新增或修改")).toBeVisible();
+    await backup.getByRole("button", { name: "只备份部分书" }).click();
+    await expect(backup.getByText("已选 1 本")).toBeVisible();
+  });
+  books.push(unpicked);
+
+  for (const b of books) await page.request.delete(`/api/admin/books/${b.id}`);
+});

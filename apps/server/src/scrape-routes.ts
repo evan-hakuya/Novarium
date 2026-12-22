@@ -36,7 +36,7 @@ export const DEFAULT_SCRAPE_SOURCES: { id: ScrapeSourceId; enabled: boolean }[] 
   { id: "ypshuo", enabled: true },
   { id: "tuishujun", enabled: true },
 ];
-const SOURCE_IDS = DEFAULT_SCRAPE_SOURCES.map((s) => s.id);
+export const SOURCE_IDS = DEFAULT_SCRAPE_SOURCES.map((s) => s.id);
 /** 下载封面的超时。 */
 const COVER_TIMEOUT_MS = 15_000;
 /** 封面下载的对冲时间点（#315）：从 Workers 边缘连封面图床偶尔建连接卡住，不扣点，所以多补几次。 */

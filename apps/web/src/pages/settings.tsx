@@ -4,6 +4,7 @@ import type { ProcessOptions } from "@novarium/core";
 import { describeError } from "@/api/books";
 import { fetchDefaultProcessOptions, processOptionsQueryKey, saveDefaultProcessOptions } from "@/api/settings";
 import { AiSettingsCard } from "@/components/ai-settings-card";
+import { BackupCard } from "@/components/backup-card";
 import { CleaningStepsForm, STEPS } from "@/components/process-options-form";
 import { ScrapeSettingsCard } from "@/components/scrape-settings-card";
 import { UsageCard } from "@/components/usage-card";
@@ -170,6 +171,15 @@ export function SettingsPage() {
       </Card>
       <AiSettingsCard />
       <ScrapeSettingsCard />
+      <BackupCard
+        onSettingsRestored={(options) => {
+          queryClient.setQueryData(processOptionsQueryKey, options);
+          setDraft(options);
+          setWordsText(options.filterWords.join("\n"));
+          setStepsDone(false);
+          setFilterDone(false);
+        }}
+      />
       <UsageCard />
     </div>
   );

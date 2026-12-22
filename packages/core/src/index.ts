@@ -15,7 +15,7 @@ export {
 export { addTextEdit, addTextEdits, applyReplaceRules, applyTextEdits, setLineKind } from "./edits";
 export { decodeManuscript } from "./decode";
 export { convertEpub, EpubError, isZipBytes, readEpubInfo, type EpubInfo, type EpubManuscript, type EpubTitleLine } from "./epub";
-export { findCentralDirectory, inflateEntry, localHeaderLength, openZip, parseCentralDirectory, ZIP_TAIL_SIZE, ZipError, type ZipEntry } from "./zip";
+export { crc32, createZipWriter, findCentralDirectory, inflateEntry, localHeaderLength, openZip, parseCentralDirectory, ZIP_TAIL_SIZE, ZipError, type ZipEntry } from "./zip";
 export { manuscriptHead } from "./head";
 export { IMAGE_LINE, imageLinePath } from "./image-line";
 export { notesAsText } from "./note";
