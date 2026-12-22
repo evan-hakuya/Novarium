@@ -64,7 +64,7 @@ docker compose up -d
 
 放在反向代理后面时：
 
-- 代理需要传递 `X-Forwarded-Proto` 与 `X-Forwarded-Host`，书源中的地址才会是外部地址。经 HTTPS 访问时，登录 cookie 也靠 `X-Forwarded-Proto: https` 加上 `Secure` 标记。
+- 代理需要传递 `X-Forwarded-Proto` 与 `X-Forwarded-Host`，书源中的地址才会是外部地址。经 HTTPS 访问时，登录 cookie 也靠 `X-Forwarded-Proto: https` 加上 `Secure` 标记。之后同一主机名要一直用 HTTPS 访问，否则可能登录不上；需要用 HTTP 直连时改用 IP。
 - 设置环境变量 `TRUST_PROXY=true`，并让代理把客户端地址追加到 `X-Forwarded-For`。登录失败次数按来源 IP 限制；不设置时，所有请求都算作代理的 IP。没有反向代理时不要设置，否则客户端可以伪造来源 IP。
 
 ## 备份与恢复
