@@ -12,6 +12,7 @@ import { Checkbox } from "@/components/ui/checkbox";
 import { ConfirmDialog } from "@/components/ui/dialog";
 import { Label } from "@/components/ui/label";
 import { BackupFileError, createBackup, failureReason, openBackup, type OpenedBackup, type Progress } from "@/lib/backup";
+import { saveFile } from "@/lib/save-file";
 
 type BackupState =
   | { kind: "starting" }
@@ -32,16 +33,6 @@ type Selected = { name: string; backup: OpenedBackup; add: { id: string; title: 
 
 const muted = "text-sm text-muted-foreground";
 const today = () => formatDateTime(new Date().toISOString()).slice(0, 10);
-
-function saveFile(file: Blob, name: string) {
-  const url = URL.createObjectURL(file);
-  const a = document.createElement("a");
-  a.href = url;
-  a.download = name;
-  a.click();
-  // 大文件写盘需要时间，过早释放会让部分浏览器下载失败。
-  setTimeout(() => URL.revokeObjectURL(url), 10 * 60_000);
-}
 
 /** 设置页的「备份与恢复」（ADR 0012）：打包与解包都在浏览器里做，期间要留在本页。 */
 export function BackupCard({ onSettingsRestored }: { onSettingsRestored: (options: ProcessOptions) => void }) {

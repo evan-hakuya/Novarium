@@ -1,10 +1,12 @@
 import { useEffect, useId, useMemo, useRef, useState } from "react";
 import { ArrowLeftIcon } from "lucide-react";
-import { useQuery } from "@tanstack/react-query";
+import { useMutation, useQuery } from "@tanstack/react-query";
 import { getRouteApi, Link } from "@tanstack/react-router";
 import type { ProcessOptions } from "@novarium/core";
 import { aiFixCount } from "@/lib/ai-review";
+import { fetchBookFiles } from "@/api/backup";
 import {
+  ApiError,
   describeError,
   fetchBook,
   fetchChapter,
@@ -20,9 +22,11 @@ import { ItemText } from "@/components/number-review-panel";
 import { RollbackButton } from "@/components/previous-version";
 import { STEPS } from "@/components/process-options-form";
 import { Button, buttonVariants } from "@/components/ui/button";
+import { createEpub } from "@/lib/epub-export";
 import { ImageSourceContext, serverImageSource } from "@/lib/epub-images";
 import { clearJustImported, peekJustImported } from "@/lib/import-notice";
 import { isAdvisory, itemKind, pendingOrders, reviewNumbers, type ReviewKind } from "@/lib/number-review";
+import { saveFile } from "@/lib/save-file";
 
 const route = getRouteApi("/owner/books/$bookId");
 
@@ -58,6 +62,7 @@ function BookDetail({ bookId, data }: { bookId: string; data: BookDetailData }) 
   const [selected, setSelected] = useState(0);
   const [reveal, setReveal] = useState(0);
   const [scraping, setScraping] = useState(false);
+  const epub = useEpubExport(bookId);
   const [importedNotice, setImportedNotice] = useState(() => peekJustImported(bookId));
   useEffect(() => {
     clearJustImported(bookId);
@@ -130,7 +135,7 @@ function BookDetail({ bookId, data }: { bookId: string; data: BookDetailData }) 
         }
         extraActions={
           <>
-            <DownloadMenu bookId={bookId} originalName={book.originalName} />
+            <DownloadMenu bookId={bookId} originalName={book.originalName} epub={epub} />
             <Button size="sm" variant="outline" asChild>
               <Link to="/books/$bookId/reprocess" params={{ bookId }} search={{ edit: true }}>
                 编辑
@@ -172,40 +177,87 @@ function BookDetail({ bookId, data }: { bookId: string; data: BookDetailData }) 
   );
 }
 
-/** 「下载」：悬停或点按（含键盘回车）时展开「下载原稿」「下载整理稿」，Esc 收起。 */
-function DownloadMenu({ bookId, originalName }: { bookId: string; originalName: string }) {
+/** 生成并保存 EPUB。放在书页而不是菜单里：进入编辑信息时菜单会卸载，生成不能跟着中断。 */
+function useEpubExport(bookId: string) {
+  const abort = useRef<AbortController | null>(null);
+  // 离开这本书就停下，不在别的页面弹出下载。
+  useEffect(() => () => abort.current?.abort(), []);
+  return useMutation({
+    // 离线时直接报错，不停在「正在生成」。
+    networkMode: "always",
+    mutationFn: async () => {
+      const { signal } = (abort.current = new AbortController());
+      const files = await fetchBookFiles(bookId, signal);
+      if (!files) throw new ApiError(404, "not_found");
+      const file = await createEpub(files);
+      signal.throwIfAborted();
+      const { title, author } = files.record.book;
+      saveFile(file, `${title}${author ? ` - ${author}` : ""}.epub`);
+    },
+  });
+}
+
+function epubError(error: unknown): string {
+  if (error instanceof ApiError && error.code === "not_found") return "这本书已被删除。";
+  // fetch 的网络错误是 TypeError。
+  if (error instanceof TypeError) return "网络连接中断，请重试。";
+  return describeError(error);
+}
+
+/** 「下载」：悬停或点按（含键盘回车）时展开原稿与两种整理稿，Esc 收起。EPUB 在浏览器里生成（ADR 0014）。 */
+function DownloadMenu({ bookId, originalName, epub }: { bookId: string; originalName: string; epub: ReturnType<typeof useEpubExport> }) {
   const [open, setOpen] = useState(false);
   const menuId = useId();
   const button = useRef<HTMLButtonElement>(null);
-  const item = `${buttonVariants({ variant: "ghost", size: "sm" })} justify-start pointer-coarse:h-11`;
+  // transition-colors：默认的过渡带上 visibility，收起时文字会比底板晚消失。
+  const item = `${buttonVariants({ variant: "ghost", size: "sm" })} justify-start transition-colors pointer-coarse:h-11`;
   return (
-    <div
-      className="group/download relative"
-      onBlur={(e) => !e.currentTarget.contains(e.relatedTarget) && setOpen(false)}
-      onKeyDown={(e) => {
-        if (e.key !== "Escape" || !open) return;
-        setOpen(false);
-        button.current?.focus();
-      }}
-    >
-      <Button ref={button} size="sm" variant="outline" aria-expanded={open} aria-controls={menuId} onClick={() => setOpen((o) => !o)}>
-        下载
-      </Button>
-      {/* pt-1 让鼠标从按钮移到菜单时不离开悬停区域。 */}
+    <>
       <div
-        id={menuId}
-        className={`absolute top-full left-0 z-20 pt-1 group-hover/download:visible ${open ? "visible" : "invisible"}`}
+        className="group/download relative"
+        onBlur={(e) => !e.currentTarget.contains(e.relatedTarget) && setOpen(false)}
+        onKeyDown={(e) => {
+          if (e.key !== "Escape" || !open) return;
+          setOpen(false);
+          button.current?.focus();
+        }}
       >
-        <div className="flex w-max flex-col rounded-lg border bg-popover p-1 text-popover-foreground shadow-md">
-          <a className={item} href={`/api/admin/books/${bookId}/original`} download={originalName} onClick={() => setOpen(false)}>
-            下载原稿
-          </a>
-          <a className={item} href={`/api/admin/books/${bookId}/text`} download onClick={() => setOpen(false)}>
-            下载整理稿
-          </a>
+        <Button ref={button} size="sm" variant="outline" aria-expanded={open} aria-controls={menuId} onClick={() => setOpen((o) => !o)}>
+          {epub.isPending ? "正在生成 EPUB…" : "下载"}
+        </Button>
+        {/* pt-1 让鼠标从按钮移到菜单时不离开悬停区域。 */}
+        <div
+          id={menuId}
+          className={`absolute top-full left-0 z-20 pt-1 group-hover/download:visible ${open ? "visible" : "invisible"}`}
+        >
+          <div className="flex w-max flex-col rounded-lg border bg-popover p-1 text-popover-foreground shadow-md">
+            <a className={item} href={`/api/admin/books/${bookId}/original`} download={originalName} onClick={() => setOpen(false)}>
+              下载原稿
+            </a>
+            <a className={item} href={`/api/admin/books/${bookId}/text`} download onClick={() => setOpen(false)}>
+              下载整理稿（TXT）
+            </a>
+            <button
+              type="button"
+              className={item}
+              disabled={epub.isPending}
+              onClick={() => {
+                setOpen(false);
+                button.current?.focus();
+                epub.mutate();
+              }}
+            >
+              下载整理稿（EPUB）
+            </button>
+          </div>
         </div>
       </div>
-    </div>
+      {epub.isError && (
+        <p role="alert" className="basis-full text-sm text-destructive">
+          EPUB 没有生成：{epubError(epub.error)}
+        </p>
+      )}
+    </>
   );
 }
 

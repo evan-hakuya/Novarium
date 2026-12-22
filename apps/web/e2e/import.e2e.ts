@@ -383,7 +383,7 @@ test("the book page downloads the original and the processed text", async ({ pag
   await expect(original).toBeHidden();
   await expect(menuButton).toBeFocused();
   await page.keyboard.press("Enter");
-  const processed = await read("下载整理稿");
+  const processed = await read("下载整理稿（TXT）");
   expect(processed.file).toBe("下载测试 - 某人.txt");
   expect(processed.text).toBe("下载测试\n作者：某人\n\n第一卷 风起\n\n第1章 开端\n\n　　风吹过山岗。\n\n第2章 继续\n\n　　雨落在城里。\n\n第二卷 云涌\n\n第3章 天明\n\n　　天终于亮了。");
 });
@@ -525,6 +525,30 @@ test("imports an EPUB, splits chapters by its table of contents and can switch t
   await expect(picture).toHaveAttribute("src", new RegExp(`^/api/images/${bookId}/[^/]+/OEBPS/Images/pic\\.png$`));
   await expect.poll(() => picture.evaluate((img: HTMLImageElement) => img.naturalWidth)).toBe(1);
 
+  // 下载整理稿（EPUB）：失败时说明原因、可以重试；导出的文件带插图、注脚与两级目录（#404）。
+  const menuButton = page.getByRole("button", { name: "下载", exact: true });
+  const exportItem = page.getByRole("button", { name: "下载整理稿（EPUB）" });
+  await page.route("**/original", (route) => route.fulfill({ status: 500, json: { error: "original_missing" } }), { times: 1 });
+  await menuButton.click();
+  await exportItem.click();
+  await expect(page.getByRole("alert")).toHaveText("EPUB 没有生成：原稿文件丢失。");
+  let release = () => {};
+  const held = new Promise<void>((resolve) => (release = resolve));
+  await page.route("**/original", async (route) => (await held, route.continue()), { times: 1 });
+  await menuButton.click();
+  const saving = page.waitForEvent("download");
+  await exportItem.click();
+  await expect(page.getByRole("button", { name: "正在生成 EPUB…" })).toBeFocused();
+  // 期间打开「编辑信息」会卸载菜单，生成不中断。
+  await page.getByRole("button", { name: "编辑信息" }).click();
+  release();
+  const exported = await saving;
+  await page.getByRole("button", { name: "取消", exact: true }).click();
+  await expect(menuButton).toBeVisible();
+  await expect(page.getByRole("alert")).toHaveCount(0);
+  expect(exported.suggestedFilename()).toBe("EPUB 测试书 - 测试作者.epub");
+  const exportedBytes = Buffer.concat(await (await exported.createReadStream()).toArray());
+
   // 重新整理时再转换一次原稿 EPUB，分章依据沿用已保存的选项。
   await page.goto(`/books/${bookId}/reprocess`);
   await expect(page.getByText("当前 2 章 · 1 卷 → 新版本 2 章 · 1 卷", { exact: false })).toBeVisible({ timeout: 60_000 });
@@ -536,6 +560,14 @@ test("imports an EPUB, splits chapters by its table of contents and can switch t
   await expect.poll(barHeight).toMatch(/^[1-9]\d*px$/);
   await page.setViewportSize({ width: 1280, height: 720 });
   await expect.poll(barHeight).toBe("");
+
+  // 导出的 EPUB 能再导入，目录、插图与注脚都还在。
+  await page.goto("/import");
+  await page.locator("#file").setInputFiles({ name: "导出.epub", mimeType: "application/epub+zip", buffer: exportedBytes });
+  await expect(page.locator("#author")).toHaveValue("测试作者");
+  await page.getByRole("button", { name: "第1章 起点", exact: true }).click();
+  await expect.poll(() => picture.evaluate((img: HTMLImageElement) => img.naturalWidth)).toBe(1);
+  await expect(note).toBeVisible();
 });
 
 test("batch import takes EPUB metadata; a one-entry TOC falls back to rules (#359)", async ({ page }) => {

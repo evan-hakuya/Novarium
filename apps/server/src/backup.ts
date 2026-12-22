@@ -1,5 +1,6 @@
 import { Hono } from "hono";
 import { and, desc, eq, gt, inArray, sql } from "drizzle-orm";
+import { sniffImageType } from "@novarium/core/image-line";
 import { DEFAULT_PROCESS_OPTIONS, parseProcessOptions, validateChapterIndex } from "@novarium/core/validate";
 import type { AppDeps } from "./app";
 import { bookExists, bookHealth, insertChapters, storeUpload, type BatchQuery, type IndexEntry } from "./books";
@@ -13,7 +14,6 @@ import {
   parseAliases,
   parseTags,
   SERIAL_STATUSES,
-  sniffImageType,
 } from "./metadata";
 import type { Released, ScrapeSnapshot, ScrapeSourceId } from "./scrape";
 import { SOURCE_IDS } from "./scrape-routes";
