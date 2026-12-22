@@ -1,5 +1,5 @@
 import { Hono } from "hono";
-import { desc, eq, or, sql } from "drizzle-orm";
+import { desc, eq, inArray, or, sql } from "drizzle-orm";
 import { imageLinePath } from "@novarium/core/image-line";
 import { ZipError } from "@novarium/core/zip";
 import { formatWordCount } from "@novarium/core/word-count";
@@ -7,6 +7,7 @@ import type { AppDeps } from "./app";
 import { readChapter } from "./books";
 import { bookTags, books, chapters, versions } from "./db/schema";
 import { readEpubEntry } from "./epub-image";
+import { exploreOptions, exploreQuery, legadoExploreKinds, legadoExploreUrl } from "./explore";
 import { serveCover, sniffImageType } from "./metadata";
 import { NOTE_LOGIN_UI, noteContentRule, notesForQysg, notesForSource } from "./notes";
 import { currentOriginalKey, isUuid } from "./storage/keys";
@@ -38,21 +39,6 @@ const SEARCH_PAGE_SIZE = 20;
 
 const bookUrl = (id: string) => `${SOURCE_BASE}/books/${id}`;
 
-/** 书库中用到的全部标签，按名称排序。生成书源时用来列出发现页入口。 */
-export async function listTags(db: AppDeps["db"]): Promise<string[]> {
-  const rows = await db.selectDistinct({ tag: bookTags.tag }).from(bookTags).orderBy(bookTags.tag);
-  return rows.map((r) => r.tag);
-}
-
-/**
- * 发现页入口：「全部」加上每个标签一个入口。入口在生成书源时固定，
- * 标签有变化时重新导入书源即可更新。
- */
-function exploreEntries(tags: string[]) {
-  const url = (tag: string) => `${SOURCE_BASE}/explore?tag=${encodeURIComponent(tag)}&page={{page}}`;
-  return [{ title: "全部", url: url("") }, ...tags.map((tag) => ({ title: tag, url: url(tag) }))];
-}
-
 /**
  * 为一个访问令牌生成 Legado 书源。访问令牌放在 `header` 中，
  * Legado 会把它附加到这个书源发出的每个请求（搜索、详情、目录、正文）。
@@ -61,12 +47,10 @@ export function buildBookSource({
   origin,
   token,
   name,
-  tags,
 }: {
   origin: string;
   token: string;
   name: string;
-  tags: string[];
 }) {
   const bookListRule = {
     bookList: "$.books[*]",
@@ -94,7 +78,7 @@ export function buildBookSource({
     customOrder: 0,
     searchUrl: `${SOURCE_BASE}/search?q={{key}}&page={{page}}`,
     ruleSearch: bookListRule,
-    exploreUrl: JSON.stringify(exploreEntries(tags)),
+    exploreUrl: legadoExploreUrl(origin),
     ruleExplore: bookListRule,
     ruleBookInfo: {
       name: "$.title",
@@ -227,20 +211,31 @@ export function createSourceRoutes() {
     return c.json({ books: rows.map((row) => toSummary(row, qysg)) });
   });
 
-  // 发现页：列出带某个标签的书；tag 为空时列出全部书。新导入的书在前。
+  // 发现页入口（ADR 0011）：阅读直接用；轻悦时光自己拼界面，只取筛选项与常用标签。
+  app.get("/explore-entries", async (c) => {
+    const options = await exploreOptions(c.get("deps").db);
+    return c.json(c.req.query("format") === "qysg" ? options : legadoExploreKinds(options));
+  });
+
+  // 发现页：按条件列出书，条件都为空时列出全部。默认新导入的书在前。
   app.get("/explore", async (c) => {
     const { db } = c.get("deps");
-    const tag = (c.req.query("tag") ?? "").trim();
     const page = Math.max(1, Math.floor(Number(c.req.query("page")) || 1));
-    const hasTag = sql`exists (select 1 from ${bookTags} where ${bookTags.bookId} = ${books.id} and ${bookTags.tag} = ${tag})`;
-    const rows = await db
-      .select(summaryFields)
-      .from(books)
-      .innerJoin(versions, eq(versions.id, books.currentVersionId))
-      .where(tag ? hasTag : undefined)
-      .orderBy(desc(books.createdAt), books.id)
-      .limit(SEARCH_PAGE_SIZE)
-      .offset((page - 1) * SEARCH_PAGE_SIZE);
+    const offset = (page - 1) * SEARCH_PAGE_SIZE;
+    const { where, sort } = await exploreQuery(db, c.req.query());
+    // 每次请求的随机顺序都不同，翻页会重复，所以只给一页。
+    if (sort === "随机" && page > 1) return c.json({ books: [] });
+    const select = db.select(summaryFields).from(books).innerJoin(versions, eq(versions.id, books.currentVersionId));
+    let rows;
+    if (sort === "书名") {
+      // SQLite 不会按拼音排序：先在内存里排好，再取这一页的书。
+      const titles = await db.select({ id: books.id, title: books.title }).from(books).where(where);
+      const ids = titles.sort((a, b) => a.title.localeCompare(b.title, "zh-CN") || a.id.localeCompare(b.id)).slice(offset, offset + SEARCH_PAGE_SIZE).map((b) => b.id);
+      rows = (await select.where(inArray(books.id, ids))).sort((a, b) => ids.indexOf(a.id) - ids.indexOf(b.id));
+    } else {
+      const first = sort === "随机" ? sql`random()` : sort === "字数" ? desc(books.sourceWordCount) : desc(books.createdAt);
+      rows = await select.where(where).orderBy(first, desc(books.createdAt), books.id).limit(SEARCH_PAGE_SIZE).offset(offset);
+    }
     const qysg = c.req.query("format") === "qysg";
     return c.json({ books: rows.map((row) => toSummary(row, qysg)) });
   });

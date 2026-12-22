@@ -64,13 +64,19 @@ function legadoClient(source: BookSource, fetchApi: (url: string, init?: Request
         bookUrl: new URL(jsonPath(item, source.ruleSearch.bookUrl!), url).toString(),
       }));
     },
-    /** 发现页入口。exploreUrl 是 JSON 数组形式的 [{ title, url }]。 */
-    exploreEntries() {
+    /** 发现页入口：执行 exploreUrl 里的 JS，java.ajax 返回 response（默认向服务端取）。空结果表示没有入口。 */
+    async exploreEntries(response?: string) {
       expect(source.enabledExplore).toBe(true);
-      return JSON.parse(source.exploreUrl) as { title: string; url: string }[];
+      const js = source.exploreUrl.replace(/^@js:/, "");
+      const target = /java\.ajax\("([^"]+)"\)/.exec(js)![1]!;
+      const text = response ?? JSON.stringify((await get(target)).body);
+      const result = new Function("java", `return eval(${JSON.stringify(js)})`)({ ajax: () => text }) as string;
+      return JSON.parse(result || "[]") as { title: string; url: string; type?: string; chars?: string[] }[];
     },
-    async explore(entryUrl: string, page = 1) {
-      const url = new URL(entryUrl.replace("{{page}}", String(page)), source.bookSourceUrl).toString();
+    /** 打开一个入口：执行地址里的 {{…}}。infoMap 是下拉框选中的值，原版阅读没有这个变量。 */
+    async explore(entryUrl: string, page = 1, infoMap?: Record<string, string> | null) {
+      const filled = entryUrl.replace(/\{\{(.*?)\}\}/g, (_, js: string) => String(new Function("page", "infoMap", `return ${js}`)(page, infoMap)));
+      const url = new URL(filled, source.bookSourceUrl).toString();
       const res = await get(url);
       return (jsonPath(res.body, source.ruleExplore.bookList!) as unknown[]).map((item) => ({
         name: jsonPath(item, source.ruleExplore.name!) as string,
@@ -203,25 +209,79 @@ describe("书源", () => {
     const tag = (bookId: string, ...tags: string[]) =>
       app.deps.db.insert(schema.bookTags).values(tags.map((t) => ({ bookId, tag: t })));
 
-    it("为每个标签列出入口，点进去列出带这个标签的书", async () => {
-      await tag("11111111-1111-4111-8111-111111111111", "短篇", "试读 & 样章");
-      await tag("22222222-2222-4222-8222-222222222222", "短篇");
-      const client = legadoClient((await createToken("平板")).bookSource, app.fetchApi);
-      const entries = client.exploreEntries();
-      expect(entries.map((e) => e.title)).toEqual(["全部", "短篇", "试读 & 样章"]);
+    const A = "11111111-1111-4111-8111-111111111111";
+    const B = "22222222-2222-4222-8222-222222222222";
+    const C = "33333333-3333-4333-8333-333333333333";
+    const set = (id: string, values: Partial<typeof schema.books.$inferInsert>) => app.deps.db.update(schema.books).set(values).where(eq(schema.books.id, id));
 
-      const names = async (url: string) => (await client.explore(url)).map((b) => b.name).sort();
-      expect(await names(entries[0]!.url)).toEqual(["100%_纯净", "归藏试读"]);
-      expect(await names(entries[1]!.url)).toEqual(["100%_纯净", "归藏试读"]);
-      const special = await client.explore(entries[2]!.url);
-      expect(special).toEqual([
-        {
-          name: "归藏试读",
-          kind: "短篇,试读 & 样章",
-          bookUrl: `${ORIGIN}/api/source/books/11111111-1111-4111-8111-111111111111`,
-        },
+    /** 三本书：归藏试读（最早）、100%_纯净、长路（最新）。 */
+    async function library() {
+      await addBook(app.deps, C, "长路", "旅人", [["第一章", "正文\n"]]);
+      await set(A, { genre: "都市", serialStatus: "completed", sourceWordCount: 2_500_000, createdAt: new Date(1) });
+      await set(B, { genre: "玄幻", serialStatus: "completed", sourceWordCount: 900_000, createdAt: new Date(2) });
+      await set(C, { genre: "都市", serialStatus: "completed", sourceWordCount: 1_000_000, createdAt: new Date(3) });
+      await tag(A, "短篇", "试读 & 样章");
+      await tag(B, "短篇");
+      await tag(C, "公路");
+      const client = legadoClient((await createToken("平板")).bookSource, app.fetchApi);
+      const entries = await client.exploreEntries();
+      const open = async (title: string, page = 1, infoMap?: Record<string, string> | null) =>
+        (await client.explore(entries.find((e) => e.title === title && e.url)!.url, page, infoMap)).map((b) => b.name);
+      return { client, entries, open };
+    }
+
+    it("入口是快捷入口、筛选下拉框与常用标签；只有一个值的筛选项不列出", async () => {
+      const { client, entries, open } = await library();
+      expect(entries.map((e) => [e.title, e.chars])).toEqual([
+        ["最近导入", undefined],
+        ["字数最多", undefined],
+        ["随便看看", undefined],
+        ["分类", ["全部", "都市", "玄幻"]],
+        ["标签", ["全部", "短篇", "公路", "试读 & 样章"]],
+        ["字数", ["全部", "100 万以下", "100–200 万", "200 万以上"]],
+        ["排序", ["最新", "字数", "书名"]],
+        ["查看筛选结果", undefined],
+        ["短篇", undefined],
       ]);
-      expect((await client.bookInfo(special[0]!.bookUrl)).name).toBe("归藏试读");
+      expect(client.requested[0]!.authorization).toMatch(/^Bearer nvr_/);
+      expect(await open("最近导入")).toEqual(["长路", "100%_纯净", "归藏试读"]);
+      expect(await open("字数最多")).toEqual(["归藏试读", "长路", "100%_纯净"]);
+      expect((await open("随便看看")).sort()).toEqual(["100%_纯净", "归藏试读", "长路"]);
+      expect(await open("随便看看", 2)).toEqual([]);
+      expect(await open("短篇")).toEqual(["100%_纯净", "归藏试读"]);
+
+      await set(C, { serialStatus: "ongoing" });
+      const updated = await client.exploreEntries();
+      expect(updated.find((e) => e.title === "连载状态")!.chars).toEqual(["全部", "连载", "完结"]);
+      const byStatus = async (status: string) => (await client.explore(updated.find((e) => e.title === "查看筛选结果")!.url, 1, { 连载状态: status })).map((b) => b.name);
+      expect(await byStatus("连载")).toEqual(["长路"]);
+      expect(await byStatus("完结")).toEqual(["100%_纯净", "归藏试读"]);
+    });
+
+    it("筛选条件同时满足；书库里没有的值被忽略；没有 infoMap 的客户端列出全部", async () => {
+      const { open } = await library();
+      const filter = (infoMap?: Record<string, string> | null, page = 1) => open("查看筛选结果", page, infoMap);
+      expect(await filter({ 分类: "都市", 标签: "全部", 字数: "全部", 排序: "最新" })).toEqual(["长路", "归藏试读"]);
+      expect(await filter({ 分类: "都市", 标签: "试读 & 样章" })).toEqual(["归藏试读"]);
+      expect(await filter({ 分类: "都市", 字数: "100–200 万" })).toEqual(["长路"]);
+      expect(await filter({ 分类: "玄幻", 标签: "公路" })).toEqual([]);
+      expect(await filter({ 排序: "书名" })).toEqual(["100%_纯净", "归藏试读", "长路"]);
+      expect(await filter({ 分类: "都市", 标签: "已删除的标签" })).toEqual(["长路", "归藏试读"]);
+      expect(await filter()).toHaveLength(3);
+      expect(await filter(null)).toHaveLength(3);
+    });
+
+    it("取入口失败时没有入口，不把报错当成入口；空书库只有排序可选；旧书源的标签地址照样可用", async () => {
+      const { client } = await library();
+      expect(await client.exploreEntries("java.net.ConnectException: failed")).toEqual([]);
+      expect(await client.exploreEntries('{"error":"unauthorized"}')).toEqual([]);
+      expect((await client.explore(`/api/source/explore?tag=${encodeURIComponent("试读 & 样章")}&page={{page}}`)).map((b) => b.name)).toEqual(["归藏试读"]);
+      expect(await client.explore("/api/source/explore?tag=&page={{page}}")).toHaveLength(3);
+      expect(await client.explore("/api/source/explore?words=constructor&status=constructor&page={{page}}")).toHaveLength(3);
+
+      app = createTestApp();
+      const empty = legadoClient((await createToken("空")).bookSource, app.fetchApi);
+      expect((await empty.exploreEntries()).map((e) => e.title)).toEqual(["最近导入", "字数最多", "随便看看", "排序", "查看筛选结果"]);
     });
 
     it("搜索和发现每页 20 本，创建时间相同时按书 ID 排序", async () => {
@@ -232,27 +292,18 @@ describe("书源", () => {
       }
       await app.deps.db.update(schema.books).set({ createdAt: new Date(0) });
       const client = legadoClient((await createToken("平板")).bookSource, app.fetchApi);
-      const entry = client.exploreEntries().find((e) => e.title === "长篇")!;
+      const entry = (await client.exploreEntries()).find((e) => e.title === "长篇")!;
       const first = await client.explore(entry.url, 1);
       const second = await client.explore(entry.url, 2);
       expect(first).toHaveLength(20);
       expect(second).toHaveLength(1);
       expect(new Set([...first, ...second].map((b) => b.name)).size).toBe(21);
       expect(await client.explore(entry.url, 3)).toEqual([]);
+      const byTitle = await Promise.all([1, 2].map((page) => client.explore(`${entry.url}&sort=${encodeURIComponent("书名")}`, page)));
+      expect(byTitle.map((books) => books.length)).toEqual([20, 1]);
+      expect(new Set(byTitle.flat().map((b) => b.name)).size).toBe(21);
       const results = [...await client.search("长篇", 1), ...await client.search("长篇", 2)];
       expect(results.map((book) => book.name)).toEqual(Array.from({ length: 21 }, (_, i) => `长篇${i}`));
-    });
-
-    it("标签变化后，重新导入书源即可看到新的入口", async () => {
-      const { importUrl } = await createToken("平板");
-      const importSource = async () => ((await (await app.fetchApi(importUrl)).json()) as BookSource[])[0]!;
-      expect(legadoClient(await importSource(), app.fetchApi).exploreEntries().map((e) => e.title)).toEqual(["全部"]);
-
-      await tag("22222222-2222-4222-8222-222222222222", "新标签");
-      expect(legadoClient(await importSource(), app.fetchApi).exploreEntries().map((e) => e.title)).toEqual([
-        "全部",
-        "新标签",
-      ]);
     });
   });
 
@@ -386,10 +437,11 @@ describe("书源", () => {
     const requests: string[] = [];
     const panels: string[] = [];
     let loginInfo: string | null = null;
+    const saved: Record<string, string> = {};
     const bridge = {
       async callHandler(handler: string, method: string, target: string, body: string, headers: string, redirects: boolean) {
         if (handler === "CookieJar") return;
-        if (handler === "cache.get") return method === "LoginInfo" ? loginInfo : null;
+        if (handler === "cache.get") return method === "LoginInfo" ? loginInfo : (saved[method] ?? null);
         if (handler === "startBrowserDpwithHtml") return void panels.push(target);
         requests.push(target);
         expect([handler, method, body, redirects]).toEqual(["http", "get", "", false]);
@@ -405,11 +457,22 @@ describe("书源", () => {
     expect(JSON.parse(await client.search("旅人", 1))).toEqual([book]);
     expect(JSON.parse(await client.search("长路", 1))).toEqual([book]);
     expect(JSON.parse(await client.search("长路", 2))).toEqual([]);
-    const entries = JSON.parse(await client.getfinds());
-    expect(entries[0].title).toBe("全部");
-    expect(JSON.parse(await client.find(entries[0].url, 1))).toHaveLength(3);
-    expect(entries[1].title).toBe(tag);
-    expect(JSON.parse(await client.find(entries[1].url, 1))).toEqual([book]);
+    // 发现页：整行条目是分组；下拉框的值存在 App 的 cache 里
+    type Find = { title: string; url: string; type: number; width: number; chars?: string[]; default?: string };
+    const finds = async () => JSON.parse(await client.getfinds()) as Find[];
+    const entries = await finds();
+    const open = async (title: string) => JSON.parse(await client.find(entries.find((e) => e.title === title && e.url)!.url, 1)).map((b: { name: string }) => b.name);
+    expect(entries.filter((e) => e.width === 3).map((e) => e.title)).toEqual(["书库", "筛选结果"]);
+    expect(await open("最近导入")).toHaveLength(3);
+    await app.deps.db.insert(schema.bookTags).values([{ bookId: "11111111-1111-4111-8111-111111111111", tag }, { bookId: "11111111-1111-4111-8111-111111111111", tag: "短篇" }]);
+    expect((await finds()).slice(4, 6)).toMatchObject([{ title: "常用标签", url: "", width: 3 }, { title: tag, type: 0 }]);
+    saved["标签"] = "短篇";
+    saved["排序"] = "书名";
+    expect((await finds()).filter((e) => e.type === 2).map((e) => [e.title, e.default])).toEqual([["标签", "短篇"], ["排序", "书名"]]);
+    expect(await open("筛选结果")).toEqual(["归藏试读"]);
+    saved["标签"] = "没有这个标签";
+    expect((await finds()).find((e) => e.title === "标签")!.default).toBe("全部");
+    expect(await open("筛选结果")).toHaveLength(3);
     const info = JSON.parse(await client.info(book.bookUrl));
     expect(info.intro).toBe("一段简介\n\n资料来源：DaoSearch https://example.org/book");
     expect(info.coverUrl).toBe(`${ORIGIN}/api/covers/${id}/cover.jpg`);
