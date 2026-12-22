@@ -3,7 +3,7 @@ import { desc, eq, sql } from "drizzle-orm";
 import type { AppDeps } from "./app";
 import { accessTokens } from "./db/schema";
 import { qysgHtml } from "./qysg";
-import { buildBookSource, IMPORT_BASE, listTags } from "./source";
+import { buildBookSource, IMPORT_BASE } from "./source";
 
 type Env = { Variables: { deps: AppDeps } };
 
@@ -35,7 +35,7 @@ export function publicOrigin(c: Context): string {
 async function bookSourceFor(c: Context<Env>, token: string, name: string) {
   const origin = publicOrigin(c);
   return {
-    bookSource: buildBookSource({ origin, token, name, tags: await listTags(c.get("deps").db) }),
+    bookSource: buildBookSource({ origin, token, name }),
     importUrl: `${origin}${IMPORT_BASE}/${token}`,
   };
 }
@@ -152,7 +152,7 @@ export function createImportRoutes() {
     if (file) {
       const origin = new URL(publicOrigin(c)).origin;
       c.header("referrer-policy", "no-referrer");
-      if (file === "qysg.html") return c.html(qysgHtml(origin, token, await listTags(c.get("deps").db)));
+      if (file === "qysg.html") return c.html(qysgHtml(origin, token));
       return c.json([{
         bookSourceUrl: `${origin}/qysg`,
         bookSourceName: `Novarium 归藏（${row.name}）`,

@@ -1,3 +1,4 @@
+import { EXPLORE_FILTERS, QUICK_ENTRIES } from "./explore";
 import { SOURCE_BASE } from "./source";
 import { NOTE_ICON_BASE, NOTE_STYLES, PANEL_HEAD } from "./notes";
 
@@ -5,15 +6,15 @@ import { NOTE_ICON_BASE, NOTE_STYLES, PANEL_HEAD } from "./notes";
 const QYSG_NOTE_STYLES: Record<string, string> = { 原生气泡: "dp", ...Object.fromEntries(Object.entries(NOTE_STYLES).map(([k, v]) => [k, `${v}s`])), 纯文字: "text" };
 
 /** 轻悦时光通过 WebView 加载书源，回调和原生桥参数见 oevery/qysg 的《书源规则说明》。 */
-export function qysgHtml(origin: string, token: string, tags: string[]) {
-  // 标签来自书库，不能让 </script> 提前结束脚本。
+export function qysgHtml(origin: string, token: string) {
+  // 面板 HTML 里的标签不能让 </script> 提前结束脚本。
   const config = JSON.stringify({
-    origin, base: origin + SOURCE_BASE, token, tags, styles: QYSG_NOTE_STYLES, icons: origin + NOTE_ICON_BASE, panel: PANEL_HEAD,
+    origin, base: origin + SOURCE_BASE, token, filterTitles: EXPLORE_FILTERS, quick: QUICK_ENTRIES, styles: QYSG_NOTE_STYLES, icons: origin + NOTE_ICON_BASE, panel: PANEL_HEAD,
   }).replaceAll("<", "\\u003c");
   return String.raw`<!doctype html><meta charset="utf-8"><title>Novarium 归藏</title>
 <script>
 (() => {
-  const { origin, base, token, tags, styles, icons, panel } = ${config};
+  const { origin, base, token, filterTitles, quick, styles, icons, panel } = ${config};
   const native = (...args) => window.flutter_inappwebview.callHandler(...args);
   async function read(url) {
     const target = new URL(url);
@@ -38,10 +39,32 @@ export function qysgHtml(origin: string, token: string, tags: string[]) {
     return JSON.stringify(result.books.map(book));
   }
   window.search = (key, page) => list(base + "/search?q=" + encodeURIComponent(key), page);
-  window.getfinds = async () => JSON.stringify(["", ...tags].map(tag => ({
-    title: tag || "全部", url: base + "/explore?tag=" + encodeURIComponent(tag), type: 0, width: tag ? 0 : 3
-  })));
-  window.find = list;
+  // 整行（width 3）的条目在 App 里是分组标签，后面的条目归到这一组。下拉框选中的值由 App 写进 cache，键是 title。
+  window.getfinds = async () => {
+    const { filters, common } = await read(base + "/explore-entries");
+    // App 只给地址里带 page 字样的入口翻页
+    const link = (title, query, width) => ({ title, url: base + "/explore?" + query + "&paged=1", type: 0, width });
+    const group = title => ({ title, url: "", js: "", type: 0, width: 3 });
+    const selects = await Promise.all(filters.map(async ({ title, values }) => {
+      const saved = await native("cache.get", title);
+      return {
+        title, type: 2, chars: values, default: values.includes(saved) ? saved : values[0],
+        action: "window.flutter_inappwebview.callHandler('refreshExplore')", width: 1
+      };
+    }));
+    return JSON.stringify([
+      group("书库"), ...quick.map(([title, sort]) => link(title, "sort=" + encodeURIComponent(sort), 0)),
+      ...(common.length ? [group("常用标签"), ...common.map(tag => link(tag, "tag=" + encodeURIComponent(tag), 0))] : []),
+      link("筛选结果", "filter=1", 3), ...selects
+    ]);
+  };
+  window.find = async (url, page) => {
+    const target = new URL(url);
+    if (target.searchParams.has("filter")) {
+      for (const [key, title] of Object.entries(filterTitles)) target.searchParams.set(key, await native("cache.get", title) || "");
+    }
+    return list(target.href, page);
+  };
   window.info = async url => JSON.stringify(book(await read(url)));
   window.chapter = async url => {
     const result = await read(url);

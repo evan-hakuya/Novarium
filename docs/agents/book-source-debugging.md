@@ -19,4 +19,6 @@
    - `GET /reader3/getBookContent?url=<bookUrl>&index=<章节序号>&bookSourceUrl=<书源地址>`
 5. 在 `/tmp/novarium-tickets/wrangler.log` 中核对 `/api/source/*` 请求全部是 200；出现 401 说明请求头没有带上访问令牌。
 
+reader 网页版不执行 `exploreUrl` 里的 `@js:`，发现页没有入口（ADR 0011）；发现页用契约测试验证，要看实际显示时用 AndroMeld。
+
 reader 的行为接近 Legado App，但不完全相同。两者结果不一致时，记录差异并告诉所有者。
