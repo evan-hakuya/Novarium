@@ -73,6 +73,7 @@ export function BackupCard({ onSettingsRestored }: { onSettingsRestored: (option
   const chosen = picked ? books.filter((b) => picked.has(b.id)) : books;
   const changed = books.filter((b) => b.changed);
   const lastAt = info.data?.lastAt ?? null;
+  const idleDays = info.data && lastAt !== null ? Math.floor((info.data.now - lastAt) / 86_400_000) : 0;
 
   async function runBackup() {
     const { signal } = (backupAbort.current = new AbortController());
@@ -184,10 +185,12 @@ export function BackupCard({ onSettingsRestored }: { onSettingsRestored: (option
               <span className={muted}>
                 {lastAt === null ? (
                   "还没有备份过"
+                ) : changed.length > 0 && idleDays > 0 ? (
+                  <span className="text-foreground">已 {idleDays} 天没备份，{changed.length} 本书有变化</span>
                 ) : (
                   <>
                     上次备份 {formatDateTime(new Date(lastAt).toISOString())}
-                    {changed.length > 0 && <span className="text-foreground">，之后有 {changed.length} 本新增或修改</span>}
+                    {changed.length > 0 && <span className="text-foreground">，之后 {changed.length} 本书有变化</span>}
                   </>
                 )}
               </span>
