@@ -31,13 +31,11 @@ function ranked(values: string[]) {
 
 /** 发现页的内容：能区分出书的筛选项（至少两个值），以及至少 2 本书用到的常用标签。 */
 export async function exploreOptions(db: AppDeps["db"]) {
-  const rows = await db
-    .select({ genre: books.genre, status: books.serialStatus, words: books.sourceWordCount, reading: readingProgress.status })
-    .from(books)
-    .leftJoin(readingProgress, eq(readingProgress.bookId, books.id));
+  const rows = await db.select({ genre: books.genre, status: books.serialStatus, words: books.sourceWordCount }).from(books);
   const tags = ranked((await db.select({ tag: bookTags.tag }).from(bookTags).innerJoin(books, eq(books.id, bookTags.bookId))).map((r) => r.tag));
   const values: Record<Exclude<FilterKey, "sort">, string[]> = {
-    reading: Object.keys(READING).filter((k) => rows.some((r) => (r.reading ?? "unread") === READING[k])),
+    // 固定列出三种，没有书的也列：状态随阅读变化，按书库里有的列会时有时无（ADR 0011）
+    reading: Object.keys(READING),
     genre: ranked(rows.flatMap((r) => r.genre || [])).map(([v]) => v),
     tag: tags.map(([v]) => v),
     words: Object.keys(WORDS).filter((k) => rows.some((r) => r.words !== null && r.words >= WORDS[k]![0] && r.words < WORDS[k]![1])),
