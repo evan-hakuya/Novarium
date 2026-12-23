@@ -2840,9 +2840,16 @@ test("backs up books to a zip, resumes after a failure, and restores deleted boo
     await expect(backup.getByText(/^上次备份 [\d-]+ [\d:]+$/)).toBeVisible();
     await page.request.patch(`/api/admin/books/${unpicked.id}`, { data: { intro: "改过" } });
     await page.reload();
-    await expect(backup.getByText("，之后有 1 本新增或修改")).toBeVisible();
+    await expect(backup.getByText("，之后 1 本书有变化")).toBeVisible();
     await backup.getByRole("button", { name: "只备份部分书" }).click();
     await expect(backup.getByText("已选 1 本")).toBeVisible();
+  });
+
+  await test.step("a backup from days ago shows how long it has been", async () => {
+    const { now, books: all } = (await (await page.request.get("/api/admin/backup")).json()) as { now: number; books: { id: string }[] };
+    await page.request.put("/api/admin/backup", { data: { at: now - 21 * 86_400_000, ids: all.map((b) => b.id) } });
+    await page.reload();
+    await expect(backup.getByText(`已 21 天没备份，${all.length} 本书有变化`)).toBeVisible();
   });
   books.push(unpicked);
 
