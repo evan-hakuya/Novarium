@@ -1,0 +1,182 @@
+import { DEFAULT_PROCESS_OPTIONS } from "@novarium/core/validate";
+import { eq, sql } from "drizzle-orm";
+import { beforeEach, describe, expect, it } from "vitest";
+import * as schema from "./db/schema";
+import { addBook, createTestApp, ORIGIN, ownerCookieHeader } from "./test-app";
+
+const ID = "11111111-1111-4111-8111-111111111111";
+type Reading = { status: string; order: number; title: string; readAt: string | null } | null;
+
+let app: ReturnType<typeof createTestApp>;
+let cookie: string;
+let source: { header: string; eventListener: boolean; ruleContent: { callBackJs: string } };
+let importUrl: string;
+const admin = (path: string, method = "GET", body?: unknown) =>
+  app.fetchApi(`/api/admin${path}`, { method, headers: { cookie, "content-type": "application/json" }, body: body === undefined ? undefined : JSON.stringify(body) });
+const reading = async () => ((await (await admin(`/books/${ID}`)).json()) as { reading: Reading }).reading;
+const report = (body: unknown, id = ID) =>
+  app.fetchApi(`/api/source/books/${id}/progress`, { method: "POST", headers: { ...JSON.parse(source.header), "content-type": "application/json" }, body: JSON.stringify(body) });
+
+beforeEach(async () => {
+  app = createTestApp();
+  cookie = await ownerCookieHeader();
+  // 目录：卷一、第一章、第二章、卷二、第一章、第三章、完本感言
+  await addBook(app.deps, ID, "长路", "旅人", [
+    ["第一章", "甲", "卷一"], ["第二章", "乙", "卷一"], ["第一章", "丙", "卷二"], ["第三章", "丁", "卷二"], ["完本感言", "谢", "卷二"],
+  ]);
+  await app.deps.db.update(schema.chapters).set({ notice: true }).where(eq(schema.chapters.ord, 4));
+  const created = (await (await admin("/tokens", "POST", { name: "手机" })).json()) as { bookSource: typeof source; importUrl: string };
+  source = created.bookSource;
+  importUrl = created.importUrl;
+});
+
+/** 整理出一个新版本。 */
+async function save(titles: string[]) {
+  const versionId = crypto.randomUUID();
+  const bytes = new TextEncoder().encode("文".repeat(titles.length));
+  await app.fetchApi(`/api/admin/books/${ID}/versions/${versionId}/text`, { method: "PUT", headers: { cookie, "content-length": String(bytes.length) }, body: bytes });
+  const chapters = titles.map((title, order) => ({ order, title, number: null, byteOffset: order * 3, byteLength: 3 }));
+  expect((await admin(`/books/${ID}/versions`, "POST", { versionId, options: DEFAULT_PROCESS_OPTIONS, chapters })).status).toBe(201);
+}
+
+describe("阅读进度", () => {
+  it("停在第一章仍是未读，翻到后面变成在读，读到最后一个正文章节就是读完", async () => {
+    const { updatedAt } = (await app.deps.db.select().from(schema.books).get())!;
+    expect((await report({ order: 0, title: "第一章" })).status).toBe(200);
+    expect(await reading()).toBeNull();
+    await report({ order: 1, title: "第二章" });
+    expect(await reading()).toMatchObject({ status: "reading", order: 1, title: "第二章" });
+    // 记最后一次读到的章，不记最远
+    await report({ order: 0, title: "第一章" });
+    expect(await reading()).toMatchObject({ status: "reading", order: 0 });
+    await report({ order: 3, title: "第三章" });
+    expect(await reading()).toMatchObject({ status: "finished", order: 3 });
+    // 读完后再翻开仍是读完，只更新时间
+    await app.deps.db.update(schema.readingProgress).set({ readAt: new Date(5) });
+    await report({ order: 1, title: "第二章" });
+    const after = await reading();
+    expect(after).toMatchObject({ status: "finished", order: 3, title: "第三章" });
+    expect(Date.parse(after!.readAt!)).toBeGreaterThan(5);
+    const { books } = (await (await admin("/books")).json()) as { books: { reading: Reading }[] };
+    expect(books[0]!.reading).toEqual(after);
+    expect((await app.deps.db.select().from(schema.books).get())!.updatedAt).toEqual(updatedAt);
+  });
+
+  it("连载的书读到最后也是在读", async () => {
+    await app.deps.db.update(schema.books).set({ serialStatus: "ongoing" });
+    await report({ order: 4, title: "完本感言" });
+    expect(await reading()).toMatchObject({ status: "reading", order: 4 });
+  });
+
+  it("客户端的目录过旧时按标题找，同名取最近的；超出目录又找不到时不算读完", async () => {
+    await report({ order: 3, title: "第一章" });
+    expect(await reading()).toMatchObject({ status: "reading", order: 2, title: "第一章" });
+    await report({ order: 99, title: "没有这一章" });
+    expect(await reading()).toMatchObject({ status: "reading", order: 3 });
+    await report({ order: 1, title: "客户端改过的标题" });
+    expect(await reading()).toMatchObject({ status: "reading", order: 1, title: "第二章" });
+  });
+
+  it("手动标为读完与未读；没在客户端读过的书没有阅读时间", async () => {
+    expect((await admin(`/books/${ID}/reading`, "PUT", { status: "finished" })).status).toBe(200);
+    expect(await reading()).toEqual({ status: "finished", order: 3, title: "第三章", readAt: null });
+    await admin(`/books/${ID}/reading`, "PUT", { status: "unread" });
+    expect(await reading()).toBeNull();
+    await report({ order: 1, title: "第二章" });
+    await admin(`/books/${ID}/reading`, "PUT", { status: "finished" });
+    expect(await reading()).toMatchObject({ status: "finished", order: 1, title: "第二章" });
+    expect((await admin(`/books/${ID}/reading`, "PUT", { status: "reading" })).status).toBe(400);
+    expect((await admin(`/books/${crypto.randomUUID()}/reading`, "PUT", { status: "unread" })).status).toBe(404);
+  });
+
+  it("重新整理与回退时按标题对应章节，找不到按比例估", async () => {
+    await report({ order: 2, title: "第一章" });
+    await save(["前言", "第一章", "第二章", "第二卷第一章", "第三章"]);
+    expect(await reading()).toMatchObject({ status: "reading", order: 1, title: "第一章" });
+    await report({ order: 3, title: "第二卷第一章" });
+    const { previous } = (await (await admin(`/books/${ID}/previous`)).json()) as { previous: { versionId: string } };
+    expect((await admin(`/books/${ID}/previous`, "POST", { versionId: previous.versionId })).status).toBe(200);
+    // 旧版本没有「第二卷第一章」：原来是 5 章中的第 4 章，还是第 4 章
+    expect(await reading()).toMatchObject({ status: "reading", order: 3, title: "第三章" });
+    await save(["序", "一", "二", "三", "四", "五", "六", "七", "八"]);
+    expect(await reading()).toMatchObject({ order: 6, title: "六" });
+  });
+
+  it("无效的上报被拒绝；没有令牌不能上报", async () => {
+    for (const body of [null, {}, { order: -1 }, { order: "1" }, { index: 1.5 }]) expect((await report(body)).status).toBe(400);
+    expect((await report({ order: 1 }, crypto.randomUUID())).status).toBe(404);
+    expect((await report({ index: 1 }, crypto.randomUUID())).status).toBe(404);
+    expect((await app.fetchApi(`/api/source/books/${ID}/progress`, { method: "POST", body: "{}" })).status).toBe(401);
+    expect(await reading()).toBeNull();
+  });
+
+  it("迁移还没执行时，书库与书详情照常打开", async () => {
+    await app.deps.db.run(sql`drop table reading_progress`);
+    expect((await admin("/books")).status).toBe(200);
+    expect(await reading()).toBeNull();
+  });
+
+  it("阅读的回调：只在保存进度时上报，卷条目算到这一卷第一章，网络出错不影响阅读", async () => {
+    expect(source.eventListener).toBe(true);
+    const js = source.ruleContent.callBackJs;
+    // 阅读用 Rhino 执行规则：不能用箭头函数、let/const 与模板字符串
+    expect(js).not.toMatch(/=>|\blet\b|\bconst\b|`/);
+    const posts: [string, string, Record<string, string>][] = [];
+    const run = (event: string, chapter: { url: string; title: string }, post = (...args: [string, string, Record<string, string>]) => void posts.push(args)) =>
+      new Function("event", "chapter", "java", `return eval(${JSON.stringify(js)})`)(event, chapter, { post, log: () => {} });
+    const at = (path: string, title: string) => ({ url: `/api/source/books/${ID}/${path}`, title });
+    expect(run("clickBookName", at("chapters/1", "第二章"))).toBe(false);
+    expect(run("endRead", at("chapters/1", "第二章"))).toBe(false);
+    expect(posts).toEqual([]);
+    expect(run("saveRead", at("chapters/1", "第二章"))).toBe(false);
+    run("saveRead", at("volumes/2", "卷二"));
+    expect(run("saveRead", at("chapters/1", "第二章"), () => { throw new Error("offline"); })).toBe(false);
+    expect(posts.map(([url]) => url)).toEqual(Array(2).fill(`${ORIGIN}/api/source/books/${ID}/progress`));
+    const seen: Reading[] = [];
+    for (const [url, body, headers] of posts) {
+      expect((await app.fetchApi(url, { method: "POST", body, headers })).status).toBe(200);
+      seen.push(await reading());
+    }
+    expect(seen).toMatchObject([{ order: 1, title: "第二章" }, { order: 2, title: "第一章" }]);
+  });
+
+  it("轻悦时光的回调：序号含卷条目，同一章只报一次，失败后再报", async () => {
+    const [json] = (await (await app.fetchApi(`${importUrl}/qysg.json`)).json()) as { eventListener: boolean; html: string }[];
+    expect(json!.eventListener).toBe(true);
+    const html = await (await app.fetchApi(json!.html)).text();
+    let online = true;
+    let posts = 0;
+    const window: Record<string, any> = {
+      addEventListener: () => {},
+      flutter_inappwebview: {
+        callHandler: async (name: string, method: string, url: string, body: string, headers: string) => {
+          if (name !== "http") return null;
+          posts++;
+          if (!online) throw new Error("offline");
+          const res = await app.fetchApi(url, { method: method.toUpperCase(), body, headers: JSON.parse(headers) });
+          return { statusCode: res.status, data: await res.text() };
+        },
+      },
+    };
+    new Function("window", /<script>([\s\S]*)<\/script>/.exec(html)![1]!)(window);
+    const turn = (event: string, durChapterIndex: number, durChapterTitle: string, id = ID) =>
+      window.callbackjs(event, JSON.stringify({ bookUrl: `${ORIGIN}/api/source/books/${id}`, durChapterIndex, durChapterTitle }));
+    expect(await turn("clickBookName", 4, "第一章")).toBe(false);
+    expect(posts).toBe(0);
+    // 目录第 4 项是卷二的第一章，order 是 2
+    await turn("saveRead", 4, "第一章");
+    await turn("saveRead", 4, "第一章");
+    expect(posts).toBe(1);
+    expect(await reading()).toMatchObject({ order: 2, title: "第一章" });
+    await turn("saveRead", 3, "卷二");
+    expect(await reading()).toMatchObject({ order: 2, title: "第一章" });
+    online = false;
+    await turn("saveRead", 2, "第二章");
+    online = true;
+    await turn("saveRead", 2, "第二章");
+    expect(await reading()).toMatchObject({ order: 1, title: "第二章" });
+    const before = posts;
+    await window.callbackjs("saveRead", JSON.stringify({ bookUrl: "https://other.example/api/source/books/1", durChapterIndex: 1 }));
+    expect(posts).toBe(before);
+  });
+});

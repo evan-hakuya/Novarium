@@ -110,6 +110,21 @@ export function qysgHtml(origin: string, token: string) {
       return '<img src="' + icon + ',{"js":"showFootnote(\'' + encoded + '\')"}" />';
     });
   };
+  // 阅读进度（ADR 0015）：每翻一页、退出和切到后台都会触发，同一章只报一次；没报成功时下次再报。
+  let reported = "";
+  window.callbackjs = async (event, json) => {
+    if (event !== "saveRead") return false;
+    const { bookUrl, durChapterIndex: index, durChapterTitle: title } = JSON.parse(json);
+    const key = bookUrl + "#" + index;
+    if (key === reported || !String(bookUrl).startsWith(base + "/books/")) return false;
+    reported = key;
+    try {
+      const headers = JSON.stringify({ Authorization: "Bearer " + token, "Content-Type": "application/json" });
+      const response = await native("http", "post", bookUrl + "/progress", JSON.stringify({ index, title }), headers, false, "");
+      if (response?.statusCode !== 200) reported = "";
+    } catch { reported = ""; }
+    return false;
+  };
   const ready = () => native("CookieJar", false);
   if (window.flutter_inappwebview) ready();
   else window.addEventListener("flutterInAppWebViewPlatformReady", ready, { once: true });

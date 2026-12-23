@@ -42,6 +42,7 @@ async function fullBook() {
   });
   await app.deps.db.insert(schema.bookTags).values([{ bookId: ID, tag: "公路" }, { bookId: ID, tag: "治愈" }]);
   await app.deps.db.insert(schema.bookScrapeSources).values({ bookId: ID, source: "tuishujun", ref: "9", url: "", scrapedAt: at });
+  await app.deps.db.insert(schema.readingProgress).values({ bookId: ID, status: "reading", ord: 2, title: "第二章", readAt: at });
   await app.deps.storage.put(`books/${ID}/original`, new TextEncoder().encode("原稿内容"));
   expect((await call(app, `/books/${ID}/cover`, { method: "PUT", bytes: PNG })).status).toBe(201);
   await app.deps.db.update(schema.books).set({ updatedAt: at });

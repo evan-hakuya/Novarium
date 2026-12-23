@@ -4,7 +4,7 @@ import { sniffImageType } from "@novarium/core/image-line";
 import { DEFAULT_PROCESS_OPTIONS, parseProcessOptions, validateChapterIndex } from "@novarium/core/validate";
 import type { AppDeps } from "./app";
 import { bookExists, bookHealth, insertChapters, storeUpload, type BatchQuery, type IndexEntry } from "./books";
-import { books, bookScrapeSources, bookTags, pendingUploads, settings, trashedBooks, versions } from "./db/schema";
+import { books, bookScrapeSources, bookTags, pendingUploads, readingProgress, settings, trashedBooks, versions } from "./db/schema";
 import {
   MAX_AUTHOR_LENGTH,
   MAX_COVER_BYTES,
@@ -98,7 +98,7 @@ export function createBackupRoutes() {
     const body = (await c.req.json().catch(() => null)) as { record?: unknown; versionId?: unknown; originalUploadId?: unknown; coverUploadId?: unknown } | null;
     const parsed = parseRecord(body?.record);
     if (typeof parsed === "string") return c.json({ error: "invalid_backup", details: [parsed] }, 400);
-    const { book, version, chapters: rawChapters, tags, scrapes } = parsed;
+    const { book, version, chapters: rawChapters, tags, scrapes, reading } = parsed;
     const id = book.id;
     const { versionId, originalUploadId, coverUploadId } = body!;
     const validId = (v: unknown): v is string => typeof v === "string" && isUuid(v);
@@ -149,6 +149,8 @@ export function createBackupRoutes() {
     ];
     if (tags.length > 0) queries.push(db.insert(bookTags).values(tags.map((tag) => ({ bookId: id, tag }))));
     if (scrapes.length > 0) queries.push(db.insert(bookScrapeSources).values(scrapes.map((s) => ({ ...s, bookId: id }))));
+    const readTo = reading && index[reading.ord];
+    if (readTo) queries.push(db.insert(readingProgress).values({ ...reading, bookId: id, title: readTo.title }));
     await batch(queries);
     return c.json({ id }, 201);
   });
@@ -243,6 +245,15 @@ function parseRecord(value: unknown) {
           url: soft(() => url(s, "url")) ?? "",
           scrapedAt: date(s, "scrapedAt"),
         })) ?? [],
+      // 早期的备份没有阅读进度。
+      reading: soft(() => {
+        const r = obj(record.reading, "reading");
+        return {
+          status: check<"reading" | "finished">(r.status === "reading" || r.status === "finished", r.status, "status"),
+          ord: check<number>(Number.isSafeInteger(r.order), r.order, "order"),
+          readAt: r.readAt === null ? null : date(r, "readAt"),
+        };
+      }),
     };
   } catch (error) {
     if (error instanceof Invalid) return error.message;

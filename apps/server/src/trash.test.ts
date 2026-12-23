@@ -30,7 +30,7 @@ const files = async () => {
 /** 除书库设置外，各表剩下的行数。 */
 const rowCounts = async () => {
   const { db } = app.deps;
-  const tables = [schema.books, schema.trashedBooks, schema.versions, schema.chapters, schema.bookTags, schema.bookScrapeSources, schema.previousVersions, schema.pendingUploads];
+  const tables = [schema.books, schema.trashedBooks, schema.versions, schema.chapters, schema.bookTags, schema.bookScrapeSources, schema.previousVersions, schema.pendingUploads, schema.readingProgress];
   return Promise.all(tables.map(async (t) => (await db.select().from(t)).length));
 };
 type Detail = { book: Record<string, unknown>; version: { id: string }; chapters: { title: string }[] };
@@ -104,6 +104,7 @@ describe("回收站", () => {
   });
 
   it("彻底删除时删掉全部文件与记录，不影响其他书", async () => {
+    await call(`/books/${ID}/reading`, "PUT", { status: "finished" });
     await save(["新第一章"], "新原稿");
     expect((await call(`/trash/${ID}`, "DELETE")).status).toBe(404); // 书库里的书不能直接彻底删除
     await call(`/books/${ID}`, "DELETE");
@@ -111,7 +112,7 @@ describe("回收站", () => {
     const others = (await files()).filter((k) => k.includes(OTHER));
     expect((await call(`/trash/${ID}`, "DELETE")).status).toBe(200);
     expect(await files()).toEqual(others);
-    expect(await rowCounts()).toEqual([1, 0, 1, 1, 0, 0, 0, 0]);
+    expect(await rowCounts()).toEqual([1, 0, 1, 1, 0, 0, 0, 0, 0]);
   });
 
   it("到期后不能恢复，清理时删掉全部文件与记录", async () => {
@@ -126,7 +127,7 @@ describe("回收站", () => {
     await cleanupExpired(app.deps);
     await cleanupStaleUploads(app.deps);
     expect(await files()).toEqual([]);
-    expect(await rowCounts()).toEqual([0, 0, 0, 0, 0, 0, 0, 0]);
+    expect(await rowCounts()).toEqual([0, 0, 0, 0, 0, 0, 0, 0, 0]);
   });
 });
 
@@ -163,7 +164,7 @@ describe("回退到上一版", () => {
     const latest = await save(["再整理"]);
     expect(await read()).toEqual({ titles: ["再整理"], name: "长路.txt", original: "旧原稿" });
     expect(await files()).toEqual([`books/${ID}/original`, `books/${ID}/versions/${latest}.txt`, `books/${ID}/versions/${oldVersion}.txt`].sort());
-    expect(await rowCounts()).toEqual([1, 0, 2, 3, 0, 0, 1, 0]);
+    expect(await rowCounts()).toEqual([1, 0, 2, 3, 0, 0, 1, 0, 0]);
   });
 
   it("到期后不能回退，清理时只删上一版", async () => {
@@ -176,7 +177,7 @@ describe("回退到上一版", () => {
     await cleanupStaleUploads(app.deps);
     expect((await files()).filter((k) => !k.includes("/originals/"))).toEqual([`books/${ID}/versions/${latest}.txt`]);
     expect(await read()).toEqual({ titles: ["新第一章"], name: "新原稿.txt", original: "新原稿" });
-    expect(await rowCounts()).toEqual([1, 0, 1, 1, 0, 0, 0, 0]);
+    expect(await rowCounts()).toEqual([1, 0, 1, 1, 0, 0, 0, 0, 0]);
   });
 
   it("上一版的正文文件丢失时不切换；所有接口都要登录", async () => {

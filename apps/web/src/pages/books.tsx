@@ -7,6 +7,7 @@ import { formatDate } from "@/api/scrape";
 import { fetchTrash, restoreTrashed, trashQueryKey } from "@/api/trash";
 import { BookCover } from "@/components/book-metadata";
 import { Notice } from "@/components/notice";
+import { LibraryReading } from "@/components/reading-progress";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { Card, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
@@ -287,7 +288,9 @@ export function BooksPage() {
                     </span>
                     <HealthLine book={book} />
                   </p>
+                  <LibraryReading book={book} variant="line" />
                 </div>
+                <LibraryReading book={book} variant="column" />
               </Link>
             </li>
           ))}

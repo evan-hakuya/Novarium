@@ -22,6 +22,7 @@ import type { Db } from "./db";
 import { checkLoginBlock, clearLoginFailures, recordLoginFailure } from "./login-limit";
 import { createTrashRoutes } from "./trash";
 import { createMetadataRoutes } from "./metadata";
+import { createReadingRoutes } from "./reading";
 import { createNoteIconRoutes, NOTE_ICON_BASE } from "./notes";
 import { COVER_BASE, createCoverRoutes, createImageRoutes, createSourceRoutes, IMAGE_BASE, IMPORT_BASE, SOURCE_BASE } from "./source";
 import { createScrapeRoutes } from "./scrape-routes";
@@ -115,6 +116,7 @@ export function createApi(getDeps: (c: { env: unknown }) => AppDeps) {
   api.route("/admin", createBookRoutes());
   api.route("/admin", createMetadataRoutes());
   api.route("/admin", createTrashRoutes());
+  api.route("/admin", createReadingRoutes());
   api.route("/admin", createTokenRoutes());
   api.route("/admin", createSettingsRoutes());
   api.route("/admin", createAiRoutes());

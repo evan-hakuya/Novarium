@@ -89,6 +89,16 @@ export const previousVersions = sqliteTable("previous_versions", {
   savedAt: integer("saved_at", { mode: "timestamp_ms" }).notNull(),
 });
 
+// 阅读进度（ADR 0015）：每本书最后读到的章节，由阅读客户端上报；没有记录就是未读。ord 与 title 对应当前版本。
+export const readingProgress = sqliteTable("reading_progress", {
+  bookId: text("book_id").primaryKey(),
+  status: text("status").$type<"reading" | "finished">().notNull(),
+  ord: integer("ord").notNull(),
+  title: text("title").notNull(),
+  /** 最近一次上报的时间；只手动标过读完时为空。 */
+  readAt: integer("read_at", { mode: "timestamp_ms" }),
+});
+
 // 书的标签。tag 保存所有者输入的文本，(book_id, tag) 唯一。
 export const bookTags = sqliteTable(
   "book_tags",

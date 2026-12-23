@@ -2,9 +2,10 @@ import { Hono } from "hono";
 import { and, desc, eq, getTableColumns, gt, inArray, lte, sql, type SQL } from "drizzle-orm";
 import type { AppDeps } from "./app";
 import type { BatchQuery } from "./books";
-import { books, bookScrapeSources, bookTags, chapters, previousVersions, trashedBooks, versions } from "./db/schema";
+import { books, bookScrapeSources, bookTags, chapters, previousVersions, readingProgress, trashedBooks, versions } from "./db/schema";
 import { guardedBatch, StateChangedError } from "./db/guarded-batch";
 import { deleteStaleFiles, serveCover, staleFileEntries } from "./metadata";
+import { moveReading } from "./reading";
 import { currentOriginalKey, isUuid, versionTextKey } from "./storage/keys";
 
 type Env = { Variables: { deps: AppDeps } };
@@ -86,6 +87,7 @@ async function purgeTrashed(deps: Pick<AppDeps, "db" | "batch">, id: string): Pr
     db.delete(bookTags).where(eq(bookTags.bookId, id)),
     db.delete(bookScrapeSources).where(eq(bookScrapeSources.bookId, id)),
     db.delete(previousVersions).where(eq(previousVersions.bookId, id)),
+    db.delete(readingProgress).where(eq(readingProgress.bookId, id)),
     db.delete(chapters).where(inArray(chapters.versionId, versionIds)),
     db.delete(versions).where(eq(versions.bookId, id)),
     ...staleFileEntries(db, [...files]),
@@ -241,6 +243,7 @@ export function createTrashRoutes() {
           updatedAt: now,
         })
         .where(eq(books.id, id)),
+      ...moveReading(db, id, book.currentVersionId, previous.versionId),
       keepAsPrevious(db, book, now),
     ]);
     return c.json({ versionId: previous.versionId });

@@ -1,8 +1,10 @@
 import { describe, expect, it } from "vitest";
+import type { Reading } from "@/api/books";
 import { filterBooks, filterOptions, hasHealthIssues, healthTexts, matchesFilters, parseFilters, reachableValues, sortBooks, visibleTags } from "./library";
 
-const book = (title: string, updatedAt: string, extra: Partial<Parameters<typeof healthTexts>[0]> & { author?: string; aliases?: string[] } = {}) => ({
+const book = (title: string, updatedAt: string, extra: Partial<Parameters<typeof healthTexts>[0]> & { author?: string; aliases?: string[]; reading?: Reading } = {}) => ({
   title,
+  reading: extra.reading ?? null,
   author: extra.author ?? "",
   aliases: extra.aliases ?? [],
   updatedAt,
@@ -32,6 +34,17 @@ describe("书库筛选与排序", () => {
     expect(sortBooks(books, "health").map((b) => b.title)).toEqual(["白塔纪事", "剑影录", "孤灯集"]);
   });
 
+  it("最近阅读排序：没有阅读时间的（未读、只手动标过读完）排最后，按最近更新", () => {
+    const read = (readAt: string | null): Reading => ({ status: "finished", order: 1, title: "第二章", readAt });
+    const list = [
+      book("未读旧", "2026-12-01"),
+      book("昨天读", "2026-11-01", { reading: read("2026-12-22T10:00:00.000Z") }),
+      book("手动读完", "2026-12-05", { reading: read(null) }),
+      book("今天读", "2026-10-01", { reading: read("2026-12-23T01:00:00.000Z") }),
+    ];
+    expect(sortBooks(list, "read").map((b) => b.title)).toEqual(["今天读", "昨天读", "手动读完", "未读旧"]);
+  });
+
   it("健康度文字分警告与供参考两组", () => {
     expect(healthTexts(books[2]!)).toEqual({ warnings: ["分章可能失败：4 章中 4 章没有正文"], notes: [] });
     expect(healthTexts(books[1]!)).toEqual({ warnings: [], notes: ["1 处缺号"] });
@@ -47,7 +60,8 @@ describe("书库筛选与排序", () => {
 });
 
 describe("按刮削字段筛选", () => {
-  const scraped = (genre: string | null, extra: { subgenre?: string; status?: "ongoing" | "completed"; ref?: string; audience?: string; tags?: string[] } = {}) => ({
+  const scraped = (genre: string | null, extra: { subgenre?: string; status?: "ongoing" | "completed"; ref?: string; audience?: string; tags?: string[]; reading?: Reading } = {}) => ({
+    reading: extra.reading ?? null,
     chapterCount: 10,
     health: { anomalies: {}, emptyChapters: 0 },
     genre,
@@ -62,8 +76,19 @@ describe("按刮削字段筛选", () => {
   const c = scraped(null);
   const d = { ...scraped(null), health: { anomalies: { missing: 1 }, emptyChapters: 0 } };
 
+  it("阅读状态：按未读、在读、读完的顺序列出，可以筛选", () => {
+    const at = { order: 1, title: "第二章", readAt: null };
+    const reading = scraped(null, { reading: { status: "reading", ...at } });
+    const finished = scraped(null, { reading: { status: "finished", ...at } });
+    expect(filterOptions([finished, finished, reading, c])[0]).toEqual({
+      key: "reading", label: "阅读", values: [{ value: "未读", count: 1 }, { value: "在读", count: 1 }, { value: "读完", count: 2 }],
+    });
+    expect([finished, reading, c].filter((x) => matchesFilters(x, { reading: ["未读", "在读"] }))).toEqual([reading, c]);
+  });
+
   it("列出每组的值与书数，没有值的组不列出", () => {
     expect(filterOptions([a, b, c])).toEqual([
+      { key: "reading", label: "阅读", values: [{ value: "未读", count: 3 }] },
       { key: "health", label: "整理", values: [{ value: "正常", count: 3 }] },
       { key: "genre", label: "分类", values: [{ value: "玄幻", count: 1 }, { value: "言情", count: 1 }, { value: "异世大陆", count: 1 }] },
       { key: "status", label: "连载状态", values: [{ value: "连载", count: 1 }, { value: "完结", count: 1 }] },
@@ -73,7 +98,7 @@ describe("按刮削字段筛选", () => {
     ]);
     expect(filterOptions([])).toEqual([]);
     // 整理组固定「有异常」在前，不按书数排。
-    expect(filterOptions([c, c, d])).toEqual([{ key: "health", label: "整理", values: [{ value: "有异常", count: 1 }, { value: "正常", count: 2 }] }]);
+    expect(filterOptions([c, c, d])).toEqual([{ key: "reading", label: "阅读", values: [{ value: "未读", count: 3 }] }, { key: "health", label: "整理", values: [{ value: "有异常", count: 1 }, { value: "正常", count: 2 }] }]);
   });
 
   it("同组任一满足，不同组都要满足；子分类也算分类", () => {
