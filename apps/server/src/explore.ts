@@ -1,17 +1,19 @@
 import { and, eq, gte, lt, sql, type SQL } from "drizzle-orm";
 import type { AppDeps } from "./app";
-import { books, bookTags } from "./db/schema";
+import { books, bookTags, readingProgress } from "./db/schema";
 import { SOURCE_BASE } from "./source";
 
 /** 书源发现页（ADR 0011）。筛选值直接用界面上的中文文字：两个客户端的下拉框只给得出显示的文字。 */
 
 /** 筛选项：请求参数名与下拉框标题。 */
-export const EXPLORE_FILTERS = { genre: "分类", tag: "标签", words: "字数", status: "连载状态", sort: "排序" } as const;
+export const EXPLORE_FILTERS = { reading: "阅读", genre: "分类", tag: "标签", words: "字数", status: "连载状态", sort: "排序" } as const;
 type FilterKey = keyof typeof EXPLORE_FILTERS;
 
 // shortcut: 名为「全部」的标签不能用下拉框筛选，真有人这样命名时再改用不会重名的写法
 const ALL = "全部";
 const SORTS = ["最新", "字数", "书名"];
+/** 阅读状态（ADR 0015）：没有阅读进度就是未读。 */
+const READING: Record<string, string> = { 未读: "unread", 在读: "reading", 读完: "finished" };
 const STATUS: Record<string, string> = { 连载: "ongoing", 完结: "completed" };
 const WORDS: Record<string, [min: number, max: number]> = {
   "100 万以下": [0, 1_000_000],
@@ -29,9 +31,13 @@ function ranked(values: string[]) {
 
 /** 发现页的内容：能区分出书的筛选项（至少两个值），以及至少 2 本书用到的常用标签。 */
 export async function exploreOptions(db: AppDeps["db"]) {
-  const rows = await db.select({ genre: books.genre, status: books.serialStatus, words: books.sourceWordCount }).from(books);
+  const rows = await db
+    .select({ genre: books.genre, status: books.serialStatus, words: books.sourceWordCount, reading: readingProgress.status })
+    .from(books)
+    .leftJoin(readingProgress, eq(readingProgress.bookId, books.id));
   const tags = ranked((await db.select({ tag: bookTags.tag }).from(bookTags).innerJoin(books, eq(books.id, bookTags.bookId))).map((r) => r.tag));
   const values: Record<Exclude<FilterKey, "sort">, string[]> = {
+    reading: Object.keys(READING).filter((k) => rows.some((r) => (r.reading ?? "unread") === READING[k])),
     genre: ranked(rows.flatMap((r) => r.genre || [])).map(([v]) => v),
     tag: tags.map(([v]) => v),
     words: Object.keys(WORDS).filter((k) => rows.some((r) => r.words !== null && r.words >= WORDS[k]![0] && r.words < WORDS[k]![1])),
@@ -88,8 +94,12 @@ export async function exploreQuery(db: AppDeps["db"], query: Record<string, stri
   const conditions: SQL[] = [];
   const tag = pick("tag");
   const genre = pick("genre");
+  const reading = new Map(Object.entries(READING)).get(pick("reading"));
   const words = new Map(Object.entries(WORDS)).get(pick("words"));
   const status = new Map(Object.entries(STATUS)).get(pick("status"));
+  if (reading) {
+    conditions.push(sql`coalesce((select ${readingProgress.status} from ${readingProgress} where ${readingProgress.bookId} = ${books.id}), 'unread') = ${reading}`);
+  }
   if (tag) conditions.push(sql`exists (select 1 from ${bookTags} where ${bookTags.bookId} = ${books.id} and ${bookTags.tag} = ${tag})`);
   if (genre) conditions.push(eq(books.genre, genre));
   if (words) conditions.push(gte(books.sourceWordCount, words[0]), lt(books.sourceWordCount, words[1]));
