@@ -271,6 +271,23 @@ describe("书源", () => {
       expect(await filter(null)).toHaveLength(3);
     });
 
+    it("按阅读状态筛选：能与其他条件组合；全部未读时不列出", async () => {
+      const { client, entries } = await library();
+      expect(entries.some((e) => e.title === "阅读")).toBe(false);
+      await app.deps.db.insert(schema.readingProgress).values({ bookId: A, status: "reading", ord: 0, title: "第一章 开端", readAt: new Date() });
+      const updated = await client.exploreEntries();
+      expect(updated.find((e) => e.chars)).toMatchObject({ title: "阅读", chars: ["全部", "未读", "在读"] });
+      const filter = async (infoMap: Record<string, string>) => (await client.explore(updated.find((e) => e.title === "查看筛选结果")!.url, 1, infoMap)).map((b) => b.name);
+      expect(await filter({ 阅读: "在读" })).toEqual(["归藏试读"]);
+      expect(await filter({ 阅读: "未读" })).toEqual(["长路", "100%_纯净"]);
+      expect(await filter({ 阅读: "未读", 分类: "都市" })).toEqual(["长路"]);
+      expect(await filter({ 阅读: "未读", 排序: "书名" })).toEqual(["100%_纯净", "长路"]);
+      // App 存着书库里已经没有的值：不筛选
+      expect(await filter({ 阅读: "读完" })).toHaveLength(3);
+      await app.deps.db.update(schema.readingProgress).set({ status: "finished" });
+      expect(await filter({ 阅读: "读完" })).toEqual(["归藏试读"]);
+    });
+
     it("取入口失败时没有入口，不把报错当成入口；空书库只有排序可选；旧书源的标签地址照样可用", async () => {
       const { client } = await library();
       expect(await client.exploreEntries("java.net.ConnectException: failed")).toEqual([]);
