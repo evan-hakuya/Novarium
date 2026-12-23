@@ -118,6 +118,23 @@ export async function cleanupExpired(deps: Pick<AppDeps, "db" | "batch">, now = 
   }
 }
 
+/** 把符合条件的书移到回收站；文件和其他记录都留在原处。 */
+export const moveToTrash = (db: AppDeps["db"], where: SQL): [BatchQuery, ...BatchQuery[]] => [
+  db.insert(trashedBooks).select(
+    db
+      .select({ ...getTableColumns(books), deletedAt: sql<Date>`${Date.now()}`.as("deleted_at") })
+      .from(books)
+      .where(where),
+  ),
+  db.delete(books).where(where),
+];
+
+/** 把符合条件的书从回收站放回书库。 */
+export function putBackFromTrash(db: AppDeps["db"], where: SQL): BatchQuery[] {
+  const { deletedAt: _, ...columns } = getTableColumns(trashedBooks);
+  return [db.insert(books).select(db.select(columns).from(trashedBooks).where(where)), db.delete(trashedBooks).where(where)];
+}
+
 export function createTrashRoutes() {
   const app = new Hono<Env>();
 
@@ -127,15 +144,7 @@ export function createTrashRoutes() {
     const id = c.req.param("bookId");
     const book = await db.select({ id: books.id }).from(books).where(eq(books.id, id)).get();
     if (!book) return c.json({ error: "not_found" }, 404);
-    await batch([
-      db.insert(trashedBooks).select(
-        db
-          .select({ ...getTableColumns(books), deletedAt: sql<Date>`${Date.now()}`.as("deleted_at") })
-          .from(books)
-          .where(eq(books.id, id)),
-      ),
-      db.delete(books).where(eq(books.id, id)),
-    ]);
+    await batch(moveToTrash(db, eq(books.id, id)));
     return c.json({ deleted: true });
   });
 
@@ -169,11 +178,7 @@ export function createTrashRoutes() {
     const id = c.req.param("bookId");
     const inTrash = and(eq(trashedBooks.id, id), gt(trashedBooks.deletedAt, trashCutoff()));
     if (!(await db.select({ id: trashedBooks.id }).from(trashedBooks).where(inTrash).get())) return c.json({ error: "not_found" }, 404);
-    const { deletedAt: _, ...columns } = getTableColumns(trashedBooks);
-    await guardedBatch(c.get("deps"), isInTrash(id), [
-      db.insert(books).select(db.select(columns).from(trashedBooks).where(eq(trashedBooks.id, id))),
-      db.delete(trashedBooks).where(eq(trashedBooks.id, id)),
-    ]);
+    await guardedBatch(c.get("deps"), isInTrash(id), putBackFromTrash(db, eq(trashedBooks.id, id)));
     return c.json({ id });
   });
 

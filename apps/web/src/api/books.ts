@@ -199,6 +199,15 @@ export const uploadCover = (id: string, file: File) =>
 
 export const removeCover = (id: string) => request<{ ok: true }>(`/api/admin/books/${id}/cover`, { method: "DELETE" });
 
+export type BatchAction = "tag" | "finished" | "unread" | "trash" | "restore";
+/** 书库页的批量操作：全部生效，或者都不改。 */
+export const batchBooks = (ids: string[], action: BatchAction, tags?: string[]) =>
+  request<{ ok: true }>("/api/admin/books/batch", {
+    method: "POST",
+    headers: { "content-type": "application/json" },
+    body: JSON.stringify({ ids, action, tags }),
+  });
+
 /** 移到回收站。 */
 export const deleteBook = (id: string) => request<{ deleted: true }>(`/api/admin/books/${id}`, { method: "DELETE" });
 
@@ -321,6 +330,8 @@ const errorText: Record<string, string> = {
   invalid_chapter_index: "章节索引没有通过服务端校验。",
   book_exists: "这本书已经存在。",
   book_in_trash: "这本书在回收站里，请到回收站恢复。",
+  library_changed: "选中的书里有的刚被移走或放回。列表已经更新，请核对后再试。",
+  too_many_tags: "每本书最多 20 个标签，这些书会超出：",
   book_changed: "这本书刚在别的页面改过，没有保存。请刷新页面后再试。",
   upgrading: "归藏正在升级，请过一分钟再试。",
   previous_changed: "上一版已经变化或到期，没有回退。请关闭后重新查看。",

@@ -1,11 +1,12 @@
 import { useEffect, useMemo, useState } from "react";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { Link } from "@tanstack/react-router";
-import { Check, ChevronDown, Info, Trash2, TriangleAlert, Undo2, X } from "lucide-react";
+import { Check, ChevronDown, Info, ListChecks, Trash2, TriangleAlert, Undo2, X } from "lucide-react";
 import { booksQueryKey, describeError, fetchBooks, formatBytes, type BookSummary } from "@/api/books";
 import { formatDate } from "@/api/scrape";
 import { fetchTrash, restoreTrashed, trashQueryKey } from "@/api/trash";
 import { BookCover } from "@/components/book-metadata";
+import { LibraryBatchBar, SelectableRow } from "@/components/library-batch";
 import { Notice } from "@/components/notice";
 import { LibraryReading } from "@/components/reading-progress";
 import { Badge } from "@/components/ui/badge";
@@ -60,6 +61,14 @@ export function BooksPage() {
   const [filtersOpen, setFiltersOpen] = useState(false);
   const [filters, setFilters] = useState<LibraryFilters>(() => parseFilters(sessionStorage.getItem(FILTERS_KEY)));
   const [allTags, setAllTags] = useState(false);
+  /** 选择模式里勾选的书；null 表示不在选择模式。 */
+  const [selected, setSelected] = useState<ReadonlySet<string> | null>(null);
+  const toggleSelected = (id: string) =>
+    setSelected((prev) => {
+      const next = new Set(prev);
+      if (!next.delete(id)) next.add(id);
+      return next;
+    });
   useEffect(() => sessionStorage.setItem(QUERY_KEY, query), [query]);
   useEffect(() => sessionStorage.setItem(FILTERS_KEY, JSON.stringify(filters)), [filters]);
   const options = useMemo(() => filterOptions(books.data ?? []), [books.data]);
@@ -156,6 +165,10 @@ export function BooksPage() {
               <ChevronDown className={cn("transition-transform", filtersOpen && "rotate-180")} aria-hidden />
             </Button>
           )}
+          <Button size="sm" variant="outline" className="pointer-coarse:h-11" onClick={() => setSelected(selected ? null : new Set())}>
+            <ListChecks aria-hidden />
+            {selected ? "完成" : "选择"}
+          </Button>
           {/* 排序是三选一的分段控件（aria-pressed），不是切换面板的标签页；靠右放，筛选按钮变宽时不挤动它。 */}
           <div role="group" aria-label="排序" className="ml-auto hidden items-center gap-2 text-sm sm:flex">
             <span className="text-muted-foreground">排序</span>
@@ -265,13 +278,9 @@ export function BooksPage() {
       )}
       {shown.length > 0 && (
         <ul className="flex flex-col divide-y rounded-xl border">
-          {shown.map((book) => (
-            <li key={book.id}>
-              <Link
-                to="/books/$bookId"
-                params={{ bookId: book.id }}
-                className="flex items-center gap-3 px-3 py-2 transition-colors hover:bg-muted/50"
-              >
+          {shown.map((book) => {
+            const content = (
+              <>
                 {/* 没有封面时占位框里写书名，小字最多三行（#301）。 */}
                 <BookCover book={book} className="h-16 w-12 [&>span]:px-1 [&>span]:text-[10px] [&>span]:leading-tight" />
                 <div className="flex min-w-0 flex-1 flex-col gap-0.5">
@@ -291,11 +300,25 @@ export function BooksPage() {
                   <LibraryReading book={book} variant="line" />
                 </div>
                 <LibraryReading book={book} variant="column" />
-              </Link>
-            </li>
-          ))}
+              </>
+            );
+            return (
+              <li key={book.id}>
+                {selected ? (
+                  <SelectableRow title={book.title} checked={selected.has(book.id)} onToggle={() => toggleSelected(book.id)}>
+                    {content}
+                  </SelectableRow>
+                ) : (
+                  <Link to="/books/$bookId" params={{ bookId: book.id }} className="flex items-center gap-3 px-3 py-2 transition-colors hover:bg-muted/50">
+                    {content}
+                  </Link>
+                )}
+              </li>
+            );
+          })}
         </ul>
       )}
+      {selected && <LibraryBatchBar books={books.data ?? []} shown={shown} selected={selected} onSelect={setSelected} />}
     </div>
   );
 }
