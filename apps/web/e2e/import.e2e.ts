@@ -2720,6 +2720,148 @@ test("settings enable and order the scrape sources (#306)", async ({ page }) => 
   await expect(page.getByRole("button", { name: "上移 DaoSearch" })).toHaveAttribute("aria-disabled", "true");
 });
 
+test("acts on several books at once from the library (#416)", async ({ page }) => {
+  await login(page);
+  const ids: Record<string, string> = {};
+  const { options } = await (await page.request.get("/api/admin/settings/process-options")).json();
+  for (const title of ["批量测试甲", "批量测试乙", "批量测试丙"]) {
+    const [id, versionId] = [crypto.randomUUID(), crypto.randomUUID()];
+    await page.request.put(`/api/admin/books/${id}/original`, { data: Buffer.from(title) });
+    await page.request.put(`/api/admin/books/${id}/versions/${versionId}/text`, { data: Buffer.from("正文一。") });
+    const chapters = [{ order: 0, title: "第一章", number: 1, byteOffset: 0, byteLength: 12, volume: null, notice: false }];
+    expect((await page.request.post("/api/admin/books", { data: { id, versionId, title, originalName: `${title}.txt`, options, chapters } })).status()).toBe(201);
+    ids[title] = id;
+  }
+  const detail = async (title: string) => (await page.request.get(`/api/admin/books/${ids[title]}`)).json();
+  await page.goto("/");
+  const search = page.getByLabel("搜索书库");
+  await search.fill("批量测试");
+  await page.getByRole("button", { name: "选择", exact: true }).click();
+  const bar = page.getByRole("region", { name: "批量操作" });
+  const action = (name: string) => bar.getByRole("button", { name, exact: true });
+  const dialog = page.getByRole("dialog");
+  await expect(action("移到回收站")).toBeDisabled();
+
+  await test.step("rows toggle instead of opening the book, hidden books are left out", async () => {
+    await page.getByRole("listitem").filter({ hasText: "批量测试甲" }).getByText("佚名").click();
+    await page.getByRole("checkbox", { name: "选择《批量测试乙》" }).click();
+    await expect(bar.getByText("已选 2 本")).toBeVisible();
+    await search.fill("批量测试甲");
+    await expect(bar.getByText("已选 1 本")).toBeVisible();
+    await search.fill("批量测试");
+    await expect(bar.getByText("已选 2 本")).toBeVisible();
+  });
+
+  await test.step("adds tags, including text not yet turned into a tag", async () => {
+    await action("添加标签").click();
+    await dialog.getByRole("button", { name: "添加", exact: true }).click();
+    await expect(dialog.getByRole("alert")).toHaveText("先输入或选一个标签。");
+    await dialog.getByLabel("标签", { exact: true }).fill("批量");
+    await dialog.getByRole("button", { name: "添加", exact: true }).click();
+    await expect(bar.getByRole("status")).toHaveText("已给 2 本书添加标签：批量。");
+    expect((await detail("批量测试甲")).book.tags).toEqual(["批量"]);
+    expect((await detail("批量测试丙")).book.tags).toEqual([]);
+  });
+
+  await test.step("a book that would go over 20 tags stops the whole batch", async () => {
+    await page.request.patch(`/api/admin/books/${ids["批量测试乙"]}`, { data: { tags: Array.from({ length: 20 }, (_, i) => `满${i}`) } });
+    await action("添加标签").click();
+    await dialog.getByLabel("标签", { exact: true }).fill("再加");
+    await dialog.getByRole("button", { name: "添加", exact: true }).click();
+    await expect(dialog.getByRole("alert")).toContainText("没有改动任何书：每本书最多 20 个标签");
+    await expect(dialog.getByRole("alert")).toContainText("《批量测试乙》");
+    await dialog.getByRole("button", { name: "取消" }).click();
+    expect((await detail("批量测试甲")).book.tags).toEqual(["批量"]);
+  });
+
+  await test.step("marks finished; marking unread asks only when there is progress", async () => {
+    await action("标为读完").click();
+    await expect(bar.getByRole("status")).toHaveText("已把 2 本书标为读完。");
+    await action("标为未读").click();
+    await expect(dialog).toContainText("其中 2 本有阅读进度，标为未读后进度会清空，不能撤销。");
+    await dialog.getByRole("button", { name: "标为未读" }).click();
+    await expect(bar.getByRole("status")).toHaveText("已把 2 本书标为未读。");
+    await expect(dialog).toHaveCount(0);
+    // 没有进度时不问
+    await action("标为未读").click();
+    await expect(bar.getByRole("status")).toHaveText("已把 2 本书标为未读。");
+    await expect(dialog).toHaveCount(0);
+    // 页面还不知道的进度：不清空，刷新列表后再问
+    await page.request.put(`/api/admin/books/${ids["批量测试甲"]}/reading`, { data: { status: "finished" } });
+    await action("标为未读").click();
+    await expect(bar.getByRole("alert")).toContainText("没有改动任何书：有书刚有了新的阅读进度");
+    expect((await detail("批量测试甲")).reading.status).toBe("finished");
+    await action("标为未读").click();
+    await expect(dialog).toContainText("其中 1 本有阅读进度");
+    await dialog.getByRole("button", { name: "取消" }).click();
+    await expect(bar).toBeFocused();
+    // 确认框打开后才出现的进度：关掉确认框，再点时用新的名单
+    await action("标为未读").click();
+    await page.request.put(`/api/admin/books/${ids["批量测试乙"]}/reading`, { data: { status: "finished" } });
+    await dialog.getByRole("button", { name: "标为未读" }).click();
+    await expect(dialog).toHaveCount(0);
+    await expect(bar.getByRole("alert")).toContainText("有书刚有了新的阅读进度");
+    await action("标为未读").click();
+    await expect(dialog).toContainText("其中 2 本有阅读进度");
+    await dialog.getByRole("button", { name: "取消" }).click();
+    await action("标为读完").click();
+    await expect(bar.getByRole("status")).toHaveText("已把 2 本书标为读完。");
+    expect((await detail("批量测试乙")).reading.status).toBe("finished");
+  });
+
+  await test.step("moves all shown books to the recycle bin and undoes it", async () => {
+    await bar.getByRole("button", { name: "全选 3 本" }).click();
+    await action("移到回收站").click();
+    await expect(dialog).toContainText("把 3 本书移到回收站？");
+    await dialog.getByRole("button", { name: "移到回收站" }).click();
+    await expect(bar.getByRole("status")).toHaveText("已把 3 本书移到回收站，保留 30 天。");
+    await expect(page.getByRole("checkbox", { name: /批量测试/ })).toHaveCount(0);
+    // 离开选择模式后仍可撤销；失败时按钮还在
+    await page.getByRole("button", { name: "完成", exact: true }).click();
+    await expect(page.getByRole("button", { name: "撤销" })).toBeVisible();
+    await page.getByRole("button", { name: "选择", exact: true }).click();
+    await page.route("**/api/admin/books/batch", (route) => route.abort(), { times: 1 });
+    await bar.getByRole("button", { name: "撤销" }).click();
+    await expect(bar.getByRole("alert")).toContainText("撤销失败");
+    await bar.getByRole("button", { name: "撤销" }).click();
+    await expect(bar.getByRole("status")).toHaveText("已放回 3 本书。");
+    await expect(page.getByRole("checkbox", { name: /批量测试/ })).toHaveCount(3);
+    expect((await detail("批量测试甲")).book.tags).toEqual(["批量"]);
+  });
+
+  await test.step("undo gives up when a book was already put back elsewhere", async () => {
+    await page.getByRole("checkbox", { name: "选择《批量测试乙》" }).click();
+    await page.getByRole("checkbox", { name: "选择《批量测试丙》" }).click();
+    await action("移到回收站").click();
+    await dialog.getByRole("button", { name: "移到回收站" }).click();
+    await expect(bar.getByRole("button", { name: "撤销" })).toBeVisible();
+    await page.request.post(`/api/admin/trash/${ids["批量测试乙"]}/restore`);
+    await bar.getByRole("button", { name: "撤销" }).click();
+    await expect(bar.getByRole("alert")).toContainText("没有撤销：有的书已经放回");
+    await expect(bar.getByRole("button", { name: "撤销" })).toHaveCount(0);
+    await expect(page.getByRole("checkbox", { name: /批量测试/ })).toHaveCount(2);
+    await page.request.post(`/api/admin/trash/${ids["批量测试丙"]}/restore`);
+    await page.reload();
+    await page.getByRole("button", { name: "选择", exact: true }).click();
+    await expect(page.getByRole("checkbox", { name: /批量测试/ })).toHaveCount(3);
+  });
+
+  await test.step("a book removed elsewhere stops the batch and refreshes the list", async () => {
+    await bar.getByRole("button", { name: "全选 3 本" }).click();
+    await page.request.delete(`/api/admin/books/${ids["批量测试丙"]}`);
+    await action("标为读完").click();
+    await expect(bar.getByRole("alert")).toContainText("没有改动任何书：选中的书里有的刚被移走或放回");
+    await expect(page.getByRole("checkbox", { name: /批量测试/ })).toHaveCount(2);
+  });
+
+  await page.getByRole("button", { name: "完成", exact: true }).click();
+  await expect(bar).toHaveCount(0);
+  await page.getByRole("link", { name: /批量测试甲/ }).click();
+  await expect(page).toHaveURL(new RegExp(ids["批量测试甲"]!));
+  for (const title of ["批量测试甲", "批量测试乙"]) await page.request.delete(`/api/admin/books/${ids[title]}`);
+  for (const id of Object.values(ids)) await page.request.delete(`/api/admin/trash/${id}`);
+});
+
 test("backs up books to a zip, resumes after a failure, and restores deleted books (#396)", async ({ page }, info) => {
   await login(page);
   const png = Buffer.from("iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNk+M9QDwADhgGAWjR9awAAAABJRU5ErkJggg==", "base64");

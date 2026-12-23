@@ -55,6 +55,7 @@ function ConfirmDialog({
   pending = false,
   error,
   onConfirm,
+  onCloseAutoFocus,
 }: {
   open: boolean;
   onOpenChange: (open: boolean) => void;
@@ -65,10 +66,11 @@ function ConfirmDialog({
   pending?: boolean;
   error?: string | null;
   onConfirm: () => void;
+  onCloseAutoFocus?: (e: Event) => void;
 }) {
   return (
     <Dialog open={open} onOpenChange={(next) => (!next && pending ? undefined : onOpenChange(next))}>
-      <DialogContent className="max-w-md" dismissible={!pending}>
+      <DialogContent className="max-w-md" dismissible={!pending} onCloseAutoFocus={onCloseAutoFocus}>
         <DialogTitle>{title}</DialogTitle>
         <DialogDescription>{description}</DialogDescription>
         {error && (
