@@ -1,6 +1,6 @@
 import { useEffect, useMemo, useState } from "react";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
-import { Link } from "@tanstack/react-router";
+import { Link, useNavigate, useSearch } from "@tanstack/react-router";
 import { Check, ChevronDown, Info, ListChecks, Trash2, TriangleAlert, Undo2, X } from "lucide-react";
 import { ApiError, batchBooks, booksQueryKey, describeError, fetchBooks, formatBytes, type BookSummary } from "@/api/books";
 import { formatDate } from "@/api/scrape";
@@ -24,6 +24,7 @@ import {
   LIBRARY_SORTS,
   matchesFilters,
   parseFilters,
+  pickFilters,
   reachableValues,
   sortBooks,
   visibleTags,
@@ -67,10 +68,18 @@ export function BooksPage() {
     : undo.error instanceof ApiError && undo.error.status === 409
       ? "没有撤销：有的书已经放回或不在回收站里。其余的书请到回收站恢复。"
       : `撤销失败：${describeError(undo.error)}`;
-  const [query, setQuery] = useState(() => sessionStorage.getItem(QUERY_KEY) ?? "");
+  // 从统计页的链接进来：换掉记住的筛选与搜索词，本数才和统计页一致；随后去掉网址参数，刷新时不再覆盖之后的选择。
+  // 路由会把 validateSearch 丢掉的参数并回来，所以这里再筛一次。
+  const linked = pickFilters(useSearch({ from: "/owner/" }));
+  const isLinked = Object.keys(linked).length > 0;
+  const navigate = useNavigate();
+  useEffect(() => {
+    if (isLinked) void navigate({ to: "/", replace: true });
+  }, [isLinked, navigate]);
+  const [query, setQuery] = useState(() => (isLinked ? "" : (sessionStorage.getItem(QUERY_KEY) ?? "")));
   const [sort, setSort] = useState<LibrarySort>(savedSort);
   const [filtersOpen, setFiltersOpen] = useState(false);
-  const [filters, setFilters] = useState<LibraryFilters>(() => parseFilters(sessionStorage.getItem(FILTERS_KEY)));
+  const [filters, setFilters] = useState<LibraryFilters>(() => (isLinked ? linked : parseFilters(sessionStorage.getItem(FILTERS_KEY))));
   const [allTags, setAllTags] = useState(false);
   /** 选择模式里勾选的书；null 表示不在选择模式。 */
   const [selected, setSelected] = useState<ReadonlySet<string> | null>(null);

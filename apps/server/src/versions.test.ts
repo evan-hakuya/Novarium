@@ -1,7 +1,7 @@
 import { DEFAULT_PROCESS_OPTIONS } from "@novarium/core/validate";
 import { and, eq } from "drizzle-orm";
 import { beforeEach, describe, expect, it } from "vitest";
-import { chapters, versions } from "./db/schema";
+import { books, chapters, versions } from "./db/schema";
 import { originalKey, replacementOriginalKey, versionTextKey } from "./storage/keys";
 import { createTestApp, ownerCookieHeader } from "./test-app";
 
@@ -93,9 +93,11 @@ describe("重新整理", () => {
       headers: { cookie, "content-type": "application/json" },
       body: JSON.stringify({ tags: ["系统", "穿越"], genre: "玄幻", serialStatus: "completed" }),
     })).status).toBe(200);
+    const released = { date: "2018-04", precision: "month", estimated: true };
+    await app.deps.db.update(books).set({ released });
     const res = await app.fetchApi("/api/admin/books", { headers: { cookie } });
     const book = ((await res.json()) as { books: Record<string, unknown>[] }).books[0]!;
-    expect(book).toMatchObject({ genre: "玄幻", subgenre: null, serialStatus: "completed", scrapeRef: null, facets: null, tags: ["穿越", "系统"] });
+    expect(book).toMatchObject({ released, genre: "玄幻", subgenre: null, serialStatus: "completed", scrapeRef: null, facets: null, tags: ["穿越", "系统"] });
   });
 
   it("整理健康度随版本保存；早于此的版本在书库列表第一次读到时补上并写回", async () => {

@@ -60,7 +60,9 @@ describe("书库筛选与排序", () => {
 });
 
 describe("按刮削字段筛选", () => {
-  const scraped = (genre: string | null, extra: { subgenre?: string; status?: "ongoing" | "completed"; ref?: string; audience?: string; tags?: string[]; reading?: Reading } = {}) => ({
+  const scraped = (genre: string | null, extra: { subgenre?: string; status?: "ongoing" | "completed"; ref?: string; audience?: string; tags?: string[]; reading?: Reading; author?: string; released?: string } = {}) => ({
+    author: extra.author ?? "",
+    released: extra.released ? { date: extra.released, precision: "day", estimated: false } : null,
     reading: extra.reading ?? null,
     chapterCount: 10,
     health: { anomalies: {}, emptyChapters: 0 },
@@ -112,6 +114,14 @@ describe("按刮削字段筛选", () => {
     expect([a, b, c, d].filter((x) => matchesFilters(x, { health: ["有异常"] }))).toEqual([d]);
     expect([a, b, c, d].filter((x) => matchesFilters(x, { health: ["正常"] }))).toEqual([a, b, c]);
     expect([a, b, c, d].filter((x) => matchesFilters(x, { health: ["有异常", "正常"] }))).toHaveLength(4);
+  });
+
+  it("首发年份从新到旧；作者只列有两本以上的，只有一本的仍可以按链接筛选", () => {
+    const list = [scraped(null, { author: "甲", released: "2019-05" }), scraped(null, { author: "甲", released: "2021" }), scraped(null, { author: "乙", released: "2021-03-04" }), scraped(null, { released: "未知" })];
+    const values = (key: string) => filterOptions(list).find((g) => g.key === key)!.values;
+    expect(values("year")).toEqual([{ value: "2021 年", count: 2 }, { value: "2019 年", count: 1 }]);
+    expect(values("author")).toEqual([{ value: "甲", count: 2 }]);
+    expect(list.filter((x) => matchesFilters(x, { year: ["2021 年"], author: ["乙"] }))).toEqual([list[2]]);
   });
 
   it("可达的值只按其他组算：同组多选不变暗，跨组组合为空的变暗", () => {

@@ -8,7 +8,6 @@ const B = "22222222-2222-4222-8222-222222222222";
 const CN = 8 * 60;
 type Stats = {
   longestChapter: { bookId: string; bytes: number } | null;
-  released: { bookId: string; date: string }[];
   days: { day: string; chapters: number }[];
   mostDays: { bookId: string; days: number } | null;
   finishedThisMonth: number;
@@ -39,7 +38,7 @@ afterEach(() => void vi.useRealTimers());
 
 describe("统计", () => {
   it("空书库与还没有阅读记录", async () => {
-    expect(await stats()).toEqual({ longestChapter: { bookId: A, bytes: 9 }, released: [], days: [], mostDays: null, finishedThisMonth: 0 });
+    expect(await stats()).toEqual({ longestChapter: { bookId: A, bytes: 9 }, days: [], mostDays: null, finishedThisMonth: 0 });
     await app.deps.db.delete(schema.books);
     expect((await stats()).longestChapter).toBeNull();
     expect((await admin("/stats?offset=abc")).status).toBe(400);

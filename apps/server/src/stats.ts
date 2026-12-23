@@ -1,5 +1,5 @@
 import { Hono } from "hono";
-import { desc, eq, gte, isNotNull, sql } from "drizzle-orm";
+import { desc, eq, gte, sql } from "drizzle-orm";
 import type { AppDeps } from "./app";
 import { books, chapters, readingLog } from "./db/schema";
 import { beforeMigration, QUARTER_MS } from "./reading";
@@ -26,14 +26,13 @@ export function createStatsRoutes() {
     const since = (Math.floor(localNow / DAY_MS) - WINDOW_DAYS + 1) * DAY_MS - offset * 60_000;
     const thisMonth = new Date(localNow).toISOString().slice(0, 7);
 
-    const [longest, released, days, mostDays, finished] = await Promise.all([
+    const [longest, days, mostDays, finished] = await Promise.all([
       db
         .select({ bookId: books.id, bytes: chapters.byteLength })
         .from(chapters)
         .innerJoin(books, eq(books.currentVersionId, chapters.versionId))
         .orderBy(desc(chapters.byteLength))
         .limit(1),
-      db.select({ bookId: books.id, released: books.released }).from(books).where(isNotNull(books.released)),
       // 同一章一天只算一次。
       db
         .select({ day: day.as("day"), chapters: sql<number>`count(distinct ${readingLog.bookId} || ':' || ${readingLog.ord})` })
@@ -62,7 +61,6 @@ export function createStatsRoutes() {
     ]);
     return c.json({
       longestChapter: longest[0] ?? null,
-      released: released.map((r) => ({ bookId: r.bookId, date: r.released!.date, estimated: r.released!.estimated })),
       days,
       mostDays: mostDays[0] ?? null,
       finishedThisMonth: finished.filter((f) => f.month === thisMonth).length,

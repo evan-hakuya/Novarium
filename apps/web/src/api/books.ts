@@ -39,6 +39,7 @@ export interface BookSummary {
   serialStatus: "ongoing" | "completed" | null;
   scrapeRef: string | null;
   facets: Facet[] | null;
+  released: Released | null;
   tags: string[];
   reading: Reading | null;
 }

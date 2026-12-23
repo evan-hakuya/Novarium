@@ -31,18 +31,18 @@ describe("统计", () => {
   });
 
   it("首发年份：并列时不说最多，跨度太长时合并更早的", () => {
-    const at = (...dates: string[]) => dates.map((date, i) => ({ bookId: String(i), date, estimated: i === 1 }));
-    expect(releaseYears(at("未知"))).toBeNull();
-    expect(releaseYears(at("2021", "2019-05", "2021-03-04"))).toEqual({
-      columns: [{ label: "2019", count: 1, top: false }, { label: "2020", count: 0, top: false }, { label: "2021", count: 2, top: true }],
+    const at = (...dates: string[]) => dates.map((date, i) => ({ id: i, released: { date, precision: "day", estimated: i === 1 } }));
+    expect(releaseYears([...at("未知"), { released: null }])).toBeNull();
+    expect(releaseYears(at("2021", "2019-05", "2021-03-04"))).toMatchObject({
+      columns: [{ label: "2019", count: 1, years: [2019], top: false }, { label: "2020", count: 0, years: [2020], top: false }, { label: "2021", count: 2, years: [2021], top: true }],
       headline: "2021 年首发的书最多，有 2 本。",
-      oldest: { bookId: "1", year: 2019, estimated: true },
+      oldest: { book: { id: 1 }, year: 2019, estimated: true },
     });
     expect(releaseYears(at("2019", "2021"))!.headline).toBe("首发年份从 2019 年到 2021 年。");
     expect(releaseYears(at("2020"))!.headline).toBe("有首发日期的 1 本都是 2020 年的。");
     const long = releaseYears(at("1957", "1981", "1981", "1981", "2020", "2020"))!;
     expect(long.columns).toHaveLength(16);
-    expect(long.columns[0]).toEqual({ label: "更早", count: 4, top: false });
+    expect(long.columns[0]).toEqual({ label: "更早", count: 4, years: [1957, 1981], top: false });
     expect(long.headline).toBe("1981 年首发的书最多，有 3 本。");
     expect(long.columns.some((c) => c.top)).toBe(false);
   });

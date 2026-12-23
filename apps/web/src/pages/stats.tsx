@@ -1,11 +1,13 @@
 import type { ReactNode } from "react";
 import { useQuery } from "@tanstack/react-query";
+import { Link } from "@tanstack/react-router";
+import { ChevronRight } from "lucide-react";
 import { booksQueryKey, describeError, fetchBooks, type BookSummary } from "@/api/books";
 import { fetchStats, statsQueryKey, type Stats } from "@/api/stats";
 import { BookCover } from "@/components/book-metadata";
 import { Button } from "@/components/ui/button";
 import { Card, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
-import { filterOptions } from "@/lib/library";
+import { filterOptions, yearValue, type LibraryFilters } from "@/lib/library";
 import { aboutChars, favouriteTags, localDay, readingStats, readingStatusLine, readingTime, releaseYears, repeatAuthors } from "@/lib/stats";
 import { cn } from "@/lib/utils";
 
@@ -61,8 +63,7 @@ function Report({ books, stats }: { books: BookSummary[]; stats: Stats }) {
   ];
   const tags = (filterOptions(books).find((g) => g.key === "tag")?.values ?? []).slice(0, TAG_LIMIT);
   const favourites = favouriteTags(tags);
-  const years = releaseYears(stats.released);
-  const oldest = years && byId.get(years.oldest.bookId);
+  const years = releaseYears(books);
   const authors = repeatAuthors(books).slice(0, AUTHOR_LIMIT);
 
   return (
@@ -83,11 +84,13 @@ function Report({ books, stats }: { books: BookSummary[]; stats: Stats }) {
       <Section title="书库之最">
         <ul className="grid grid-cols-3 gap-3 sm:max-w-xl sm:gap-4">
           {records.map(({ label, book, value }) => (
-            <li key={label} className="flex min-w-0 flex-col gap-1 text-sm">
-              <BookCover book={book} className="mb-1 aspect-[3/4] w-full" />
-              <span className="text-muted-foreground">{label}</span>
-              <span title={book.title} className="truncate font-medium">{book.title}</span>
-              <span className="tabular-nums">{value}</span>
+            <li key={label} className="min-w-0 text-sm">
+              <Link to="/books/$bookId" params={{ bookId: book.id }} className="group flex flex-col gap-1">
+                <BookCover book={book} className="mb-1 aspect-[3/4] w-full transition-opacity group-hover:opacity-85" />
+                <span className="text-muted-foreground">{label}</span>
+                <span title={book.title} className="truncate font-medium underline-offset-4 group-hover:underline">{book.title}</span>
+                <span className="tabular-nums">{value}</span>
+              </Link>
             </li>
           ))}
         </ul>
@@ -99,8 +102,10 @@ function Report({ books, stats }: { books: BookSummary[]; stats: Stats }) {
             {tags.map(({ value, count }) => (
               // 字号按本数相对最多的那个标签。
               <li key={value} className={cn("max-w-full break-words", count < tags[0]!.count / 3 && "text-muted-foreground")} style={{ fontSize: `${0.8 + (count / tags[0]!.count) * 1.2}rem` }}>
-                {value}
-                <span className="ml-1 text-xs text-muted-foreground tabular-nums">{count}</span>
+                <LibraryLink filters={{ tag: [value] }} label={`标签「${value}」，${count} 本，在书库查看`} className="underline-offset-4 hover:text-foreground hover:underline">
+                  {value}
+                  <span className="ml-1 inline-block text-xs text-muted-foreground tabular-nums">{count}</span>
+                </LibraryLink>
               </li>
             ))}
           </ul>
@@ -110,27 +115,29 @@ function Report({ books, stats }: { books: BookSummary[]; stats: Stats }) {
         <Section title="年代">
           <Headline>{years.headline}</Headline>
           <Years columns={years.columns} />
-          {oldest && (
-            <p className={muted}>
-              最早的是《{oldest.title}》，{years.oldest.year} 年首发{years.oldest.estimated && "（估算）"}。
-            </p>
-          )}
+          <p className={muted}>
+            最早的是<TitleLink book={years.oldest.book} />，{years.oldest.year} 年首发{years.oldest.estimated && "（估算）"}。
+          </p>
         </Section>
       )}
       {authors.length > 0 && (
         <Section title="常收的作者">
-          <ul className="grid gap-x-8 gap-y-4 sm:grid-cols-2">
+          <ul className="grid gap-x-8 gap-y-1 sm:grid-cols-2">
             {authors.map(({ author, books: list }) => (
-              <li key={author} className="flex min-w-0 items-center gap-3 text-sm">
-                <span className="flex shrink-0 -space-x-5">
-                  {list.slice(0, 2).map((b) => (
-                    <BookCover key={b.id} book={b} className="h-14 w-10.5 [&>span]:px-0.5 [&>span]:text-[8px]" />
-                  ))}
-                </span>
-                <span className="min-w-0">
-                  <span className="block truncate font-medium">{author}</span>
-                  <span className="block truncate text-muted-foreground">{list.map((b) => b.title).join("、")}</span>
-                </span>
+              <li key={author} className="min-w-0 text-sm">
+                {/* 不用 aria-label：读屏要能读到书名，本数与去向由 title 补充。 */}
+                <Link to="/" search={{ author: [author] }} title={`${author}，${list.length} 本，在书库查看`} className="-mx-2 flex items-center gap-3 rounded-lg px-2 py-1.5 transition-colors hover:bg-muted/60">
+                  <span className="flex shrink-0 -space-x-5">
+                    {list.slice(0, 2).map((b) => (
+                      <BookCover key={b.id} book={b} className="h-14 w-10.5 [&>span]:px-0.5 [&>span]:text-[8px]" />
+                    ))}
+                  </span>
+                  <span className="min-w-0 flex-1">
+                    <span className="block truncate font-medium">{author}</span>
+                    <span className="block truncate text-muted-foreground">{list.map((b) => b.title).join("、")}</span>
+                  </span>
+                  <ChevronRight aria-hidden className="size-4 shrink-0 text-muted-foreground" />
+                </Link>
               </li>
             ))}
           </ul>
@@ -152,6 +159,16 @@ function Section({ title, children }: { title: string; children: ReactNode }) {
   );
 }
 const Headline = ({ children }: { children: ReactNode }) => <p className="font-heading text-xl font-semibold text-balance sm:text-2xl">{children}</p>;
+/** 句子里的书名，打开这本书的详情。 */
+const TitleLink = ({ book }: { book: BookSummary }) => (
+  <Link to="/books/$bookId" params={{ bookId: book.id }} className="text-foreground underline decoration-muted-foreground/40 underline-offset-4 hover:decoration-foreground">
+    《{book.title}》
+  </Link>
+);
+/** 打开书库并按条件筛选。 */
+const LibraryLink = ({ filters, label, ...rest }: { filters: LibraryFilters; label: string; className: string; children: ReactNode }) => (
+  <Link to="/" search={filters} aria-label={label} title={label} {...rest} />
+);
 
 function ReadingSection({ books, stats, byId }: { books: BookSummary[]; stats: Stats; byId: Map<string, BookSummary> }) {
   const reading = readingStats(stats.days, localDay(new Date()));
@@ -171,7 +188,11 @@ function ReadingSection({ books, stats, byId }: { books: BookSummary[]; stats: S
       <p className={muted}>
         这段时间有 {reading.activeDays} 天在读，翻开过 {reading.chapters.toLocaleString("zh-CN")} 章。
         {stats.finishedThisMonth > 0 && `本月读完 ${stats.finishedThisMonth} 本。`}
-        {most && `读的天数最多的是《${most.title}》，有 ${stats.mostDays!.days} 天。`}
+        {most && (
+          <>
+            读的天数最多的是<TitleLink book={most} />，有 {stats.mostDays!.days} 天。
+          </>
+        )}
       </p>
     </>
   );
@@ -208,25 +229,39 @@ function Heatmap({ heat, activeDays }: { heat: { day: string; chapters: number }
   );
 }
 
-function Years({ columns }: { columns: { label: string; count: number; top: boolean }[] }) {
+function Years({ columns }: { columns: { label: string; count: number; years: number[]; top: boolean }[] }) {
   const max = Math.max(...columns.map((c) => c.count));
+  const columnClass = "group flex h-full flex-col items-center justify-end gap-1 px-[3px]";
   return (
-    <ol className="flex h-32 items-end gap-1.5">
-      {columns.map(({ label, count, top }) => (
-        <li key={label} className="flex h-full max-w-20 min-w-0 flex-1 flex-col items-center justify-end gap-1 text-xs whitespace-nowrap tabular-nums">
-          <span className={cn(count === 0 && "sr-only")}>{count}</span>
-          <span
-            aria-hidden
-            className={cn("w-full rounded-t-sm", count === 0 ? "bg-muted" : top ? "bg-primary" : "bg-primary/35")}
-            style={{ height: count ? `${(count / max) * 70}%` : 2 }}
-          />
-          {/* 手机上年份只显示后两位。 */}
-          <span className="text-muted-foreground">
-            <span className="max-sm:sr-only">{label}</span>
-            <span aria-hidden className="sm:hidden">{label.slice(-2)}</span>
-          </span>
-        </li>
-      ))}
+    <ol className="-mx-[3px] flex h-32 items-end">
+      {columns.map(({ label, count, years, top }) => {
+        const content = (
+          <>
+            <span className={cn(count === 0 && "sr-only")}>{count}</span>
+            <span
+              aria-hidden
+              className={cn("w-full rounded-t-sm transition-colors", count === 0 ? "bg-muted" : top ? "bg-primary group-hover:bg-primary/80" : "bg-primary/35 group-hover:bg-primary/55")}
+              style={{ height: count ? `${(count / max) * 70}%` : 2 }}
+            />
+            {/* 手机上年份只显示后两位。 */}
+            <span className="text-muted-foreground">
+              <span className="max-sm:sr-only">{label}</span>
+              <span aria-hidden className="sm:hidden">{label.slice(-2)}</span>
+            </span>
+          </>
+        );
+        return (
+          <li key={label} className="h-full max-w-20 min-w-0 flex-1 text-xs whitespace-nowrap tabular-nums">
+            {count === 0 ? (
+              <span className={columnClass}>{content}</span>
+            ) : (
+              <LibraryLink filters={{ year: years.map(yearValue) }} label={`${label === "更早" ? label : yearValue(label)}首发，${count} 本，在书库查看`} className={columnClass}>
+                {content}
+              </LibraryLink>
+            )}
+          </li>
+        );
+      })}
     </ol>
   );
 }
