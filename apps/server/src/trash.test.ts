@@ -305,7 +305,7 @@ describe("两个请求交错", () => {
     await app.deps.db.update(schema.trashedBooks).set({ deletedAt: new Date(Date.now() - RETENTION_MS - 1) });
     expect(await json("/backup")).toMatchObject({ trashed: [] });
     expect((await call(`/books/${ID}/restore/original/${OTHER}`, "PUT", PNG)).status).toBe(201);
-    expect(await rowCounts()).toMatchObject([0, 0, 0, 0, 0, 0, 0, expect.any(Number)]);
+    expect(await rowCounts()).toMatchObject([0, 0, 0, 0, 0, 0, 0, expect.any(Number), 0]);
   });
   const commitNew = () => call("/books", "POST", { id: ID, versionId: OTHER, title: "x", originalName: "x.txt", options: DEFAULT_PROCESS_OPTIONS, chapters: [] });
 
