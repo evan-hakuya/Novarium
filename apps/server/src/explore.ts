@@ -29,20 +29,21 @@ function ranked(values: string[]) {
   return [...counts].sort((a, b) => b[1] - a[1] || a[0].localeCompare(b[0], "zh-CN"));
 }
 
-/** 发现页的内容：能区分出书的筛选项（至少两个值），以及至少 2 本书用到的常用标签。 */
+/**
+ * 发现页的内容：筛选下拉框，以及至少 2 本书用到的常用标签。下拉框总是列出（ADR 0011）：
+ * 阅读、字数、连载状态的选项固定，没有书的也列；分类与标签列出书库里有的。
+ */
 export async function exploreOptions(db: AppDeps["db"]) {
-  const rows = await db.select({ genre: books.genre, status: books.serialStatus, words: books.sourceWordCount }).from(books);
+  const genres = await db.select({ genre: books.genre }).from(books);
   const tags = ranked((await db.select({ tag: bookTags.tag }).from(bookTags).innerJoin(books, eq(books.id, bookTags.bookId))).map((r) => r.tag));
   const values: Record<Exclude<FilterKey, "sort">, string[]> = {
-    // 固定列出三种，没有书的也列：状态随阅读变化，按书库里有的列会时有时无（ADR 0011）
     reading: Object.keys(READING),
-    genre: ranked(rows.flatMap((r) => r.genre || [])).map(([v]) => v),
+    genre: ranked(genres.flatMap((r) => r.genre || [])).map(([v]) => v),
     tag: tags.map(([v]) => v),
-    words: Object.keys(WORDS).filter((k) => rows.some((r) => r.words !== null && r.words >= WORDS[k]![0] && r.words < WORDS[k]![1])),
-    status: Object.keys(STATUS).filter((k) => rows.some((r) => r.status === STATUS[k])),
+    words: Object.keys(WORDS),
+    status: Object.keys(STATUS),
   };
   const filters = (Object.keys(values) as (keyof typeof values)[])
-    .filter((key) => values[key].length > 1)
     .map((key) => ({ key: key as FilterKey, title: EXPLORE_FILTERS[key] as string, values: [ALL, ...values[key]] }));
   return {
     filters: [...filters, { key: "sort" as const, title: EXPLORE_FILTERS.sort, values: SORTS }],
