@@ -52,13 +52,12 @@ export async function recordReading(deps: Pick<AppDeps, "db" | "batch">, bookId:
       ? await db.select(fields).from(chapters).where(and(inVersion, eq(chapters.title, title))).orderBy(sql`abs(${chapters.ord} - ${order})`).limit(1).get()
       : undefined;
   const chapter = sameTitle ?? reported ?? last;
-  // 停在第一章不算读过。给了标题却对不上时，序号来自旧目录，只当作大概位置，不判读完：读完不会自动撤销。
+  // 给了标题却对不上时，序号来自旧目录，只当作大概位置，不判读完：读完不会自动撤销。
   const matched = !!sameTitle || (!!reported && (!title || reported.title === title));
-  const finished = matched && chapter.order > 0 && chapter.order >= last.order && book.serialStatus !== "ongoing";
+  const finished = matched && chapter.order >= last.order && book.serialStatus !== "ongoing";
 
   const now = new Date();
   const before = await db.select().from(readingProgress).where(eq(readingProgress.bookId, bookId)).get();
-  if (!before && chapter.order === 0) return true;
   const unchanged = before && (before.status === "finished" || (before.ord === chapter.order && !finished));
   if (unchanged && before.readAt && now.getTime() - before.readAt.getTime() < SAME_CHAPTER_MS) return true;
   // 读完的书再翻开仍是读完，只更新最近阅读时间。在语句里判断：两次上报可能重叠，读到的 before 会过时。

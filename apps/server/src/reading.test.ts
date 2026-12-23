@@ -40,10 +40,10 @@ async function save(titles: string[]) {
 }
 
 describe("阅读进度", () => {
-  it("停在第一章仍是未读，翻到后面变成在读，读到最后一个正文章节就是读完", async () => {
+  it("打开第一章就是在读，换章后更新到那一章，读到最后一个正文章节就是读完", async () => {
     const { updatedAt } = (await app.deps.db.select().from(schema.books).get())!;
     expect((await report({ order: 0, title: "第一章" })).status).toBe(200);
-    expect(await reading()).toBeNull();
+    expect(await reading()).toMatchObject({ status: "reading", order: 0, title: "第一章" });
     await report({ order: 1, title: "第二章" });
     expect(await reading()).toMatchObject({ status: "reading", order: 1, title: "第二章" });
     // 记最后一次读到的章，不记最远
@@ -80,10 +80,15 @@ describe("阅读进度", () => {
     expect(await reading()).toMatchObject({ status: "reading", order: 1, title: "第二章" });
   });
 
-  it("只有一章的书打开后仍是未读", async () => {
+  it("只有一章的书打开就是读完，后面的作者公告不算", async () => {
     await save(["整本"]);
     await report({ order: 0, title: "整本" });
-    expect(await reading()).toBeNull();
+    expect(await reading()).toMatchObject({ status: "finished", order: 0 });
+    await admin(`/books/${ID}/reading`, "PUT", { status: "unread" });
+    await save(["整本", "完本感言"]);
+    await app.deps.db.update(schema.chapters).set({ notice: true }).where(eq(schema.chapters.title, "完本感言"));
+    await report({ order: 0, title: "整本" });
+    expect(await reading()).toMatchObject({ status: "finished", order: 0 });
   });
 
   it("重叠的两次上报不会把读完改回在读", async () => {
