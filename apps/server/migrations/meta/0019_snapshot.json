@@ -1,7 +1,7 @@
 {
   "version": "6",
   "dialect": "sqlite",
-  "id": "6d0ded34-0ed4-4937-8c8b-7a30e8305c48",
+  "id": "5fe1fdd8-351d-4160-b998-bb828c4675c9",
   "prevId": "d351e905-0310-4a61-a638-16b0e182b49c",
   "tables": {
     "access_tokens": {
@@ -596,8 +596,8 @@
           "notNull": true,
           "autoincrement": false
         },
-        "hour": {
-          "name": "hour",
+        "quarter": {
+          "name": "quarter",
           "type": "integer",
           "primaryKey": false,
           "notNull": true,
@@ -629,13 +629,13 @@
       "indexes": {},
       "foreignKeys": {},
       "compositePrimaryKeys": {
-        "reading_log_book_id_hour_ord_pk": {
+        "reading_log_book_id_quarter_ord_pk": {
           "columns": [
             "book_id",
-            "hour",
+            "quarter",
             "ord"
           ],
-          "name": "reading_log_book_id_hour_ord_pk"
+          "name": "reading_log_book_id_quarter_ord_pk"
         }
       },
       "uniqueConstraints": {},

@@ -55,6 +55,17 @@ describe("统计", () => {
     expect((await stats()).days).toEqual([{ day: "2026-03-02", chapters: 2 }, { day: "2026-03-03", chapters: 2 }]);
     expect((await stats(0)).days).toEqual([{ day: "2026-03-02", chapters: 3 }]);
     expect((await stats()).mostDays).toEqual({ bookId: A, days: 2 });
+    // 非整点的时区（印度 +5:30）：UTC 18:45 是当地 0:15
+    await app.deps.db.delete(schema.readingLog);
+    await open("2026-03-03T02:45:00", A, 0);
+    expect((await stats(5 * 60 + 30)).days).toEqual([{ day: "2026-03-03", chapters: 1 }]);
+    expect((await stats(5 * 60 + 15)).days).toEqual([{ day: "2026-03-03", chapters: 1 }]);
+    expect((await stats(5 * 60)).days).toEqual([{ day: "2026-03-02", chapters: 1 }]);
+    // 天数最多的书只看最近 26 周
+    vi.setSystemTime(new Date("2026-08-31T12:00:00+08:00"));
+    expect((await stats()).mostDays).toEqual({ bookId: A, days: 1 });
+    vi.setSystemTime(new Date("2026-09-01T12:00:00+08:00"));
+    expect(await stats()).toMatchObject({ mostDays: null, days: [{ day: "2026-03-03" }] });
   });
 
   it("不知道翻开的是哪一章时不记；读完的书重读仍然记", async () => {
@@ -71,7 +82,13 @@ describe("统计", () => {
     expect((await stats()).finishedThisMonth).toBe(1);
     await open("2026-04-01T00:30:00", A, 3);
     expect((await stats()).finishedThisMonth).toBe(0);
-    await open("2026-04-01T00:40:00", B, 1);
+    // 先当作连载中，几分钟后改为完结再翻开：仍算读完
+    await app.deps.db.update(schema.books).set({ serialStatus: "ongoing" }).where(eq(schema.books.id, B));
+    await open("2026-04-01T00:46:00", B, 1);
+    expect((await stats()).finishedThisMonth).toBe(0);
+    await app.deps.db.update(schema.books).set({ serialStatus: null }).where(eq(schema.books.id, B));
+    await admin(`/books/${B}/reading`, "PUT", { status: "unread" });
+    await open("2026-04-01T00:48:00", B, 1);
     expect((await stats()).finishedThisMonth).toBe(1);
   });
 
@@ -88,11 +105,14 @@ describe("统计", () => {
     expect(await app.deps.db.select().from(schema.readingLog)).toEqual([]);
   });
 
-  it("迁移还没执行时，统计照常打开，进度照常记下", async () => {
+  it("迁移还没执行时，统计照常打开，进度照常记下，书照常能彻底删除", async () => {
     await app.deps.db.run(sql`drop table reading_log`);
     await open("2026-03-02T09:00:00", A, 1);
     expect(await app.deps.db.select().from(schema.readingProgress).where(eq(schema.readingProgress.bookId, A))).toHaveLength(1);
     expect((await stats()).days).toEqual([]);
     expect((await admin(`/books/${A}?log=1`)).status).toBe(200);
+    await admin(`/books/${A}`, "DELETE");
+    expect((await admin(`/trash/${A}`, "DELETE")).status).toBe(200);
+    expect(await app.deps.db.select().from(schema.trashedBooks)).toEqual([]);
   });
 });

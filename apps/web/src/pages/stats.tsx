@@ -6,7 +6,7 @@ import { BookCover } from "@/components/book-metadata";
 import { Button } from "@/components/ui/button";
 import { Card, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
 import { filterOptions } from "@/lib/library";
-import { aboutChars, localDay, readingStats, readingStatusLine, readingTime, releaseYears, repeatAuthors } from "@/lib/stats";
+import { aboutChars, favouriteTags, localDay, readingStats, readingStatusLine, readingTime, releaseYears, repeatAuthors } from "@/lib/stats";
 import { cn } from "@/lib/utils";
 
 const TAG_LIMIT = 12;
@@ -60,7 +60,7 @@ function Report({ books, stats }: { books: BookSummary[]; stats: Stats }) {
     ...(longestChapterBook ? [{ label: "最长的一章", book: longestChapterBook, value: `约 ${aboutChars(stats.longestChapter!.bytes)}` }] : []),
   ];
   const tags = (filterOptions(books).find((g) => g.key === "tag")?.values ?? []).slice(0, TAG_LIMIT);
-  const favourites = tags.slice(0, 2).filter((t) => t.count > 1);
+  const favourites = favouriteTags(tags);
   const years = releaseYears(stats.released);
   const oldest = years && byId.get(years.oldest.bookId);
   const authors = repeatAuthors(books).slice(0, AUTHOR_LIMIT);
@@ -112,7 +112,7 @@ function Report({ books, stats }: { books: BookSummary[]; stats: Stats }) {
           <Years columns={years.columns} />
           {oldest && (
             <p className={muted}>
-              最早的是《{oldest.title}》，{years.oldest.year} 年首发。
+              最早的是《{oldest.title}》，{years.oldest.year} 年首发{years.oldest.estimated && "（估算）"}。
             </p>
           )}
         </Section>
@@ -171,7 +171,7 @@ function ReadingSection({ books, stats, byId }: { books: BookSummary[]; stats: S
       <p className={muted}>
         这段时间有 {reading.activeDays} 天在读，翻开过 {reading.chapters.toLocaleString("zh-CN")} 章。
         {stats.finishedThisMonth > 0 && `本月读完 ${stats.finishedThisMonth} 本。`}
-        {most && `读得最久的是《${most.title}》，读了 ${stats.mostDays!.days} 天。`}
+        {most && `读的天数最多的是《${most.title}》，有 ${stats.mostDays!.days} 天。`}
       </p>
     </>
   );
@@ -181,12 +181,19 @@ const heatColor = (chapters: number) => (chapters === 0 ? "bg-muted" : chapters 
 
 function Heatmap({ heat, activeDays }: { heat: { day: string; chapters: number }[]; activeDays: number }) {
   return (
-    <div className="flex flex-col gap-2">
+    <div className="relative flex flex-col gap-2">
       <div role="img" aria-label={`最近 26 周有 ${activeDays} 天在读`} className="grid grid-flow-col grid-cols-[repeat(26,minmax(0,1fr))] grid-rows-7 gap-[3px]">
         {heat.map(({ day, chapters }) => (
           <span key={day} title={`${day}：${chapters} 章`} className={cn("aspect-square rounded-[2px]", heatColor(chapters))} />
         ))}
       </div>
+      <ul className="sr-only">
+        {heat.filter((d) => d.chapters > 0).map(({ day, chapters }) => (
+          <li key={day}>
+            {day}：{chapters} 章
+          </li>
+        ))}
+      </ul>
       <p aria-hidden className="flex items-center justify-between text-xs text-muted-foreground">
         <span>最近 26 周，一格一天</span>
         <span className="flex items-center gap-1">
@@ -201,16 +208,16 @@ function Heatmap({ heat, activeDays }: { heat: { day: string; chapters: number }
   );
 }
 
-function Years({ columns }: { columns: { label: string; count: number }[] }) {
+function Years({ columns }: { columns: { label: string; count: number; top: boolean }[] }) {
   const max = Math.max(...columns.map((c) => c.count));
   return (
     <ol className="flex h-32 items-end gap-1.5">
-      {columns.map(({ label, count }) => (
+      {columns.map(({ label, count, top }) => (
         <li key={label} className="flex h-full max-w-20 min-w-0 flex-1 flex-col items-center justify-end gap-1 text-xs whitespace-nowrap tabular-nums">
           <span className={cn(count === 0 && "sr-only")}>{count}</span>
           <span
             aria-hidden
-            className={cn("w-full rounded-t-sm", count === 0 ? "bg-muted" : count === max ? "bg-primary" : "bg-primary/35")}
+            className={cn("w-full rounded-t-sm", count === 0 ? "bg-muted" : top ? "bg-primary" : "bg-primary/35")}
             style={{ height: count ? `${(count / max) * 70}%` : 2 }}
           />
           {/* 手机上年份只显示后两位。 */}

@@ -1,5 +1,5 @@
 import { beforeEach, describe, expect, it } from "vitest";
-import { eq } from "drizzle-orm";
+import { eq, sql } from "drizzle-orm";
 import { DEFAULT_PROCESS_OPTIONS } from "@novarium/core/validate";
 import * as schema from "./db/schema";
 import { versionTextKey } from "./storage/keys";
@@ -43,7 +43,7 @@ async function fullBook() {
   await app.deps.db.insert(schema.bookTags).values([{ bookId: ID, tag: "公路" }, { bookId: ID, tag: "治愈" }]);
   await app.deps.db.insert(schema.bookScrapeSources).values({ bookId: ID, source: "tuishujun", ref: "9", url: "", scrapedAt: at });
   await app.deps.db.insert(schema.readingProgress).values({ bookId: ID, status: "reading", ord: 2, title: "第二章", readAt: at });
-  await app.deps.db.insert(schema.readingLog).values([{ bookId: ID, hour: 490_000, ord: 0, title: "第一章" }, { bookId: ID, hour: 490_001, ord: 2, title: "第二章", finished: true }]);
+  await app.deps.db.insert(schema.readingLog).values([{ bookId: ID, quarter: 1_900_000, ord: 0, title: "第一章" }, { bookId: ID, quarter: 1_900_001, ord: 2, title: "第二章", finished: true }]);
   await app.deps.storage.put(`books/${ID}/original`, new TextEncoder().encode("原稿内容"));
   expect((await call(app, `/books/${ID}/cover`, { method: "PUT", bytes: PNG })).status).toBe(201);
   await app.deps.db.update(schema.books).set({ updatedAt: at });
@@ -73,7 +73,7 @@ describe("备份与恢复", () => {
     expect(comparable(restored)).toEqual({ ...comparable(body.record), book: { ...comparable(body.record).book, originalSize: 12 } });
     expect(restored.book.coverType).toBe("image/png");
     expect(restored.version.id).toBe(VERSION);
-    expect(restored.readingLog).toEqual([{ hour: 490_000, order: 0, title: "第一章", finished: false }, { hour: 490_001, order: 2, title: "第二章", finished: true }]);
+    expect(restored.readingLog).toEqual([{ quarter: 1_900_000, order: 0, title: "第一章", finished: false }, { quarter: 1_900_001, order: 2, title: "第二章", finished: true }]);
     const read = async (from: App, path: string) => {
       const res = await call(from, `/books/${ID}${path}`);
       expect(res.status).toBe(200);
@@ -89,10 +89,19 @@ describe("备份与恢复", () => {
     await fullBook();
     const target = createTestApp();
     const body = await upload(app, target);
-    const good = { hour: 5, order: 1, title: "请假", finished: false };
-    const readingLog = [good, good, null, { ...good, hour: -1 }, { ...good, hour: 9e12 }, { ...good, order: "1" }, { ...good, title: 3 }];
+    const good = { quarter: 5, order: 1, title: "请假", finished: false };
+    const readingLog = [good, good, null, { ...good, quarter: -1 }, { ...good, quarter: 9e12 }, { ...good, order: "1" }, { ...good, title: 3 }];
     expect((await call(target, "/books/restore", { method: "POST", json: { ...body, record: { ...body.record, readingLog } } })).status).toBe(201);
     expect((await readRecord(target)).readingLog).toEqual([good]);
+  });
+
+  it("阅读记录的迁移还没执行时，照常恢复其余内容", async () => {
+    await fullBook();
+    const target = createTestApp();
+    const body = await upload(app, target);
+    await target.deps.db.run(sql`drop table reading_log`);
+    expect((await call(target, "/books/restore", { method: "POST", json: body })).status).toBe(201);
+    expect((await readRecord(target)).chapters).toHaveLength(3);
   });
 
   it("已在书库中的书不能覆盖", async () => {

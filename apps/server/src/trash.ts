@@ -5,7 +5,7 @@ import type { BatchQuery } from "./books";
 import { books, bookScrapeSources, bookTags, chapters, previousVersions, readingLog, readingProgress, trashedBooks, versions } from "./db/schema";
 import { guardedBatch, StateChangedError } from "./db/guarded-batch";
 import { deleteStaleFiles, serveCover, staleFileEntries } from "./metadata";
-import { moveReading } from "./reading";
+import { beforeMigration, moveReading } from "./reading";
 import { currentOriginalKey, isUuid, versionTextKey } from "./storage/keys";
 
 type Env = { Variables: { deps: AppDeps } };
@@ -82,17 +82,20 @@ async function purgeTrashed(deps: Pick<AppDeps, "db" | "batch">, id: string): Pr
   if (previous) files.add(previous.originalKey);
   if (book.coverKey) files.add(book.coverKey);
   // 期间被放回书库时不删。
-  await guardedBatch(deps, isInTrash(id), [
+  const queries = [
     db.delete(trashedBooks).where(eq(trashedBooks.id, id)),
     db.delete(bookTags).where(eq(bookTags.bookId, id)),
     db.delete(bookScrapeSources).where(eq(bookScrapeSources.bookId, id)),
     db.delete(previousVersions).where(eq(previousVersions.bookId, id)),
     db.delete(readingProgress).where(eq(readingProgress.bookId, id)),
-    db.delete(readingLog).where(eq(readingLog.bookId, id)),
     db.delete(chapters).where(inArray(chapters.versionId, versionIds)),
     db.delete(versions).where(eq(versions.bookId, id)),
     ...staleFileEntries(db, [...files]),
-  ]);
+  ];
+  await guardedBatch(deps, isInTrash(id), [...queries, db.delete(readingLog).where(eq(readingLog.bookId, id))]).catch((error: unknown) => {
+    beforeMigration(error); // 阅读记录的表还没建时，整批已回滚：不带它再做一次
+    return guardedBatch(deps, isInTrash(id), queries);
+  });
   return [...files];
 }
 

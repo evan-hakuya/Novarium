@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { aboutChars, HEAT_DAYS, readingStats, readingStatusLine, readingTime, releaseYears, repeatAuthors } from "./stats";
+import { aboutChars, favouriteTags, HEAT_DAYS, readingStats, readingStatusLine, readingTime, releaseYears, repeatAuthors } from "./stats";
 
 const wan = (n: number) => n * 30_000;
 const days = (...list: string[]) => list.map((day) => ({ day, chapters: 3 }));
@@ -31,18 +31,25 @@ describe("统计", () => {
   });
 
   it("首发年份：并列时不说最多，跨度太长时合并更早的", () => {
-    const at = (...dates: string[]) => dates.map((date, i) => ({ bookId: String(i), date }));
+    const at = (...dates: string[]) => dates.map((date, i) => ({ bookId: String(i), date, estimated: i === 1 }));
     expect(releaseYears(at("未知"))).toBeNull();
     expect(releaseYears(at("2021", "2019-05", "2021-03-04"))).toEqual({
-      columns: [{ label: "2019", count: 1 }, { label: "2020", count: 0 }, { label: "2021", count: 2 }],
+      columns: [{ label: "2019", count: 1, top: false }, { label: "2020", count: 0, top: false }, { label: "2021", count: 2, top: true }],
       headline: "2021 年首发的书最多，有 2 本。",
-      oldest: { bookId: "1", year: 2019 },
+      oldest: { bookId: "1", year: 2019, estimated: true },
     });
-    expect(releaseYears(at("2019", "2021"))!.headline).toBe("从 2019 年到 2021 年都有。");
-    expect(releaseYears(at("2020"))!.headline).toBe("都是 2020 年首发的。");
-    const long = releaseYears(at("1957", "1981", "2020", "2020"))!;
+    expect(releaseYears(at("2019", "2021"))!.headline).toBe("首发年份从 2019 年到 2021 年。");
+    expect(releaseYears(at("2020"))!.headline).toBe("有首发日期的 1 本都是 2020 年的。");
+    const long = releaseYears(at("1957", "1981", "1981", "1981", "2020", "2020"))!;
     expect(long.columns).toHaveLength(16);
-    expect(long.columns[0]).toEqual({ label: "更早", count: 2 });
+    expect(long.columns[0]).toEqual({ label: "更早", count: 4, top: false });
+    expect(long.headline).toBe("1981 年首发的书最多，有 3 本。");
+    expect(long.columns.some((c) => c.top)).toBe(false);
+  });
+
+  it("最爱的标签：并列分不出先后时不写", () => {
+    const pick = (...counts: number[]) => favouriteTags(counts.map((count) => ({ count }))).length;
+    expect([pick(9, 7, 4), pick(9, 4, 4), pick(4, 4, 4), pick(4, 4), pick(5, 1), pick(1, 1), pick(1), pick()]).toEqual([2, 1, 0, 2, 1, 0, 0, 0]);
   });
 
   it("常收的作者：至少两本，没写作者的不算", () => {

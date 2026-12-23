@@ -120,8 +120,8 @@ export interface BookDetail {
   version: { id: string; options: ProcessOptions; textSize: number; createdAt: string };
   chapters: { order: number; title: string; number: number | null; byteOffset: number; byteLength: number; volume: string | null; notice: boolean }[];
   reading: Reading | null;
-  /** 阅读记录，只在备份时带上。hour 是 UTC 的小时数。 */
-  readingLog?: { hour: number; order: number; title: string; finished: boolean }[];
+  /** 阅读记录，只在备份时带上。quarter 是 Unix 时间除以 15 分钟。 */
+  readingLog?: { quarter: number; order: number; title: string; finished: boolean }[];
 }
 
 export interface ChapterContent {

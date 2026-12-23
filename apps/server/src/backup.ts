@@ -17,7 +17,7 @@ import {
 } from "./metadata";
 import type { Released, ScrapeSnapshot, ScrapeSourceId } from "./scrape";
 import { SOURCE_IDS } from "./scrape-routes";
-import { HOUR_MS } from "./reading";
+import { beforeMigration, QUARTER_MS } from "./reading";
 import { blockedByTrash, trashCutoff } from "./trash";
 import { coverKey, isUuid, replacementOriginalKey, versionTextKey } from "./storage/keys";
 
@@ -153,15 +153,14 @@ export function createBackupRoutes() {
     const readTo = reading && index[reading.ord];
     if (readTo) queries.push(db.insert(readingProgress).values({ ...reading, bookId: id, title: readTo.title }));
     // 用 json_each 一条语句写入，不受 D1 每条语句 100 个参数的限制。
-    if (log.length > 0) {
-      queries.push(
-        db
-          .insert(readingLog)
-          .select(sql`select ${id}, j.value ->> 0, j.value ->> 1, j.value ->> 2, j.value ->> 3 from json_each(${JSON.stringify(log)}) j where true`)
-          .onConflictDoNothing(),
-      );
-    }
-    await batch(queries);
+    const addLog = db
+      .insert(readingLog)
+      .select(sql`select ${id}, j.value ->> 0, j.value ->> 1, j.value ->> 2, j.value ->> 3 from json_each(${JSON.stringify(log)}) j where true`)
+      .onConflictDoNothing();
+    await batch(log.length > 0 ? [...queries, addLog] : queries).catch((error: unknown) => {
+      beforeMigration(error); // 阅读记录的表还没建时，整批已回滚：不带它再做一次
+      return batch(queries);
+    });
     return c.json({ id }, 201);
   });
 
@@ -269,7 +268,7 @@ function parseRecord(value: unknown) {
         soft(() => {
           const r = obj(e, "log");
           const whole = (name: string, max: number) => check<number>(Number.isSafeInteger(r[name]) && (r[name] as number) >= 0 && (r[name] as number) <= max, r[name], name);
-          return [[whole("hour", Math.floor(Date.now() / HOUR_MS)), whole("order", 1_000_000), clip(r, "title", 500), r.finished === true ? 1 : 0]];
+          return [[whole("quarter", Math.floor(Date.now() / QUARTER_MS)), whole("order", 1_000_000), clip(r, "title", 500), r.finished === true ? 1 : 0]];
         }) ?? [],
       ),
     };

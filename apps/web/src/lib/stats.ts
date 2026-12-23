@@ -21,7 +21,7 @@ export function aboutChars(bytes: number): string {
 /** 每分钟 500 字、每天 2 小时，读完要多久。 */
 export function readingTime(bytes: number): string {
   const days = Math.max(1, Math.round(chars(bytes) / 500 / 120));
-  if (days < 45) return `${days} 天`;
+  if (days < 60) return `${days} 天`;
   const months = Math.round(days / 30.4);
   const [y, m] = [Math.floor(months / 12), months % 12];
   return [y && `${y} 年`, m && `${m} 个月`].filter(Boolean).join(" ");
@@ -62,17 +62,26 @@ export function releaseYears(released: Stats["released"]) {
   const dated = released.filter((r) => /^\d{4}/.test(r.date)).sort((a, b) => a.date.localeCompare(b.date));
   const oldest = dated[0];
   if (!oldest) return null;
-  const years = dated.map((r) => Number(r.date.slice(0, 4)));
-  const [first, last] = [years[0]!, years.at(-1)!];
+  const counts = new Map<number, number>();
+  for (const r of dated) counts.set(Number(r.date.slice(0, 4)), (counts.get(Number(r.date.slice(0, 4))) ?? 0) + 1);
+  const years = [...counts.keys()];
+  const [first, last] = [Math.min(...years), Math.max(...years)];
+  // 按全部年份比，不只看列出来的。
+  const max = Math.max(...counts.values());
+  const top = years.filter((y) => counts.get(y) === max);
   const from = Math.max(first, last - MAX_YEARS + 1);
-  const columns = Array.from({ length: last - from + 1 }, (_, i) => ({ label: String(from + i), count: years.filter((y) => y === from + i).length }));
-  const max = Math.max(...columns.map((c) => c.count));
-  const top = columns.filter((c) => c.count === max);
+  const columns = Array.from({ length: last - from + 1 }, (_, i) => ({ label: String(from + i), count: counts.get(from + i) ?? 0, top: counts.get(from + i) === max }));
+  const earlier = years.filter((y) => y < from).reduce((n, y) => n + counts.get(y)!, 0);
+  if (earlier > 0) columns.unshift({ label: "更早", count: earlier, top: false });
   const headline =
-    top.length === 1 && max > 1 ? `${top[0]!.label} 年首发的书最多，有 ${max} 本。` : first === last ? `都是 ${first} 年首发的。` : `从 ${first} 年到 ${last} 年都有。`;
-  const earlier = years.filter((y) => y < from).length;
-  if (earlier > 0) columns.unshift({ label: "更早", count: earlier });
-  return { columns, headline, oldest: { bookId: oldest.bookId, year: first } };
+    first === last ? `有首发日期的 ${dated.length} 本都是 ${first} 年的。` : top.length === 1 ? `${top[0]} 年首发的书最多，有 ${max} 本。` : `首发年份从 ${first} 年到 ${last} 年。`;
+  return { columns, headline, oldest: { bookId: oldest.bookId, year: first, estimated: oldest.estimated } };
+}
+
+/** 明显多于其余的标签，最多两个；并列分不出先后时不列。 */
+export function favouriteTags<T extends { count: number }>(tags: readonly T[]): T[] {
+  const n = [2, 1].find((k) => tags[k - 1] && tags[k - 1]!.count > (tags[k]?.count ?? 1));
+  return tags.slice(0, n ?? 0);
 }
 
 /** 书多于一本的作者，从多到少；没有写作者的不算。 */

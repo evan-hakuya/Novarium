@@ -242,7 +242,7 @@ export function createBookRoutes() {
     // 阅读记录可能很长，只在备份时带上。
     const log = c.req.query("log") === "1" && {
       readingLog: await db
-        .select({ hour: readingLog.hour, order: readingLog.ord, title: readingLog.title, finished: readingLog.finished })
+        .select({ quarter: readingLog.quarter, order: readingLog.ord, title: readingLog.title, finished: readingLog.finished })
         .from(readingLog)
         .where(eq(readingLog.bookId, bookId))
         .catch(beforeMigration),

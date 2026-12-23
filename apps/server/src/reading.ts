@@ -10,7 +10,8 @@ type Env = { Variables: { deps: AppDeps } };
 
 /** 同一章在这段时间内重复上报时不写库：客户端翻一页、退出或切到后台都会再报一次。 */
 const SAME_CHAPTER_MS = 60 * 1000;
-export const HOUR_MS = 60 * 60 * 1000;
+/** 阅读记录的时间粒度，见 readingLog。 */
+export const QUARTER_MS = 15 * 60 * 1000;
 
 export const readingFields = {
   status: readingProgress.status,
@@ -62,8 +63,13 @@ export async function recordReading(deps: Pick<AppDeps, "db" | "batch">, bookId:
   if (sameTitle ?? reported) {
     await db
       .insert(readingLog)
-      .values({ bookId, hour: Math.floor(now.getTime() / HOUR_MS), ord: chapter.order, title: chapter.title, finished })
-      .onConflictDoNothing()
+      .values({ bookId, quarter: Math.floor(now.getTime() / QUARTER_MS), ord: chapter.order, title: chapter.title, finished })
+      // 重复上报不写库；只在这次才算读完时补上。
+      .onConflictDoUpdate({
+        target: [readingLog.bookId, readingLog.quarter, readingLog.ord],
+        set: { finished: true },
+        setWhere: sql`excluded.finished = 1 and ${readingLog.finished} = 0`,
+      })
       .catch(beforeMigration);
   }
   const before = await db.select().from(readingProgress).where(eq(readingProgress.bookId, bookId)).get();
