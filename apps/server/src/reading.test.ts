@@ -73,8 +73,30 @@ describe("阅读进度", () => {
     expect(await reading()).toMatchObject({ status: "reading", order: 2, title: "第一章" });
     await report({ order: 99, title: "没有这一章" });
     expect(await reading()).toMatchObject({ status: "reading", order: 3 });
+    // 旧目录的序号恰好落在最后一章，标题对不上：也不算读完
+    await report({ order: 3, title: "没有这一章" });
+    expect(await reading()).toMatchObject({ status: "reading", order: 3 });
     await report({ order: 1, title: "客户端改过的标题" });
     expect(await reading()).toMatchObject({ status: "reading", order: 1, title: "第二章" });
+  });
+
+  it("只有一章的书打开后仍是未读", async () => {
+    await save(["整本"]);
+    await report({ order: 0, title: "整本" });
+    expect(await reading()).toBeNull();
+  });
+
+  it("重叠的两次上报不会把读完改回在读", async () => {
+    await report({ order: 1, title: "第二章" });
+    // 前一次上报读完旧状态、还没写入时，后一次写入了读完
+    const { batch } = app.deps;
+    app.deps.batch = async (queries) => {
+      app.deps.batch = batch;
+      await report({ order: 3, title: "第三章" });
+      await batch(queries);
+    };
+    await report({ order: 2, title: "第一章" });
+    expect(await reading()).toMatchObject({ status: "finished", order: 3, title: "第三章" });
   });
 
   it("手动标为读完与未读；没在客户端读过的书没有阅读时间", async () => {

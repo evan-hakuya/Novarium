@@ -51,21 +51,27 @@ export async function recordReading(deps: Pick<AppDeps, "db" | "batch">, bookId:
     title && reported?.title !== title
       ? await db.select(fields).from(chapters).where(and(inVersion, eq(chapters.title, title))).orderBy(sql`abs(${chapters.ord} - ${order})`).limit(1).get()
       : undefined;
-  const found = sameTitle ?? reported;
-  const chapter = found ?? last;
+  const chapter = sameTitle ?? reported ?? last;
+  // 停在第一章不算读过。给了标题却对不上时，序号来自旧目录，只当作大概位置，不判读完：读完不会自动撤销。
+  const matched = !!sameTitle || (!!reported && (!title || reported.title === title));
+  const finished = matched && chapter.order > 0 && chapter.order >= last.order && book.serialStatus !== "ongoing";
 
   const now = new Date();
   const before = await db.select().from(readingProgress).where(eq(readingProgress.bookId, bookId)).get();
-  // 序号超出现在的目录、也没有同名章节时只知道读到很后面，不算读完。
-  const finished = !!found && found.order >= last.order && book.serialStatus !== "ongoing";
-  if (!before && chapter.order === 0 && !finished) return true;
-  // 读完的书再翻开仍是读完，只更新最近阅读时间。
-  const next = before?.status === "finished" ? before : { status: finished ? ("finished" as const) : ("reading" as const), ord: chapter.order, title: chapter.title };
-  if (before && before.status === next.status && before.ord === next.ord && before.readAt && now.getTime() - before.readAt.getTime() < SAME_CHAPTER_MS) return true;
-  const set = { status: next.status, ord: next.ord, title: next.title, readAt: now };
+  if (!before && chapter.order === 0) return true;
+  const unchanged = before && (before.status === "finished" || (before.ord === chapter.order && !finished));
+  if (unchanged && before.readAt && now.getTime() - before.readAt.getTime() < SAME_CHAPTER_MS) return true;
+  // 读完的书再翻开仍是读完，只更新最近阅读时间。在语句里判断：两次上报可能重叠，读到的 before 会过时。
+  const keepFinished = (column: string) => sql.raw(`case when reading_progress.status = 'finished' then reading_progress.${column} else excluded.${column} end`);
   // 期间切换了版本时不写（409）：位置对应的是旧版本，下次翻章会再报。
   await guardedBatch(deps, isCurrentVersion(bookId, book.versionId), [
-    db.insert(readingProgress).values({ bookId, ...set }).onConflictDoUpdate({ target: readingProgress.bookId, set }),
+    db
+      .insert(readingProgress)
+      .values({ bookId, status: finished ? "finished" : "reading", ord: chapter.order, title: chapter.title, readAt: now })
+      .onConflictDoUpdate({
+        target: readingProgress.bookId,
+        set: { status: keepFinished("status"), ord: keepFinished("ord"), title: keepFinished("title"), readAt: now },
+      }),
   ]);
   return true;
 }

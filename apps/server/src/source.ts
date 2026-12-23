@@ -40,8 +40,15 @@ const SEARCH_PAGE_SIZE = 20;
 
 const bookUrl = (id: string) => `${SOURCE_BASE}/books/${id}`;
 
-/** 目录：每卷第一章前插入一个卷条目，它的 order 是这一章的。 */
-function tocEntries(list: { order: number; title: string; volume: string | null }[]) {
+/** 目录：每卷第一章前插入一个卷条目，它的 order 是这一章的。书不存在时为空。 */
+async function tocEntries(db: AppDeps["db"], bookId: string) {
+  // 一条语句按当前版本取目录，切换版本时不会读到新旧混合的目录。
+  const list = await db
+    .select({ order: chapters.ord, title: chapters.title, volume: chapters.volume })
+    .from(chapters)
+    .innerJoin(books, eq(books.currentVersionId, chapters.versionId))
+    .where(eq(books.id, bookId))
+    .orderBy(chapters.ord);
   const toc: { title: string; order: number; isVolume: boolean }[] = [];
   let currentVolume: string | null = null;
   for (const { order, title, volume } of list) {
@@ -287,16 +294,10 @@ export function createSourceRoutes() {
   app.get("/books/:bookId/toc", async (c) => {
     const { db } = c.get("deps");
     const bookId = c.req.param("bookId");
-    // 一条语句按当前版本取目录，切换版本时不会读到新旧混合的目录。
-    const list = await db
-      .select({ order: chapters.ord, title: chapters.title, volume: chapters.volume })
-      .from(chapters)
-      .innerJoin(books, eq(books.currentVersionId, chapters.versionId))
-      .where(eq(books.id, bookId))
-      .orderBy(chapters.ord);
-    if (list.length === 0) return c.json({ error: "not_found" }, 404);
+    const entries = await tocEntries(db, bookId);
+    if (entries.length === 0) return c.json({ error: "not_found" }, 404);
     // Legado 把卷条目显示为卷标题。卷条目也给出各不相同的链接：客户端按链接去重，不支持 isVolume 的客户端（如 reader）会把卷当作空章节显示。
-    const toc = tocEntries(list).map(({ title, order, isVolume }) => ({ title, url: `${bookUrl(bookId)}/${isVolume ? "volumes" : "chapters"}/${order}`, isVolume }));
+    const toc = entries.map(({ title, order, isVolume }) => ({ title, url: `${bookUrl(bookId)}/${isVolume ? "volumes" : "chapters"}/${order}`, isVolume }));
     return c.json({ chapters: toc });
   });
 
@@ -310,16 +311,10 @@ export function createSourceRoutes() {
     let order = position as number;
     let title = typeof body!.title === "string" ? body!.title.trim() : "";
     if (body!.order === undefined) {
-      const list = await db
-        .select({ order: chapters.ord, title: chapters.title, volume: chapters.volume })
-        .from(chapters)
-        .innerJoin(books, eq(books.currentVersionId, chapters.versionId))
-        .where(eq(books.id, bookId))
-        .orderBy(chapters.ord);
-      const toc = tocEntries(list);
+      const toc = await tocEntries(db, bookId);
       const entry = toc[order];
       // 超出目录时用一个不存在的 order，由 recordReading 按标题找。
-      order = entry?.order ?? list.length;
+      order = entry?.order ?? toc.length;
       if (entry?.isVolume && entry.title === title) title = "";
     }
     return (await recordReading(c.get("deps"), bookId, order, title)) ? c.json({ ok: true }) : c.json({ error: "not_found" }, 404);
