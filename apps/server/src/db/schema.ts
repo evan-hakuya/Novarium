@@ -99,6 +99,21 @@ export const readingProgress = sqliteTable("reading_progress", {
   readAt: integer("read_at", { mode: "timestamp_ms" }),
 });
 
+// 阅读记录（ADR 0015）：什么时候翻开过哪一章，每 15 分钟最多一行。quarter 是 Unix 时间除以 15 分钟；算哪一天由所有者的时区决定，读取时再换算（时区与 UTC 的差都是 15 分钟的倍数）。
+export const readingLog = sqliteTable(
+  "reading_log",
+  {
+    bookId: text("book_id").notNull(),
+    quarter: integer("quarter").notNull(),
+    /** 当时的版本里的章节。重新整理后不改。 */
+    ord: integer("ord").notNull(),
+    title: text("title").notNull(),
+    /** 这次翻开算读完了这本书。 */
+    finished: integer("finished", { mode: "boolean" }).notNull().default(false),
+  },
+  (t) => [primaryKey({ columns: [t.bookId, t.quarter, t.ord] })],
+);
+
 // 书的标签。tag 保存所有者输入的文本，(book_id, tag) 唯一。
 export const bookTags = sqliteTable(
   "book_tags",

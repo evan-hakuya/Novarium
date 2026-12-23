@@ -23,6 +23,7 @@ import { checkLoginBlock, clearLoginFailures, recordLoginFailure } from "./login
 import { createTrashRoutes } from "./trash";
 import { createMetadataRoutes } from "./metadata";
 import { createReadingRoutes } from "./reading";
+import { createStatsRoutes } from "./stats";
 import { createLibraryBatchRoutes } from "./library-batch";
 import { createNoteIconRoutes, NOTE_ICON_BASE } from "./notes";
 import { COVER_BASE, createCoverRoutes, createImageRoutes, createSourceRoutes, IMAGE_BASE, IMPORT_BASE, SOURCE_BASE } from "./source";
@@ -119,6 +120,7 @@ export function createApi(getDeps: (c: { env: unknown }) => AppDeps) {
   api.route("/admin", createTrashRoutes());
   api.route("/admin", createReadingRoutes());
   api.route("/admin", createLibraryBatchRoutes());
+  api.route("/admin", createStatsRoutes());
   api.route("/admin", createTokenRoutes());
   api.route("/admin", createSettingsRoutes());
   api.route("/admin", createAiRoutes());

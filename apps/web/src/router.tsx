@@ -22,6 +22,7 @@ import { ImportPage } from "./pages/import";
 import { LoginPage } from "./pages/login";
 import { ReprocessPage } from "./pages/reprocess";
 import { SettingsPage } from "./pages/settings";
+import { StatsPage } from "./pages/stats";
 import { TokensPage } from "./pages/tokens";
 import { TrashPage } from "./pages/trash";
 
@@ -85,16 +86,19 @@ function OwnerLayout() {
   return (
     <>
       {/* 手机上品牌只显示印章、退出登录只显示图标，导航文字不折行。 */}
-      <header className="flex items-center justify-between gap-3 border-b px-4 py-2 sm:px-6 sm:py-4">
-        <div className="flex min-w-0 items-center gap-4 sm:gap-6">
+      <header className="flex items-center justify-between gap-3 border-b px-4 max-[359px]:gap-1 max-[359px]:px-2 py-2 sm:px-6 sm:py-4">
+        <div className="flex min-w-0 items-center gap-4 max-[359px]:gap-2 sm:gap-6">
           <span className="shrink-0">
             <img src={logoSealUrl} alt="Novarium 归藏" className="size-7 sm:hidden" />
             <img src={logoUrl} alt="Novarium 归藏" className="h-7 w-auto max-sm:hidden dark:hidden" />
             <img src={logoDarkUrl} alt="Novarium 归藏" className="hidden h-7 w-auto sm:dark:block" />
           </span>
-          <nav className="flex gap-3 text-sm whitespace-nowrap text-muted-foreground sm:gap-4 [&>a]:py-2 pointer-coarse:[&>a]:py-3">
+          <nav className="flex gap-3 text-sm max-[359px]:gap-2 whitespace-nowrap text-muted-foreground sm:gap-4 [&>a]:py-2 pointer-coarse:[&>a]:py-3">
             <Link to="/" activeOptions={{ exact: true }} activeProps={{ className: "text-foreground" }}>
               书库
+            </Link>
+            <Link to="/stats" activeProps={{ className: "text-foreground" }}>
+              统计
             </Link>
             <Link to="/tokens" activeProps={{ className: "text-foreground" }}>
               访问令牌
@@ -154,6 +158,12 @@ const reprocessRoute = createRoute({
   validateSearch: (search: Record<string, unknown>): { edit?: boolean } => (search.edit === true || search.edit === "1" ? { edit: true } : {}),
 });
 
+const statsRoute = createRoute({
+  getParentRoute: () => ownerRoute,
+  path: "/stats",
+  component: StatsPage,
+});
+
 const tokensRoute = createRoute({
   getParentRoute: () => ownerRoute,
   path: "/tokens",
@@ -176,7 +186,7 @@ export function createAppRouter(queryClient: QueryClient) {
   return createRouter({
     routeTree: rootRoute.addChildren([
       loginRoute,
-      ownerRoute.addChildren([booksRoute, importRoute, bookRoute, reprocessRoute, tokensRoute, settingsRoute, trashRoute]),
+      ownerRoute.addChildren([booksRoute, importRoute, bookRoute, reprocessRoute, statsRoute, tokensRoute, settingsRoute, trashRoute]),
     ]),
     context: { queryClient },
   });

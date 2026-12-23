@@ -10,7 +10,7 @@ import {
 } from "@novarium/core/validate";
 import type { AppDeps } from "./app";
 import { assembleText, toDownloadText } from "./assemble-text";
-import { books, bookScrapeSources, bookTags, chapters, pendingUploads, readingProgress, versions } from "./db/schema";
+import { books, bookScrapeSources, bookTags, chapters, pendingUploads, readingLog, readingProgress, versions } from "./db/schema";
 import { deleteStaleFiles, getTags, MAX_INTRO_LENGTH, staleFileEntries } from "./metadata";
 import { guardedBatch } from "./db/guarded-batch";
 import { beforeMigration, moveReading, readingFields } from "./reading";
@@ -239,7 +239,15 @@ export function createBookRoutes() {
       .from(bookScrapeSources)
       .where(eq(bookScrapeSources.bookId, bookId));
     const [reading = null] = await db.select(readingFields).from(readingProgress).where(eq(readingProgress.bookId, bookId)).catch(beforeMigration);
-    return c.json({ book: { ...row.book, tags: await getTags(db, bookId), scrapes }, version, chapters: list, reading });
+    // 阅读记录可能很长，只在备份时带上。
+    const log = c.req.query("log") === "1" && {
+      readingLog: await db
+        .select({ quarter: readingLog.quarter, order: readingLog.ord, title: readingLog.title, finished: readingLog.finished })
+        .from(readingLog)
+        .where(eq(readingLog.bookId, bookId))
+        .catch(beforeMigration),
+    };
+    return c.json({ book: { ...row.book, tags: await getTags(db, bookId), scrapes }, version, chapters: list, reading, ...log });
   });
 
   // 原稿下载，重新整理时浏览器从这里取回原稿。

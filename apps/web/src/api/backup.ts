@@ -46,7 +46,7 @@ export interface BookFiles {
 /** 读取一本书的全部内容。只有服务端明确回答没有这本书（已被删除）时才返回 null，其他情况都抛错，不能悄悄漏掉。 */
 export async function fetchBookFiles(id: string, signal: AbortSignal): Promise<BookFiles | null> {
   const base = `/api/admin/books/${id}`;
-  const record = await request<BookDetail | null>(base, { signal }).catch((error: unknown) => {
+  const record = await request<BookDetail | null>(`${base}?log=1`, { signal }).catch((error: unknown) => {
     if (error instanceof ApiError && error.code === "not_found") return "deleted" as const;
     throw error;
   });

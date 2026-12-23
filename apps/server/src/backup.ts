@@ -4,7 +4,7 @@ import { sniffImageType } from "@novarium/core/image-line";
 import { DEFAULT_PROCESS_OPTIONS, parseProcessOptions, validateChapterIndex } from "@novarium/core/validate";
 import type { AppDeps } from "./app";
 import { bookExists, bookHealth, insertChapters, storeUpload, type BatchQuery, type IndexEntry } from "./books";
-import { books, bookScrapeSources, bookTags, pendingUploads, readingProgress, settings, trashedBooks, versions } from "./db/schema";
+import { books, bookScrapeSources, bookTags, pendingUploads, readingLog, readingProgress, settings, trashedBooks, versions } from "./db/schema";
 import {
   MAX_AUTHOR_LENGTH,
   MAX_COVER_BYTES,
@@ -17,6 +17,7 @@ import {
 } from "./metadata";
 import type { Released, ScrapeSnapshot, ScrapeSourceId } from "./scrape";
 import { SOURCE_IDS } from "./scrape-routes";
+import { beforeMigration, QUARTER_MS } from "./reading";
 import { blockedByTrash, trashCutoff } from "./trash";
 import { coverKey, isUuid, replacementOriginalKey, versionTextKey } from "./storage/keys";
 
@@ -98,7 +99,7 @@ export function createBackupRoutes() {
     const body = (await c.req.json().catch(() => null)) as { record?: unknown; versionId?: unknown; originalUploadId?: unknown; coverUploadId?: unknown } | null;
     const parsed = parseRecord(body?.record);
     if (typeof parsed === "string") return c.json({ error: "invalid_backup", details: [parsed] }, 400);
-    const { book, version, chapters: rawChapters, tags, scrapes, reading } = parsed;
+    const { book, version, chapters: rawChapters, tags, scrapes, reading, log } = parsed;
     const id = book.id;
     const { versionId, originalUploadId, coverUploadId } = body!;
     const validId = (v: unknown): v is string => typeof v === "string" && isUuid(v);
@@ -151,7 +152,15 @@ export function createBackupRoutes() {
     if (scrapes.length > 0) queries.push(db.insert(bookScrapeSources).values(scrapes.map((s) => ({ ...s, bookId: id }))));
     const readTo = reading && index[reading.ord];
     if (readTo) queries.push(db.insert(readingProgress).values({ ...reading, bookId: id, title: readTo.title }));
-    await batch(queries);
+    // 用 json_each 一条语句写入，不受 D1 每条语句 100 个参数的限制。
+    const addLog = db
+      .insert(readingLog)
+      .select(sql`select ${id}, j.value ->> 0, j.value ->> 1, j.value ->> 2, j.value ->> 3 from json_each(${JSON.stringify(log)}) j where true`)
+      .onConflictDoNothing();
+    await batch(log.length > 0 ? [...queries, addLog] : queries).catch((error: unknown) => {
+      beforeMigration(error); // 阅读记录的表还没建时，整批已回滚：不带它再做一次
+      return batch(queries);
+    });
     return c.json({ id }, 201);
   });
 
@@ -254,6 +263,14 @@ function parseRecord(value: unknown) {
           readAt: r.readAt === null ? null : date(r, "readAt"),
         };
       }),
+      // 阅读记录：无效的行丢弃；早期的备份没有。
+      log: (Array.isArray(record.readingLog) ? record.readingLog : []).flatMap((e) =>
+        soft(() => {
+          const r = obj(e, "log");
+          const whole = (name: string, max: number) => check<number>(Number.isSafeInteger(r[name]) && (r[name] as number) >= 0 && (r[name] as number) <= max, r[name], name);
+          return [[whole("quarter", Math.floor(Date.now() / QUARTER_MS)), whole("order", 1_000_000), clip(r, "title", 500), r.finished === true ? 1 : 0]];
+        }) ?? [],
+      ),
     };
   } catch (error) {
     if (error instanceof Invalid) return error.message;

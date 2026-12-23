@@ -3,13 +3,15 @@ import { and, desc, eq, sql } from "drizzle-orm";
 import type { AppDeps } from "./app";
 import type { BatchQuery } from "./books";
 import { errorMessages, guardedBatch } from "./db/guarded-batch";
-import { books, chapters, readingProgress } from "./db/schema";
+import { books, chapters, readingLog, readingProgress } from "./db/schema";
 import { isCurrentVersion } from "./trash";
 
 type Env = { Variables: { deps: AppDeps } };
 
 /** 同一章在这段时间内重复上报时不写库：客户端翻一页、退出或切到后台都会再报一次。 */
 const SAME_CHAPTER_MS = 60 * 1000;
+/** 阅读记录的时间粒度，见 readingLog。 */
+export const QUARTER_MS = 15 * 60 * 1000;
 
 export const readingFields = {
   status: readingProgress.status,
@@ -57,6 +59,19 @@ export async function recordReading(deps: Pick<AppDeps, "db" | "batch">, bookId:
   const finished = matched && chapter.order >= last.order && book.serialStatus !== "ongoing";
 
   const now = new Date();
+  // 阅读记录只记真正翻开的章：序号和标题都对不上时，不知道翻开的是哪一章。
+  if (sameTitle ?? reported) {
+    await db
+      .insert(readingLog)
+      .values({ bookId, quarter: Math.floor(now.getTime() / QUARTER_MS), ord: chapter.order, title: chapter.title, finished })
+      // 重复上报不写库；只在这次才算读完时补上。
+      .onConflictDoUpdate({
+        target: [readingLog.bookId, readingLog.quarter, readingLog.ord],
+        set: { finished: true },
+        setWhere: sql`excluded.finished = 1 and ${readingLog.finished} = 0`,
+      })
+      .catch(beforeMigration);
+  }
   const before = await db.select().from(readingProgress).where(eq(readingProgress.bookId, bookId)).get();
   const unchanged = before && (before.status === "finished" || (before.ord === chapter.order && !finished));
   if (unchanged && before.readAt && now.getTime() - before.readAt.getTime() < SAME_CHAPTER_MS) return true;
