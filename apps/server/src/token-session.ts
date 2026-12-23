@@ -70,7 +70,7 @@ export async function findTokenSession(c: Context<Env>): Promise<{ scopes: Token
 // 回退不开放：先回退再保存会丢掉所有者新换的原稿。
 // 受限会话能用的所有者 API；没列出的一律拒绝。scope 为 null 时有任何一项编辑权限就行。
 const ALLOWED: [method: string, path: RegExp, scope: TokenScope | null][] = [
-  ["GET", /^\/books\/[0-9a-f-]{36}(\/(chapters\/\d+|cover|previous))?$/, null],
+  ["GET", /^\/books\/[0-9a-f-]{36}(\/(chapters\/\d+|cover))?$/, null],
   ["GET", /^\/settings\/(process-options|ai)$/, null],
   ["GET", /^\/settings\/scrape$/, "metadata"],
   ["GET", /^\/books\/[0-9a-f-]{36}\/original$/, "edit"],

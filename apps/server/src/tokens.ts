@@ -58,7 +58,9 @@ export async function findActiveToken(db: AppDeps["db"], token: string | undefin
   const fields = { id: accessTokens.id, name: accessTokens.name, lastUsedAt: accessTokens.lastUsedAt, revokedAt: accessTokens.revokedAt };
   const byHash = eq(accessTokens.tokenHash, await hashToken(token));
   try {
-    const row = await db.select({ ...fields, scopes: accessTokens.scopes }).from(accessTokens).where(byHash).get();
+    // 带上表名：D1 把不存在的 "scopes" 当成字符串，不报缺列。
+    const scopes = sql<TokenScope[]>`access_tokens.scopes`.mapWith(accessTokens.scopes);
+    const row = await db.select({ ...fields, scopes }).from(accessTokens).where(byHash).get();
     return row && !row.revokedAt ? row : null;
   } catch (error) {
     // 部署先发代码、后跑迁移：scopes 列还不存在时按默认权限处理，阅读客户端不中断。

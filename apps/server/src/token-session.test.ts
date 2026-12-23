@@ -96,12 +96,12 @@ describe("访问令牌的权限", () => {
   it("受限会话只能用权限对应的接口", async () => {
     const id = crypto.randomUUID();
     const status = async (method: string, path: string, headers: Record<string, string>) => (await app.fetchApi(`/api/admin${path}`, { method, headers, ...(method !== "GET" && { body: "{}" }) })).status;
-    const read = [["GET", `/books/${BOOK}`], ["GET", `/books/${BOOK}/chapters/0`], ["GET", `/books/${BOOK}/previous`], ["GET", "/settings/process-options"], ["GET", "/settings/ai"]] as const;
+    const read = [["GET", `/books/${BOOK}`], ["GET", `/books/${BOOK}/chapters/0`], ["GET", "/settings/process-options"], ["GET", "/settings/ai"]] as const;
     const edit = [["GET", `/books/${BOOK}/original`], ["PUT", `/books/${BOOK}/versions/${id}/text`], ["POST", `/books/${BOOK}/versions`], ["POST", "/ai/lines"]] as const;
     const metadata = [["GET", "/settings/scrape"], ["PATCH", `/books/${BOOK}`], ["PUT", `/books/${BOOK}/cover`], ["DELETE", `/books/${BOOK}/cover`], ["POST", `/books/${BOOK}/scrape`], ["GET", "/scrape/search"], ["GET", "/scrape/search/status"], ["GET", "/scrape/books"]] as const;
     const never = [
       ["GET", "/books"], ["GET", "/books/duplicates"], ["POST", "/books"], ["POST", "/books/batch"], ["POST", "/books/restore"], ["DELETE", `/books/${BOOK}`],
-      ["PUT", `/books/${BOOK}/original`], ["PUT", `/books/${BOOK}/originals/${id}`], ["PUT", `/books/${BOOK}/reading`], ["GET", `/books/${BOOK}/text`], ["POST", `/books/${BOOK}/previous`],
+      ["PUT", `/books/${BOOK}/original`], ["PUT", `/books/${BOOK}/originals/${id}`], ["PUT", `/books/${BOOK}/reading`], ["GET", `/books/${BOOK}/text`], ["GET", `/books/${BOOK}/previous`], ["POST", `/books/${BOOK}/previous`],
       ["GET", "/trash"], ["DELETE", `/trash/${BOOK}`], ["GET", "/backup"], ["PUT", "/backup"], ["GET", "/tokens"], ["POST", "/tokens"], ["GET", "/stats"], ["GET", "/usage"],
       ["PUT", "/settings/ai"], ["POST", "/settings/ai/check"], ["PUT", "/settings/scrape"], ["DELETE", "/settings/scrape"], ["PUT", "/settings/process-options"], ["POST", "/ai/metadata"],
     ] as const;
