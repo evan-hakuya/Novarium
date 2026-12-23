@@ -25,7 +25,8 @@ export function SelectableRow({ title, checked, onToggle, children }: { title: s
 
 /** 没收到服务端的明确回答时，可能已经改完，不能说没有改动。 */
 const failure = (error: unknown) =>
-  error instanceof ApiError && error.status < 500 ? `没有改动任何书：${describeError(error)}` : "没有收到结果，可能已经改完。请看一下列表再决定要不要重试。";
+  // upgrading 是执行前就拒绝了。
+  error instanceof ApiError && (error.status < 500 || error.code === "upgrading") ? `没有改动任何书：${describeError(error)}` : "没有收到结果，可能已经改完。请看一下列表再决定要不要重试。";
 
 /** 选择模式的底部操作栏（#416）。shown 是当前显示的书：搜索或筛选后看不到的书不参与操作。 */
 export function LibraryBatchBar({
@@ -35,6 +36,7 @@ export function LibraryBatchBar({
   onSelect,
   trashed,
   onTrashed,
+  onStart,
   onUndo,
   undoing,
   undoError,
@@ -45,7 +47,9 @@ export function LibraryBatchBar({
   onSelect: (next: Set<string>) => void;
   /** 最近一次移到回收站的书，可以撤销；由书库页保存，做别的操作后还在。 */
   trashed: { text: string } | null;
-  onTrashed: (ids: string[]) => void;
+  onTrashed: (ids: string[], text: string) => void;
+  /** 开始别的操作：不再显示上次撤销失败的说明。 */
+  onStart: () => void;
   onUndo: (onDone: (count: number) => void) => void;
   undoing: boolean;
   undoError: string | null;
@@ -71,20 +75,27 @@ export function LibraryBatchBar({
   const allShown = shown.length > 0 && n === shown.length;
 
   const run = useMutation({
-    mutationFn: ({ ids, action, extra }: { ids: string[]; action: BatchAction; extra?: Parameters<typeof batchBooks>[2]; done: string | null }) => batchBooks(ids, action, extra),
-    onMutate: () => setMessage(null),
+    mutationFn: ({ ids, action, extra }: { ids: string[]; action: BatchAction; extra?: Parameters<typeof batchBooks>[2]; done: string }) => batchBooks(ids, action, extra),
+    onMutate: () => {
+      setMessage(null);
+      onStart();
+    },
     onSuccess: (_, { ids, action, done }) => {
       setDialog(null);
       setMessage(done);
       if (action !== "trash") return;
       const moved = new Set(ids);
       onSelect(new Set([...selected].filter((id) => !moved.has(id))));
-      onTrashed(ids);
+      onTrashed(ids, done);
+    },
+    // 选中的书变了：对话框里的名单已经过时，再点确认也不会成功。关掉它，下次打开用新的名单。
+    onError: (error) => {
+      if (error instanceof ApiError && error.status === 409) setDialog(null);
     },
     // 失败时也重新读取：可能有书已经在别的页面删除，或者改完了只是没收到回应。
     onSettled: () => Promise.all([booksQueryKey, trashQueryKey].map((queryKey) => queryClient.invalidateQueries({ queryKey }))),
   });
-  const start = (action: BatchAction, done: string | null, extra?: Parameters<typeof batchBooks>[2]) => run.mutate({ ids: targets.map((b) => b.id), action, extra, done });
+  const start = (action: BatchAction, done: string, extra?: Parameters<typeof batchBooks>[2]) => run.mutate({ ids: targets.map((b) => b.id), action, extra, done });
   const open = (kind: "tag" | "unread" | "trash") => {
     run.reset();
     setDialog({ kind, books: current });
@@ -131,18 +142,16 @@ export function LibraryBatchBar({
       >
         {/* 播报用的容器一直在，只换文字：和文字一起插入时有的读屏不会读。 */}
         <p role="status" className="sr-only">
-          {message ?? trashed?.text}
+          {message}
         </p>
-        {message && (
+        {message && message !== trashed?.text && (
           <p aria-hidden className="basis-full px-1 break-words">
             {message}
           </p>
         )}
         {trashed && (
           <div className="flex min-h-7 basis-full items-center justify-between gap-2 px-1">
-            <span aria-hidden className="min-w-0 break-words">
-              {trashed.text}
-            </span>
+            <span className="min-w-0 break-words">{trashed.text}</span>
             <Button
               size="sm"
               variant="outline"
@@ -287,7 +296,7 @@ export function LibraryBatchBar({
         confirmVariant="destructive"
         pending={run.isPending}
         error={error}
-        onConfirm={() => start("trash", null)}
+        onConfirm={() => start("trash", `已把 ${count} 本书移到回收站，保留 30 天。`)}
       />
     </>
   );

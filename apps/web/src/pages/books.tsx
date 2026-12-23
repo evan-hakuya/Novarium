@@ -2,7 +2,7 @@ import { useEffect, useMemo, useState } from "react";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { Link } from "@tanstack/react-router";
 import { Check, ChevronDown, Info, ListChecks, Trash2, TriangleAlert, Undo2, X } from "lucide-react";
-import { batchBooks, booksQueryKey, describeError, fetchBooks, formatBytes, type BookSummary } from "@/api/books";
+import { ApiError, batchBooks, booksQueryKey, describeError, fetchBooks, formatBytes, type BookSummary } from "@/api/books";
 import { formatDate } from "@/api/scrape";
 import { fetchTrash, trashQueryKey } from "@/api/trash";
 import { BookCover } from "@/components/book-metadata";
@@ -55,11 +55,18 @@ export function BooksPage() {
   useEffect(clearJustDeleted, []);
   const undo = useMutation({
     mutationFn: (ids: string[]) => batchBooks(ids, "restore"),
-    onSuccess: async () => {
-      await Promise.all([booksQueryKey, trashQueryKey].map((queryKey) => queryClient.invalidateQueries({ queryKey })));
-      setDeleted(null);
+    onSuccess: () => setDeleted(null),
+    // 有的书已经放回或彻底删除：再撤销也不会成功，不留着按钮。
+    onError: (error) => {
+      if (error instanceof ApiError && error.status === 409) setDeleted(null);
     },
+    onSettled: () => Promise.all([booksQueryKey, trashQueryKey].map((queryKey) => queryClient.invalidateQueries({ queryKey }))),
   });
+  const undoError = !undo.isError
+    ? null
+    : undo.error instanceof ApiError && undo.error.status === 409
+      ? "没有撤销：有的书已经放回或不在回收站里。其余的书请到回收站恢复。"
+      : `撤销失败：${describeError(undo.error)}`;
   const [query, setQuery] = useState(() => sessionStorage.getItem(QUERY_KEY) ?? "");
   const [sort, setSort] = useState<LibrarySort>(savedSort);
   const [filtersOpen, setFiltersOpen] = useState(false);
@@ -122,9 +129,9 @@ export function BooksPage() {
           {deleted.text}
         </Notice>
       )}
-      {undo.isError && !selected && (
+      {undoError && !selected && (
         <p role="alert" className="text-sm text-destructive">
-          撤销失败：{describeError(undo.error)}
+          {undoError}
         </p>
       )}
       {books.isError && (
@@ -330,13 +337,11 @@ export function BooksPage() {
           selected={selected}
           onSelect={setSelected}
           trashed={deleted}
-          onTrashed={(ids) => {
-            undo.reset();
-            setDeleted({ ids, text: `已把 ${ids.length} 本书移到回收站，保留 30 天。` });
-          }}
+          onTrashed={(ids, text) => setDeleted({ ids, text })}
+          onStart={undo.reset}
           onUndo={(onDone) => deleted && undo.mutate(deleted.ids, { onSuccess: () => onDone(deleted.ids.length) })}
           undoing={undo.isPending}
-          undoError={undo.isError ? `撤销失败：${describeError(undo.error)}` : null}
+          undoError={undoError}
         />
       )}
     </div>

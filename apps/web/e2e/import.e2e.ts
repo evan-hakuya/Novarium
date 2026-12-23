@@ -2795,6 +2795,15 @@ test("acts on several books at once from the library (#416)", async ({ page }) =
     await expect(dialog).toContainText("其中 1 本有阅读进度");
     await dialog.getByRole("button", { name: "取消" }).click();
     await expect(bar).toBeFocused();
+    // 确认框打开后才出现的进度：关掉确认框，再点时用新的名单
+    await action("标为未读").click();
+    await page.request.put(`/api/admin/books/${ids["批量测试乙"]}/reading`, { data: { status: "finished" } });
+    await dialog.getByRole("button", { name: "标为未读" }).click();
+    await expect(dialog).toHaveCount(0);
+    await expect(bar.getByRole("alert")).toContainText("有书刚有了新的阅读进度");
+    await action("标为未读").click();
+    await expect(dialog).toContainText("其中 2 本有阅读进度");
+    await dialog.getByRole("button", { name: "取消" }).click();
     await action("标为读完").click();
     await expect(bar.getByRole("status")).toHaveText("已把 2 本书标为读完。");
     expect((await detail("批量测试乙")).reading.status).toBe("finished");
@@ -2818,6 +2827,23 @@ test("acts on several books at once from the library (#416)", async ({ page }) =
     await expect(bar.getByRole("status")).toHaveText("已放回 3 本书。");
     await expect(page.getByRole("checkbox", { name: /批量测试/ })).toHaveCount(3);
     expect((await detail("批量测试甲")).book.tags).toEqual(["批量"]);
+  });
+
+  await test.step("undo gives up when a book was already put back elsewhere", async () => {
+    await page.getByRole("checkbox", { name: "选择《批量测试乙》" }).click();
+    await page.getByRole("checkbox", { name: "选择《批量测试丙》" }).click();
+    await action("移到回收站").click();
+    await dialog.getByRole("button", { name: "移到回收站" }).click();
+    await expect(bar.getByRole("button", { name: "撤销" })).toBeVisible();
+    await page.request.post(`/api/admin/trash/${ids["批量测试乙"]}/restore`);
+    await bar.getByRole("button", { name: "撤销" }).click();
+    await expect(bar.getByRole("alert")).toContainText("没有撤销：有的书已经放回");
+    await expect(bar.getByRole("button", { name: "撤销" })).toHaveCount(0);
+    await expect(page.getByRole("checkbox", { name: /批量测试/ })).toHaveCount(2);
+    await page.request.post(`/api/admin/trash/${ids["批量测试丙"]}/restore`);
+    await page.reload();
+    await page.getByRole("button", { name: "选择", exact: true }).click();
+    await expect(page.getByRole("checkbox", { name: /批量测试/ })).toHaveCount(3);
   });
 
   await test.step("a book removed elsewhere stops the batch and refreshes the list", async () => {
