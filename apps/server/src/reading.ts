@@ -103,7 +103,7 @@ export function moveReading(db: AppDeps["db"], bookId: string, from: string, to:
 export function createReadingRoutes() {
   const app = new Hono<Env>();
 
-  // 所有者手动标记。标为未读就是删掉记录，下次翻章重新变成在读。
+  // 所有者手动标记。标为未读就是删掉记录，下次上报时按打开的章节重新记录。
   app.put("/books/:bookId/reading", async (c) => {
     const { db } = c.get("deps");
     const bookId = c.req.param("bookId");
