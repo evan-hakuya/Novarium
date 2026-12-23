@@ -11,8 +11,11 @@ import {
   legadoImportLink,
   revokeToken,
   tokensQueryKey,
+  updateTokenScopes,
   type AccessToken,
+  type TokenScope,
 } from "@/api/tokens";
+import { DEFAULT_SCOPES, ScopeFields, ScopeSummary } from "@/components/token-scopes";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
@@ -27,6 +30,9 @@ export function TokensPage() {
   const queryClient = useQueryClient();
   const tokens = useQuery({ queryKey: tokensQueryKey, queryFn: fetchTokens });
   const [name, setName] = useState("");
+  const [scopes, setScopes] = useState<TokenScope[]>(DEFAULT_SCOPES);
+  // 正在修改权限的访问令牌。
+  const [editing, setEditing] = useState<{ id: string; scopes: TokenScope[] } | null>(null);
   // 当前展开书源的访问令牌。
   const [openId, setOpenId] = useState<string | null>(null);
   // 等待确认的撤销或删除操作。
@@ -37,8 +43,18 @@ export function TokensPage() {
     onSuccess: ({ token, bookSource, importUrl }) => {
       queryClient.setQueryData(bookSourceQueryKey(token.id), { bookSource, importUrl });
       setOpenId(token.id);
+      setEditing(null);
       setName("");
+      setScopes(DEFAULT_SCOPES);
       void queryClient.invalidateQueries({ queryKey: tokensQueryKey });
+    },
+  });
+
+  const updateScopes = useMutation({
+    mutationFn: updateTokenScopes,
+    onSuccess: async (_, { id }) => {
+      await queryClient.invalidateQueries({ queryKey: tokensQueryKey });
+      setEditing((current) => (current?.id === id ? null : current));
     },
   });
 
@@ -54,13 +70,14 @@ export function TokensPage() {
 
   function onSubmit(event: FormEvent) {
     event.preventDefault();
-    create.mutate(name);
+    create.mutate({ name, scopes });
   }
 
   function confirmPending() {
     if (!pending) return;
     const { kind, token } = pending;
     if (openId === token.id) setOpenId(null);
+    if (editing?.id === token.id) setEditing(null);
     const mutation = kind === "revoke" ? revoke : remove;
     mutation.mutate(token.id, { onSuccess: () => setPending(null) });
   }
@@ -101,8 +118,8 @@ export function TokensPage() {
           </CardDescription>
         </CardHeader>
         <CardContent>
-          <form onSubmit={onSubmit} className="flex flex-wrap items-end gap-3">
-            <div className="flex min-w-60 flex-1 flex-col gap-2">
+          <form onSubmit={onSubmit} className="flex flex-col gap-4">
+            <div className="flex flex-col gap-2">
               <Label htmlFor="token-name">名称</Label>
               <Input
                 id="token-name"
@@ -112,7 +129,8 @@ export function TokensPage() {
                 onChange={(e) => setName(e.target.value)}
               />
             </div>
-            <Button type="submit" disabled={!name.trim() || create.isPending}>
+            <ScopeFields value={scopes} onChange={setScopes} disabled={create.isPending} />
+            <Button type="submit" className="w-fit" disabled={!name.trim() || create.isPending}>
               {create.isPending ? "创建中…" : "创建"}
             </Button>
           </form>
@@ -147,10 +165,33 @@ export function TokensPage() {
                         创建于 {formatTime(token.createdAt)} · 最近使用 {formatTime(token.lastUsedAt)}
                         {token.revokedAt && ` · 撤销于 ${formatTime(token.revokedAt)}`}
                       </div>
+                      {active && <ScopeSummary value={token.scopes} />}
                     </div>
-                    <div className="flex gap-2">
+                    <div className="flex flex-wrap gap-2">
+                      {active && (
+                        <Button
+                          variant="outline"
+                          size="sm"
+                          aria-expanded={editing?.id === token.id}
+                          disabled={updateScopes.isPending}
+                          onClick={() => {
+                            updateScopes.reset();
+                            setOpenId(null);
+                            setEditing(editing?.id === token.id ? null : { id: token.id, scopes: token.scopes });
+                          }}
+                        >
+                          权限
+                        </Button>
+                      )}
                       {active && token.viewable && (
-                        <Button variant="outline" size="sm" onClick={() => setOpenId(open ? null : token.id)}>
+                        <Button
+                          variant="outline"
+                          size="sm"
+                          onClick={() => {
+                            setEditing(null);
+                            setOpenId(open ? null : token.id);
+                          }}
+                        >
                           {open ? "收起书源" : "查看书源"}
                         </Button>
                       )}
@@ -182,6 +223,27 @@ export function TokensPage() {
                   </div>
                   {active && !token.viewable && (
                     <p className="text-xs text-muted-foreground">这个访问令牌创建时没有保存明文，无法再次查看书源。</p>
+                  )}
+                  {active && editing?.id === token.id && (
+                    <div className="flex flex-col gap-4 border-t pt-4">
+                      <ScopeFields
+                        value={editing.scopes}
+                        onChange={(next) => setEditing({ id: token.id, scopes: next })}
+                        disabled={updateScopes.isPending}
+                      />
+                      {updateScopes.isError && (
+                        <p role="alert" className="text-sm text-destructive">{describeError(updateScopes.error)}</p>
+                      )}
+                      <div className="flex flex-wrap items-center gap-2">
+                        <Button size="sm" disabled={updateScopes.isPending} onClick={() => updateScopes.mutate(editing)}>
+                          {updateScopes.isPending ? "保存中…" : "保存权限"}
+                        </Button>
+                        <Button size="sm" variant="ghost" disabled={updateScopes.isPending} onClick={() => setEditing(null)}>
+                          取消
+                        </Button>
+                        <span className="text-xs text-muted-foreground">保存后立即生效，不用重新导入书源。</span>
+                      </div>
+                    </div>
                   )}
                   {open && <BookSourcePanel tokenId={token.id} />}
                 </CardContent>

@@ -4,11 +4,17 @@ import type { BookHealth } from "../books";
 
 // 访问令牌。鉴权按 tokenHash 查找；token 存明文，供所有者再次查看书源（迁移 0004 之前创建的令牌为空）。
 // 撤销后保留记录，revokedAt 非空；所有者可以删除记录。
+/** 访问令牌的权限：progress 记录阅读进度，edit 编辑正文，metadata 编辑书籍信息。 */
+export const TOKEN_SCOPES = ["progress", "edit", "metadata"] as const;
+export type TokenScope = (typeof TOKEN_SCOPES)[number];
+
 export const accessTokens = sqliteTable("access_tokens", {
   id: text("id").primaryKey(),
   name: text("name").notNull(),
   token: text("token"),
   tokenHash: text("token_hash").notNull().unique(),
+  /** 「查看」之外的权限（ADR 0016）。「查看」每个令牌都有，不记录。 */
+  scopes: text("scopes", { mode: "json" }).$type<TokenScope[]>().notNull().default(["progress"]),
   createdAt: integer("created_at", { mode: "timestamp_ms" }).notNull(),
   lastUsedAt: integer("last_used_at", { mode: "timestamp_ms" }),
   revokedAt: integer("revoked_at", { mode: "timestamp_ms" }),

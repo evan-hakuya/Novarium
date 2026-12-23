@@ -13,6 +13,7 @@ import { NOTE_LOGIN_UI, noteContentRule, notesForQysg, notesForSource } from "./
 import { recordReading } from "./reading";
 import { currentOriginalKey, isUuid } from "./storage/keys";
 import { publicOrigin } from "./tokens";
+import type { SourceEnv } from "./tokens";
 
 type Env = { Variables: { deps: AppDeps } };
 
@@ -168,7 +169,7 @@ export function sourceKind(values: (string | null)[]): string {
 
 // 阅读客户端用的只读 API。挂在 /api/source 下，受访问令牌保护。
 export function createSourceRoutes() {
-  const app = new Hono<Env>();
+  const app = new Hono<SourceEnv>();
 
   const lastChapter = sql<string | null>`(
     select ${chapters.title} from ${chapters}
@@ -308,6 +309,8 @@ export function createSourceRoutes() {
     const body = (await c.req.json().catch(() => null)) as { order?: unknown; index?: unknown; title?: unknown } | null;
     const position = body?.order ?? body?.index;
     if (!Number.isSafeInteger(position) || (position as number) < 0) return c.json({ error: "invalid_body" }, 400);
+    // 没有「记录阅读进度」权限时照常回应：客户端报不成功会反复重报。
+    if (!c.get("scopes").includes("progress")) return c.json({ ok: true });
     let order = position as number;
     let title = typeof body!.title === "string" ? body!.title.trim() : "";
     if (body!.order === undefined) {

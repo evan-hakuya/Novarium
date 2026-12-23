@@ -3211,3 +3211,58 @@ test("reading progress reported by a client shows in the library and on the book
   await page.request.delete(`/api/admin/books/${ids[1]}`);
   await page.request.delete(`/api/admin/tokens/${created.token.id}`);
 });
+
+test("a token with the edit permission opens the edit page from a client without the password (#424)", async ({ page, browser, baseURL }) => {
+  await login(page);
+  const { options } = await (await page.request.get("/api/admin/settings/process-options")).json();
+  const id = crypto.randomUUID();
+  const versionId = crypto.randomUUID();
+  const text = "第一章 开端\n\n他推开门。\n\n第二章 继续\n\n她在看书。\n";
+  await page.request.put(`/api/admin/books/${id}/original`, { data: Buffer.from(text) });
+  await page.request.put(`/api/admin/books/${id}/versions/${versionId}/text`, { data: Buffer.from("他推开门。她在看书。") });
+  const chapters = ["第一章 开端", "第二章 继续"].map((title, order) => ({ order, title, number: order + 1, byteOffset: order * 15, byteLength: 15 }));
+  expect((await page.request.post("/api/admin/books", { data: { id, versionId, title: "权限测试", originalName: "a.txt", options, chapters } })).status()).toBe(201);
+
+  await page.goto("/tokens");
+  await page.getByLabel("名称").fill("权限令牌");
+  await expect(page.getByRole("checkbox", { name: "查看" })).toBeDisabled();
+  await expect(page.getByRole("checkbox", { name: "记录阅读进度" })).toBeChecked();
+  await page.getByRole("button", { name: "创建", exact: true }).click();
+  const card = page.getByRole("listitem").filter({ hasText: "权限令牌" });
+  const permissions = card.getByRole("list", { name: "权限" });
+  await expect(permissions).toHaveText("查看记录阅读进度");
+  const importUrl = await card.locator("input[readonly]").inputValue();
+  await card.getByRole("button", { name: "权限", exact: true }).click();
+  await expect(card.getByText("不要分享。")).toHaveCount(0);
+  await card.getByRole("checkbox", { name: "编辑正文" }).click();
+  await expect(card.getByText("拿到这个书源的人也能修改你的书，不要分享。")).toBeVisible();
+  await card.getByRole("button", { name: "保存权限" }).click();
+  await expect(permissions).toHaveText("查看记录阅读进度编辑正文");
+
+  // 轻悦时光：凭证写在章节地址里，用没有登录过的浏览器打开。
+  const key = /"editKey":"([^"]+)"/.exec(await (await page.request.get(`${importUrl}/qysg.html`)).text())![1];
+  const context = await browser.newContext({ baseURL });
+  const client = await context.newPage();
+  await client.goto(`/api/source/books/${id}/chapters/1?k=${key}`);
+  await expect(client).toHaveURL(new RegExp(`/books/${id}/reprocess\\?edit=true&chapter=1$`));
+  await expect(client.getByRole("button", { name: "退出编辑" }).filter({ visible: true })).toBeVisible();
+  await expect(client.getByRole("link", { name: "书库" })).toHaveCount(0);
+  await expect(client.getByRole("button", { name: "退出登录" })).toHaveCount(0);
+  await client.getByRole("button", { name: "保存为新版本" }).filter({ visible: true }).click();
+  await expect(client.getByRole("heading", { name: "权限测试" })).toBeVisible();
+  await expect(client.getByRole("link", { name: "编辑", exact: true })).toBeVisible();
+  for (const name of ["编辑信息", "刮削", "下载", "删除这本书", "标为读完"]) await expect(client.getByRole("button", { name, exact: true })).toHaveCount(0);
+  await client.goto("/settings");
+  await expect(client).toHaveURL(/\/login$/);
+
+  // 去掉权限后，已经打开的会话立即失效。
+  await card.getByRole("button", { name: "权限", exact: true }).click();
+  await card.getByRole("checkbox", { name: "编辑正文" }).click();
+  await card.getByRole("button", { name: "保存权限" }).click();
+  await expect(permissions).toHaveText("查看记录阅读进度");
+  await client.goto(`/books/${id}`);
+  await expect(client).toHaveURL(/\/login$/);
+
+  await context.close();
+  await page.request.delete(`/api/admin/books/${id}`);
+});

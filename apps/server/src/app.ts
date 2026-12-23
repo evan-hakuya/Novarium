@@ -30,6 +30,7 @@ import { COVER_BASE, createCoverRoutes, createImageRoutes, createSourceRoutes, I
 import { createScrapeRoutes } from "./scrape-routes";
 import { createSettingsRoutes } from "./settings";
 import type { StorageProvider } from "./storage/types";
+import { findTokenSession, openInEditor, tokenSessionAllows } from "./token-session";
 import { createImportRoutes, createTokenRoutes, requireAccessToken } from "./tokens";
 import { createUsageRoutes, type UsageDeps } from "./usage";
 
@@ -83,7 +84,9 @@ export function createApi(getDeps: (c: { env: unknown }) => AppDeps) {
   api.get("/auth/session", async (c) => {
     const { ownerPassword } = c.get("deps");
     const authenticated = !!ownerPassword && (await isValidSession(ownerPassword, getCookie(c, SESSION_COOKIE)));
-    return c.json({ authenticated, configured: !!ownerPassword });
+    // 从阅读客户端打开网页换来的会话只有一部分权限；所有者会话没有 scopes。
+    const scopes = authenticated ? null : (await findTokenSession(c))?.scopes;
+    return c.json({ authenticated: authenticated || !!scopes, configured: !!ownerPassword, ...(scopes && { scopes }) });
   });
 
   api.post("/auth/login", async (c) => {
@@ -114,7 +117,7 @@ export function createApi(getDeps: (c: { env: unknown }) => AppDeps) {
   });
 
   // 所有者 API 都挂在 /api/admin 下。
-  api.use("/admin/*", requireOwner<Env>((c) => c.get("deps").ownerPassword));
+  api.use("/admin/*", requireOwner<Env>((c) => c.get("deps").ownerPassword, tokenSessionAllows));
   api.route("/admin", createBookRoutes());
   api.route("/admin", createMetadataRoutes());
   api.route("/admin", createTrashRoutes());
@@ -132,7 +135,8 @@ export function createApi(getDeps: (c: { env: unknown }) => AppDeps) {
 
   // 阅读客户端用的书源 API，凭访问令牌访问。
   const sourcePath = SOURCE_BASE.slice("/api".length);
-  api.use(`${sourcePath}/*`, requireAccessToken<Env>());
+  api.get(`${sourcePath}/books/:bookId/:kind{chapters|volumes}/:order{[0-9]+}`, openInEditor);
+  api.use(`${sourcePath}/*`, requireAccessToken());
   api.route(sourcePath, createSourceRoutes());
   api.route(IMPORT_BASE.slice("/api".length), createImportRoutes());
   api.route(COVER_BASE.slice("/api".length), createCoverRoutes());

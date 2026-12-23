@@ -6,20 +6,21 @@ import { NOTE_ICON_BASE, NOTE_STYLES, PANEL_HEAD } from "./notes";
 const QYSG_NOTE_STYLES: Record<string, string> = { 原生气泡: "dp", ...Object.fromEntries(Object.entries(NOTE_STYLES).map(([k, v]) => [k, `${v}s`])), 纯文字: "text" };
 
 /** 轻悦时光通过 WebView 加载书源，回调和原生桥参数见 oevery/qysg 的《书源规则说明》。 */
-export function qysgHtml(origin: string, token: string) {
+export function qysgHtml(origin: string, token: string, editKey: string) {
   // 面板 HTML 里的标签不能让 </script> 提前结束脚本。
   const config = JSON.stringify({
-    origin, base: origin + SOURCE_BASE, token, filterTitles: EXPLORE_FILTERS, quick: QUICK_ENTRIES, styles: QYSG_NOTE_STYLES, icons: origin + NOTE_ICON_BASE, panel: PANEL_HEAD,
+    origin, base: origin + SOURCE_BASE, token, editKey, filterTitles: EXPLORE_FILTERS, quick: QUICK_ENTRIES, styles: QYSG_NOTE_STYLES, icons: origin + NOTE_ICON_BASE, panel: PANEL_HEAD,
   }).replaceAll("<", "\\u003c");
   return String.raw`<!doctype html><meta charset="utf-8"><title>Novarium 归藏</title>
 <script>
 (() => {
-  const { origin, base, token, filterTitles, quick, styles, icons, panel } = ${config};
+  const { origin, base, token, editKey, filterTitles, quick, styles, icons, panel } = ${config};
   const EXPIRED = "归藏访问令牌已失效";
   const native = (...args) => window.flutter_inappwebview.callHandler(...args);
   async function read(url) {
     const target = new URL(url);
     if (target.origin !== origin || !target.href.startsWith(base + "/")) throw new Error("书源地址无效");
+    target.searchParams.delete("k");
     target.searchParams.set("format", "qysg");
     const headers = JSON.stringify({ Authorization: "Bearer " + token });
     const response = await native("http", "get", target.href, "", headers, false, "");
@@ -79,8 +80,9 @@ export function qysgHtml(origin: string, token: string) {
   window.info = async url => JSON.stringify(book(await read(url)));
   window.chapter = async url => {
     const result = await read(url);
+    // App 用网页打开本章时不带请求头，进编辑页的凭证只能写在章节地址里（ADR 0016）。
     return JSON.stringify(result.chapters.map((item, index) => ({
-      name: item.title, chapterId: origin + item.url, index, isVolume: item.isVolume,
+      name: item.title, chapterId: origin + item.url + "?k=" + editKey, index, isVolume: item.isVolume,
       isPay: false, isVip: false, tag: ""
     })));
   };

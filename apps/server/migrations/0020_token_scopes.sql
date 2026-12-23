@@ -1,0 +1,1 @@
+ALTER TABLE `access_tokens` ADD `scopes` text DEFAULT '["progress"]' NOT NULL;

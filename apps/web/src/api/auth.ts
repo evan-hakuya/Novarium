@@ -1,7 +1,11 @@
+import type { TokenScope } from "./tokens";
+
 export interface Session {
   authenticated: boolean;
   // 服务端是否设置了 OWNER_PASSWORD。
   configured: boolean;
+  /** 从阅读客户端打开网页换来的会话才有：访问令牌的权限（ADR 0016）。所有者会话没有这一项。 */
+  scopes?: TokenScope[];
 }
 
 export const sessionQueryKey = ["auth", "session"] as const;

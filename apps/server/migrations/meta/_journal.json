@@ -141,6 +141,13 @@
       "when": 1798013163432,
       "tag": "0019_reading_log",
       "breakpoints": true
+    },
+    {
+      "idx": 20,
+      "version": "6",
+      "when": 1798022180900,
+      "tag": "0020_token_scopes",
+      "breakpoints": true
     }
   ]
 }
