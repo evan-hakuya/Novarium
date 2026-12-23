@@ -501,8 +501,12 @@ describe("书源", () => {
     saved["阅读"] = "在读";
     expect((await finds()).find((e) => e.title === "阅读")).toMatchObject({ default: "在读", chars: ["全部", "未读", "在读", "读完"] });
     expect(await open("筛选结果")).toEqual(["长路"]);
+    const resultUrl = async () => (await finds()).find((e) => e.title === "筛选结果")!.url;
+    const urlBefore = await resultUrl();
     saved["阅读"] = "读完";
     expect(await open("筛选结果")).toEqual([]);
+    // App 按地址缓存列表，换了条件地址必须跟着变
+    expect(await resultUrl()).not.toBe(urlBefore);
     // 取入口失败：提示放在第一组，书库的快捷入口还在；恢复后回到正常入口
     offline = true;
     const failed = await finds();
