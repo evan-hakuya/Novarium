@@ -19,6 +19,20 @@ export interface ChapterItem {
   notice: boolean;
 }
 
+/** 局域网 HTTP 没有异步剪贴板时用浏览器复制命令。自己写入文字：触屏上点按钮时选区可能已被清掉，命令仍会返回成功。 */
+function copyByCommand(text: string): boolean {
+  let written = false;
+  const onCopy = (e: ClipboardEvent) => {
+    e.preventDefault();
+    e.clipboardData?.setData("text/plain", text);
+    written = !!e.clipboardData;
+  };
+  document.addEventListener("copy", onCopy);
+  const ok = document.execCommand("copy");
+  document.removeEventListener("copy", onCopy);
+  return ok && written;
+}
+
 /** 正文区域自己滚动（宽屏两栏）；窄屏一栏时由页面滚动。 */
 const scrollsItself = (el: Element) => getComputedStyle(el).overflowY === "auto";
 
@@ -1130,17 +1144,15 @@ function EditableText({
             size="xs"
             variant="ghost"
             className="pointer-coarse:h-11"
-            onClick={() =>
-              void navigator.clipboard?.writeText(selection.text).then(
-                () => {
-                  clearTimeout(copiedTimer.current);
-                  setCopied(true);
-                  copiedTimer.current = window.setTimeout(() => setCopied(false), 1500);
-                },
-                // 复制失败（如没有剪贴板权限）时不显示「已复制」。
-                () => setCopied(false),
-              )
-            }
+            onClick={async () => {
+              const ok = navigator.clipboard
+                ? await navigator.clipboard.writeText(selection.text).then(() => true, () => false)
+                : copyByCommand(selection.text);
+              // 复制失败（如没有剪贴板权限）时不显示「已复制」。
+              clearTimeout(copiedTimer.current);
+              setCopied(ok);
+              if (ok) copiedTimer.current = window.setTimeout(() => setCopied(false), 1500);
+            }}
           >
             {copied ? "已复制" : "复制"}
           </Button>

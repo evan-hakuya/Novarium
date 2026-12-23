@@ -2650,6 +2650,7 @@ test("restores unsaved edits after a reload, clears them on import, and confirms
   // 模拟局域网 HTTP（#379）：缺少安全上下文接口时，仍能读取原生 SHA-256 写下的草稿并完成导入。
   await page.addInitScript(() => {
     Object.defineProperties(crypto, { subtle: { value: undefined }, randomUUID: { value: undefined } });
+    Object.defineProperty(navigator, "clipboard", { value: undefined });
   });
   // 刷新后再选同一份原稿：提示恢复，恢复后修改回来。
   page.on("dialog", (d) => void d.accept());
@@ -2663,8 +2664,35 @@ test("restores unsaved edits after a reload, clears them on import, and confirms
   await expect(offer).toHaveCount(0);
   await expect(page.getByRole("button", { name: "修改记录 (1)" })).toBeVisible({ timeout: 30_000 });
 
-  // 超过 50 处的全部替换先确认，写明处数与章数；取消就不替换。
   await editToggle(page).click();
+  // 没有异步剪贴板时，选中文字的「复制」改用浏览器复制命令（#422）；失败时不显示「已复制」。
+  const row = page.locator("article [data-line]").first();
+  const rowText = await row.innerText();
+  await row.evaluate((el) => document.getSelection()!.selectAllChildren(el));
+  const copy = page.getByRole("toolbar", { name: "选中的文字" }).getByRole("button", { name: /复制$/ });
+  await page.evaluate(() => (document.execCommand = () => false));
+  await copy.click();
+  await expect(copy).toHaveText("复制");
+  await page.evaluate(() => delete (document as Partial<Document>).execCommand);
+  await copy.click();
+  await expect(copy).toHaveText("已复制");
+  const searchBox = page.getByRole("searchbox", { name: "搜索章节标题和正文" });
+  await searchBox.press("ControlOrMeta+v");
+  await expect(searchBox).toHaveValue(rowText);
+  // 点过工具条后的 400 毫秒内不理会选区变化，等它收起再选下一段。
+  await expect(copy).toHaveCount(0);
+  // 触屏上点按钮时选区可能先被清掉：仍然复制原来选中的文字。
+  const next = page.locator("article [data-line]").nth(1);
+  const nextText = await next.innerText();
+  expect(nextText).not.toBe(rowText);
+  await next.evaluate((el) => document.getSelection()!.selectAllChildren(el));
+  await page.evaluate(() => document.addEventListener("click", () => document.getSelection()!.removeAllRanges(), { capture: true, once: true }));
+  await copy.click();
+  await searchBox.fill("");
+  await searchBox.press("ControlOrMeta+v");
+  await expect(searchBox).toHaveValue(nextText);
+
+  // 超过 50 处的全部替换先确认，写明处数与章数；取消就不替换。
   await page.getByRole("searchbox", { name: "搜索章节标题和正文" }).fill("走了");
   await page.getByRole("searchbox", { name: "搜索章节标题和正文" }).press("Enter");
   await page.getByRole("textbox", { name: "替换为" }).fill("跑了");
