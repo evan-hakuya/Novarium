@@ -492,6 +492,10 @@ describe("书源", () => {
     saved["标签"] = "没有这个标签";
     expect((await finds()).find((e) => e.title === "标签")!.default).toBe("全部");
     expect(await open("筛选结果")).toHaveLength(3);
+    await app.deps.db.insert(schema.readingProgress).values({ bookId: id, status: "reading", ord: 0, title: "第一章", readAt: new Date() });
+    saved["阅读"] = "在读";
+    expect((await finds()).find((e) => e.title === "阅读")).toMatchObject({ default: "在读", chars: ["全部", "未读", "在读"] });
+    expect(await open("筛选结果")).toEqual(["长路"]);
     // 取入口失败：提示放在第一组，书库的快捷入口还在；恢复后回到正常入口
     offline = true;
     const failed = await finds();
