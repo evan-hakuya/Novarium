@@ -19,7 +19,7 @@ describe("读取一本书", () => {
   afterEach(() => vi.unstubAllGlobals());
   const record = { book: { id: "a", coverKey: null, originalSize: 3 }, version: { id: "v", textSize: 2 }, chapters: [] };
   const read = (answers: Record<string, () => Response>) => {
-    vi.stubGlobal("fetch", async (path: string) => answers[path.replace("/api/admin/books/a", "")]!());
+    vi.stubGlobal("fetch", async (path: string) => answers[path.replace("/api/admin/books/a", "").replace("?log=1", "")]!());
     return fetchBookFiles("a", signal);
   };
   const ok = { "": () => Response.json(record), "/original": () => new Response("abc"), "/versions/v/text": () => new Response("de") };

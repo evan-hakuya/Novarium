@@ -43,12 +43,13 @@ async function fullBook() {
   await app.deps.db.insert(schema.bookTags).values([{ bookId: ID, tag: "公路" }, { bookId: ID, tag: "治愈" }]);
   await app.deps.db.insert(schema.bookScrapeSources).values({ bookId: ID, source: "tuishujun", ref: "9", url: "", scrapedAt: at });
   await app.deps.db.insert(schema.readingProgress).values({ bookId: ID, status: "reading", ord: 2, title: "第二章", readAt: at });
+  await app.deps.db.insert(schema.readingLog).values([{ bookId: ID, hour: 490_000, ord: 0, title: "第一章" }, { bookId: ID, hour: 490_001, ord: 2, title: "第二章", finished: true }]);
   await app.deps.storage.put(`books/${ID}/original`, new TextEncoder().encode("原稿内容"));
   expect((await call(app, `/books/${ID}/cover`, { method: "PUT", bytes: PNG })).status).toBe(201);
   await app.deps.db.update(schema.books).set({ updatedAt: at });
 }
 
-const readRecord = async (from: App, id = ID) => (await (await call(from, `/books/${id}`)).json()) as { book: Record<string, unknown>; version: { id: string }; chapters: unknown[] };
+const readRecord = async (from: App, id = ID) => (await (await call(from, `/books/${id}?log=1`)).json()) as { readingLog: unknown[]; book: Record<string, unknown>; version: { id: string }; chapters: unknown[] };
 /** 把一本书的文件传到另一个书库，返回可以提交的内容。 */
 async function upload(from: App, to: App) {
   const record = await readRecord(from);
@@ -72,6 +73,7 @@ describe("备份与恢复", () => {
     expect(comparable(restored)).toEqual({ ...comparable(body.record), book: { ...comparable(body.record).book, originalSize: 12 } });
     expect(restored.book.coverType).toBe("image/png");
     expect(restored.version.id).toBe(VERSION);
+    expect(restored.readingLog).toEqual([{ hour: 490_000, order: 0, title: "第一章", finished: false }, { hour: 490_001, order: 2, title: "第二章", finished: true }]);
     const read = async (from: App, path: string) => {
       const res = await call(from, `/books/${ID}${path}`);
       expect(res.status).toBe(200);
@@ -81,6 +83,16 @@ describe("备份与恢复", () => {
     expect(await read(target, `/versions/${VERSION}/text`)).toEqual(await read(app, `/versions/${body.record.version.id}/text`));
     // 文件都已被书引用，定时清理不会删掉它们。
     expect(await target.deps.db.select().from(schema.pendingUploads)).toEqual([]);
+  });
+
+  it("备份里无效的阅读记录丢弃，不挡住这本书", async () => {
+    await fullBook();
+    const target = createTestApp();
+    const body = await upload(app, target);
+    const good = { hour: 5, order: 1, title: "请假", finished: false };
+    const readingLog = [good, good, null, { ...good, hour: -1 }, { ...good, hour: 9e12 }, { ...good, order: "1" }, { ...good, title: 3 }];
+    expect((await call(target, "/books/restore", { method: "POST", json: { ...body, record: { ...body.record, readingLog } } })).status).toBe(201);
+    expect((await readRecord(target)).readingLog).toEqual([good]);
   });
 
   it("已在书库中的书不能覆盖", async () => {

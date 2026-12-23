@@ -4,7 +4,7 @@ import type { BackupBook, BackupManifest, BookFiles } from "@/api/backup";
 
 // 备份文件（ADR 0012）：
 //   novarium.json                    清单与默认整理选项
-//   books/<书 ID>/book.json          书目信息、版本与章节索引（GET /api/admin/books/:id 的返回）
+//   books/<书 ID>/book.json          书目信息、版本与章节索引（GET /api/admin/books/:id?log=1 的返回）
 //   books/<书 ID>/original|text|cover 原稿、正文、封面（没有封面时没有这一项）
 const MANIFEST = "novarium.json";
 const VERSION = 1;

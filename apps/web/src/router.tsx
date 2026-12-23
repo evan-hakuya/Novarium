@@ -22,6 +22,7 @@ import { ImportPage } from "./pages/import";
 import { LoginPage } from "./pages/login";
 import { ReprocessPage } from "./pages/reprocess";
 import { SettingsPage } from "./pages/settings";
+import { StatsPage } from "./pages/stats";
 import { TokensPage } from "./pages/tokens";
 import { TrashPage } from "./pages/trash";
 
@@ -96,6 +97,9 @@ function OwnerLayout() {
             <Link to="/" activeOptions={{ exact: true }} activeProps={{ className: "text-foreground" }}>
               书库
             </Link>
+            <Link to="/stats" activeProps={{ className: "text-foreground" }}>
+              统计
+            </Link>
             <Link to="/tokens" activeProps={{ className: "text-foreground" }}>
               访问令牌
             </Link>
@@ -154,6 +158,12 @@ const reprocessRoute = createRoute({
   validateSearch: (search: Record<string, unknown>): { edit?: boolean } => (search.edit === true || search.edit === "1" ? { edit: true } : {}),
 });
 
+const statsRoute = createRoute({
+  getParentRoute: () => ownerRoute,
+  path: "/stats",
+  component: StatsPage,
+});
+
 const tokensRoute = createRoute({
   getParentRoute: () => ownerRoute,
   path: "/tokens",
@@ -176,7 +186,7 @@ export function createAppRouter(queryClient: QueryClient) {
   return createRouter({
     routeTree: rootRoute.addChildren([
       loginRoute,
-      ownerRoute.addChildren([booksRoute, importRoute, bookRoute, reprocessRoute, tokensRoute, settingsRoute, trashRoute]),
+      ownerRoute.addChildren([booksRoute, importRoute, bookRoute, reprocessRoute, statsRoute, tokensRoute, settingsRoute, trashRoute]),
     ]),
     context: { queryClient },
   });
