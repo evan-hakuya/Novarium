@@ -20,6 +20,7 @@ import { BookMetadataPanel } from "@/components/book-metadata";
 import { Notice } from "@/components/notice";
 import { ItemText } from "@/components/number-review-panel";
 import { RollbackButton } from "@/components/previous-version";
+import { ReadingCard } from "@/components/reading-progress";
 import { STEPS } from "@/components/process-options-form";
 import { Button, buttonVariants } from "@/components/ui/button";
 import { createEpub } from "@/lib/epub-export";
@@ -150,6 +151,7 @@ function BookDetail({ bookId, data }: { bookId: string; data: BookDetailData }) 
           </>
         }
       />
+      <ReadingCard bookId={bookId} reading={data.reading} count={chapters.length} />
       <NumberNotice
         bookId={bookId}
         items={advisory}

@@ -127,6 +127,13 @@
       "when": 1797923003102,
       "tag": "0017_recycle_bin",
       "breakpoints": true
+    },
+    {
+      "idx": 18,
+      "version": "6",
+      "when": 1797989519047,
+      "tag": "0018_reading_progress",
+      "breakpoints": true
     }
   ]
 }

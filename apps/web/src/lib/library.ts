@@ -2,10 +2,11 @@ import type { BookSummary } from "@/api/books";
 import { facetText, platformName, refPlatform, statusText } from "@/api/scrape";
 
 /** 书库列表的排序方式。 */
-export type LibrarySort = "updated" | "title" | "health";
+export type LibrarySort = "updated" | "read" | "title" | "health";
 
 export const LIBRARY_SORTS: { value: LibrarySort; label: string }[] = [
   { value: "updated", label: "最近更新" },
+  { value: "read", label: "最近阅读" },
   { value: "title", label: "书名" },
   { value: "health", label: "整理健康度" },
 ];
@@ -51,16 +52,21 @@ export const hasHealthIssues = (book: Pick<BookSummary, "chapterCount" | "health
 
 const byUpdated = (a: Pick<BookSummary, "updatedAt">, b: Pick<BookSummary, "updatedAt">) => b.updatedAt.localeCompare(a.updatedAt);
 
-/** 排序；同级的按最近更新排在前。 */
-export function sortBooks<T extends Pick<BookSummary, "title" | "updatedAt" | "chapterCount" | "health">>(books: readonly T[], sort: LibrarySort): T[] {
+/** 排序；同级的按最近更新排在前。没有阅读时间的书在「最近阅读」里排最后。 */
+export function sortBooks<T extends Pick<BookSummary, "title" | "updatedAt" | "chapterCount" | "health" | "reading">>(books: readonly T[], sort: LibrarySort): T[] {
   const list = [...books];
+  if (sort === "read") return list.sort((a, b) => (b.reading?.readAt ?? "").localeCompare(a.reading?.readAt ?? "") || byUpdated(a, b));
   if (sort === "title") return list.sort((a, b) => a.title.localeCompare(b.title, "zh-CN") || byUpdated(a, b));
   if (sort === "health") return list.sort((a, b) => healthRank(a) - healthRank(b) || byUpdated(a, b));
   return list.sort(byUpdated);
 }
 
-/** 书库筛选面板的分组：整理异常，以及刮削的字段与标签。 */
+/** 阅读状态（GLOSSARY「阅读状态」）。 */
+export const readingText = (reading: BookSummary["reading"]) => (!reading ? "未读" : reading.status === "finished" ? "读完" : "在读");
+
+/** 书库筛选面板的分组：阅读状态、整理异常，以及刮削的字段与标签。 */
 export const FILTER_GROUPS = [
+  { key: "reading", label: "阅读" },
   { key: "health", label: "整理" },
   { key: "genre", label: "分类" },
   { key: "status", label: "连载状态" },
@@ -71,16 +77,17 @@ export const FILTER_GROUPS = [
 
 export type FilterGroup = (typeof FILTER_GROUPS)[number]["key"];
 /** 这些组的值按固定顺序列出，其余组按书数排。 */
-const FIXED_ORDER: Partial<Record<FilterGroup, readonly string[]>> = { health: ["有异常", "正常"], status: ["连载", "完结"] };
+const FIXED_ORDER: Partial<Record<FilterGroup, readonly string[]>> = { reading: ["未读", "在读", "读完"], health: ["有异常", "正常"], status: ["连载", "完结"] };
 /** 每组选中的值；没有的组或空数组表示这一组不筛选。 */
 export type LibraryFilters = Partial<Record<FilterGroup, string[]>>;
 
-type FilterFields = Pick<BookSummary, "chapterCount" | "health" | "genre" | "subgenre" | "serialStatus" | "scrapeRef" | "facets" | "tags">;
+type FilterFields = Pick<BookSummary, "reading" | "chapterCount" | "health" | "genre" | "subgenre" | "serialStatus" | "scrapeRef" | "facets" | "tags">;
 
 /** 一本书在每组里的取值（显示用的文字）。整理按 hasHealthIssues 取「有异常」或「正常」；分类同时含子分类；读者取平台标记 audience（男频、女频）。 */
 export function filterValues(book: FilterFields): Record<FilterGroup, string[]> {
   const present = (items: (string | null | undefined)[]) => items.filter((v): v is string => !!v);
   return {
+    reading: [readingText(book.reading)],
     health: [hasHealthIssues(book) ? "有异常" : "正常"],
     genre: present([book.genre, book.subgenre]),
     status: present([book.serialStatus && statusText[book.serialStatus]]),

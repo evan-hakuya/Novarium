@@ -10,6 +10,7 @@ import { readEpubEntry } from "./epub-image";
 import { exploreOptions, exploreQuery, legadoExploreKinds, legadoExploreUrl } from "./explore";
 import { serveCover } from "./metadata";
 import { NOTE_LOGIN_UI, noteContentRule, notesForQysg, notesForSource } from "./notes";
+import { recordReading } from "./reading";
 import { currentOriginalKey, isUuid } from "./storage/keys";
 import { publicOrigin } from "./tokens";
 
@@ -38,6 +39,40 @@ export const IMAGE_BASE = "/api/images";
 const SEARCH_PAGE_SIZE = 20;
 
 const bookUrl = (id: string) => `${SOURCE_BASE}/books/${id}`;
+
+/** 目录：每卷第一章前插入一个卷条目，它的 order 是这一章的。书不存在时为空。 */
+async function tocEntries(db: AppDeps["db"], bookId: string) {
+  // 一条语句按当前版本取目录，切换版本时不会读到新旧混合的目录。
+  const list = await db
+    .select({ order: chapters.ord, title: chapters.title, volume: chapters.volume })
+    .from(chapters)
+    .innerJoin(books, eq(books.currentVersionId, chapters.versionId))
+    .where(eq(books.id, bookId))
+    .orderBy(chapters.ord);
+  const toc: { title: string; order: number; isVolume: boolean }[] = [];
+  let currentVolume: string | null = null;
+  for (const { order, title, volume } of list) {
+    if (volume && volume !== currentVolume) toc.push({ title: volume, order, isVolume: true });
+    currentVolume = volume;
+    toc.push({ title, order, isVolume: false });
+  }
+  return toc;
+}
+
+/**
+ * 阅读保存阅读位置时上报章节（ADR 0015）。只有支持书源回调的版本会执行；返回 false 表示不接管客户端自己的行为。
+ * 章节地址形如 …/books/{书 ID}/chapters/{order}，卷条目是 …/volumes/{order}。
+ */
+const progressCallback = (origin: string, token: string) => `(function () {
+  if (String(event) !== 'saveRead') return false;
+  try {
+    var m = /\\/books\\/([\\w-]+)\\/(chapters|volumes)\\/(\\d+)/.exec(String(chapter.url));
+    if (m) java.post(${JSON.stringify(origin + SOURCE_BASE)} + '/books/' + m[1] + '/progress',
+      JSON.stringify({ order: Number(m[3]), title: m[2] === 'chapters' ? String(chapter.title) : '' }),
+      { 'Content-Type': 'application/json', 'Authorization': ${JSON.stringify(`Bearer ${token}`)} });
+  } catch (e) { java.log('归藏阅读进度没有上报：' + e); }
+  return false;
+})()`;
 
 /**
  * 为一个访问令牌生成 Legado 书源。访问令牌放在 `header` 中，
@@ -98,7 +133,9 @@ export function buildBookSource({
     },
     ruleContent: {
       content: noteContentRule(origin),
+      callBackJs: progressCallback(origin, token),
     },
+    eventListener: true,
     // 「登录」界面只用来选注脚样式（#366）
     loginUi: NOTE_LOGIN_UI,
     loginUrl: "function login() { java.toast('已保存注脚样式，刷新本章后生效') }",
@@ -257,26 +294,30 @@ export function createSourceRoutes() {
   app.get("/books/:bookId/toc", async (c) => {
     const { db } = c.get("deps");
     const bookId = c.req.param("bookId");
-    // 一条语句按当前版本取目录，切换版本时不会读到新旧混合的目录。
-    const list = await db
-      .select({ order: chapters.ord, title: chapters.title, volume: chapters.volume })
-      .from(chapters)
-      .innerJoin(books, eq(books.currentVersionId, chapters.versionId))
-      .where(eq(books.id, bookId))
-      .orderBy(chapters.ord);
-    if (list.length === 0) return c.json({ error: "not_found" }, 404);
-    // 每卷第一章前插入一个卷条目，Legado 显示为卷标题。
-    // 卷条目也给出各不相同的链接：客户端按链接去重，不支持 isVolume 的客户端（如 reader）会把卷当作空章节显示。
-    const toc: { title: string; url: string; isVolume: boolean }[] = [];
-    let currentVolume: string | null = null;
-    for (const ch of list) {
-      if (ch.volume && ch.volume !== currentVolume) {
-        toc.push({ title: ch.volume, url: `${bookUrl(bookId)}/volumes/${ch.order}`, isVolume: true });
-      }
-      currentVolume = ch.volume;
-      toc.push({ title: ch.title, url: `${bookUrl(bookId)}/chapters/${ch.order}`, isVolume: false });
-    }
+    const entries = await tocEntries(db, bookId);
+    if (entries.length === 0) return c.json({ error: "not_found" }, 404);
+    // Legado 把卷条目显示为卷标题。卷条目也给出各不相同的链接：客户端按链接去重，不支持 isVolume 的客户端（如 reader）会把卷当作空章节显示。
+    const toc = entries.map(({ title, order, isVolume }) => ({ title, url: `${bookUrl(bookId)}/${isVolume ? "volumes" : "chapters"}/${order}`, isVolume }));
     return c.json({ chapters: toc });
+  });
+
+  // 阅读进度（ADR 0015）。阅读给出章节的 order；轻悦时光没有章节地址，只给目录里的序号 index（卷条目也算）。
+  app.post("/books/:bookId/progress", async (c) => {
+    const { db } = c.get("deps");
+    const bookId = c.req.param("bookId");
+    const body = (await c.req.json().catch(() => null)) as { order?: unknown; index?: unknown; title?: unknown } | null;
+    const position = body?.order ?? body?.index;
+    if (!Number.isSafeInteger(position) || (position as number) < 0) return c.json({ error: "invalid_body" }, 400);
+    let order = position as number;
+    let title = typeof body!.title === "string" ? body!.title.trim() : "";
+    if (body!.order === undefined) {
+      const toc = await tocEntries(db, bookId);
+      const entry = toc[order];
+      // 超出目录时用一个不存在的 order，由 recordReading 按标题找。
+      order = entry?.order ?? toc.length;
+      if (entry?.isVolume && entry.title === title) title = "";
+    }
+    return (await recordReading(c.get("deps"), bookId, order, title)) ? c.json({ ok: true }) : c.json({ error: "not_found" }, 404);
   });
 
   // 卷条目没有正文。只有不支持 isVolume 的客户端会请求这里。

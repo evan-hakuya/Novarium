@@ -5,6 +5,16 @@ import type { Facet, ScrapeSourceId } from "./scrape";
 /** 单个上传文件的上限，与服务端一致。 */
 export const MAX_UPLOAD_BYTES = 100 * 1024 * 1024;
 
+/** 阅读进度（GLOSSARY「阅读进度」），由阅读客户端上报；没有记录（未读）时是 null。 */
+export interface Reading {
+  status: "reading" | "finished";
+  /** 最后读到的章节在当前版本中的序号与标题。 */
+  order: number;
+  title: string;
+  /** 最近阅读时间；只手动标过读完时为 null。 */
+  readAt: string | null;
+}
+
 export interface BookSummary {
   id: string;
   title: string;
@@ -30,6 +40,7 @@ export interface BookSummary {
   scrapeRef: string | null;
   facets: Facet[] | null;
   tags: string[];
+  reading: Reading | null;
 }
 
 /** 首发日期。date 为 YYYY-MM-DD、YYYY-MM 或 YYYY；precision 现在为 day、month 或 year，刮削源以后可能增加新值；estimated 表示是估算。 */
@@ -108,6 +119,7 @@ export interface BookDetail {
   /** 当前版本。options 是生成它的整理选项。 */
   version: { id: string; options: ProcessOptions; textSize: number; createdAt: string };
   chapters: { order: number; title: string; number: number | null; byteOffset: number; byteLength: number; volume: string | null; notice: boolean }[];
+  reading: Reading | null;
 }
 
 export interface ChapterContent {
@@ -172,6 +184,14 @@ export const updateBook = (id: string, metadata: BookMetadata) =>
     method: "PATCH",
     headers: { "content-type": "application/json" },
     body: JSON.stringify(metadata),
+  });
+
+/** 手动标为读完或未读。 */
+export const markReading = (id: string, status: "finished" | "unread") =>
+  request<{ ok: true }>(`/api/admin/books/${id}/reading`, {
+    method: "PUT",
+    headers: { "content-type": "application/json" },
+    body: JSON.stringify({ status }),
   });
 
 export const uploadCover = (id: string, file: File) =>

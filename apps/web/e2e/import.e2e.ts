@@ -2903,3 +2903,51 @@ test("rolls back to the previous version and forward again (#398)", async ({ pag
   await expect(page.getByRole("alert")).toContainText("这本书刚在别的页面改过，没有保存");
   await page.request.delete(`/api/admin/books/${id}`);
 });
+
+test("reading progress reported by a client shows in the library and on the book page (#406)", async ({ page }) => {
+  await login(page);
+  const { options } = await (await page.request.get("/api/admin/settings/process-options")).json();
+  const ids = [crypto.randomUUID(), crypto.randomUUID()];
+  for (const [i, id] of ids.entries()) {
+    const versionId = crypto.randomUUID();
+    await page.request.put(`/api/admin/books/${id}/original`, { data: Buffer.from("原稿") });
+    await page.request.put(`/api/admin/books/${id}/versions/${versionId}/text`, { data: Buffer.from("正文".repeat(4)) });
+    const chapters = Array.from({ length: 4 }, (_, order) => ({ order, title: `第${order + 1}章 标题`, number: order + 1, byteOffset: order * 6, byteLength: 6 }));
+    const data = { id, versionId, title: `进度测试${i + 1}`, originalName: "a.txt", options, chapters };
+    expect((await page.request.post("/api/admin/books", { data })).status()).toBe(201);
+  }
+  const created = await (await page.request.post("/api/admin/tokens", { data: { name: "进度测试" } })).json();
+  const report = (order: number) =>
+    page.request.post(`/api/source/books/${ids[0]}/progress`, { headers: JSON.parse(created.bookSource.header), data: { order, title: `第${order + 1}章 标题` } });
+  expect((await report(1)).status()).toBe(200);
+
+  await page.goto("/");
+  await page.getByRole("searchbox", { name: "搜索书库" }).fill("进度测试");
+  const row = page.getByRole("listitem").filter({ hasText: "进度测试1" });
+  const progress = row.getByText("在读 · 第 2 / 4 章").filter({ visible: true });
+  await expect(progress).toHaveCount(1);
+  await expect(page.getByRole("listitem").filter({ hasText: "进度测试2" })).not.toContainText("未读");
+  const titles = page.getByRole("listitem").getByText(/^进度测试\d$/).and(page.locator("p > span"));
+  await expect(titles).toHaveText(["进度测试2", "进度测试1"]);
+  await page.getByRole("button", { name: "最近阅读" }).click();
+  await expect(titles).toHaveText(["进度测试1", "进度测试2"]);
+  await page.getByRole("button", { name: /^筛选/ }).click();
+  await page.getByRole("group", { name: "阅读", exact: true }).getByRole("button", { name: "未读" }).click();
+  await expect(titles).toHaveText(["进度测试2"]);
+  await page.getByRole("button", { name: "清除", exact: true }).click();
+  await page.setViewportSize({ width: 390, height: 844 });
+  await expect(progress).toHaveCount(1);
+
+  await row.getByRole("link").click();
+  const card = page.getByRole("region", { name: "阅读进度" });
+  await expect(card).toContainText("读到「第2章 标题」");
+  await card.getByRole("button", { name: "标为读完" }).click();
+  await expect(card).toContainText("读完");
+  await expect(card.getByRole("button", { name: "标为读完" })).toHaveCount(0);
+  await card.getByRole("button", { name: "标为未读" }).click();
+  await expect(card).toContainText("未读");
+  await expect(card.getByRole("button", { name: "标为未读" })).toHaveCount(0);
+
+  for (const id of ids) await page.request.delete(`/api/admin/books/${id}`);
+  await page.request.delete(`/api/admin/tokens/${created.token.id}`);
+});
