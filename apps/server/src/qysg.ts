@@ -61,10 +61,12 @@ export function qysgHtml(origin: string, token: string) {
         action: "window.flutter_inappwebview.callHandler('refreshExplore')", width: 1
       };
     }));
+    // App 按地址缓存列表：把选中的值写进地址，换了条件才会重新取。条件本身由 find() 读 cache。
+    const chosen = encodeURIComponent(selects.map(s => s.default).join());
     return JSON.stringify([
       ...library,
       ...(common.length ? [group("常用标签"), ...common.map(tag => link(tag, "tag=" + encodeURIComponent(tag), 0))] : []),
-      link("筛选结果", "filter=1", 3), ...selects
+      link("筛选结果", "filter=1&chosen=" + chosen, 3), ...selects
     ]);
   };
   window.find = async (url, page) => {

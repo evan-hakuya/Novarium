@@ -230,15 +230,17 @@ describe("书源", () => {
       return { client, entries, open };
     }
 
-    it("入口是快捷入口、筛选下拉框与常用标签；只有一个值的筛选项不列出", async () => {
+    it("入口是快捷入口、筛选下拉框与常用标签；固定选项没有书时是空列表", async () => {
       const { client, entries, open } = await library();
       expect(entries.map((e) => [e.title, e.chars])).toEqual([
         ["最近导入", undefined],
         ["字数最多", undefined],
         ["随便看看", undefined],
+        ["阅读", ["全部", "未读", "在读", "读完"]],
         ["分类", ["全部", "都市", "玄幻"]],
         ["标签", ["全部", "短篇", "公路", "试读 & 样章"]],
         ["字数", ["全部", "100 万以下", "100–200 万", "200 万以上"]],
+        ["连载状态", ["全部", "连载", "完结"]],
         ["排序", ["最新", "字数", "书名"]],
         ["查看筛选结果", undefined],
         ["短篇", undefined],
@@ -250,12 +252,13 @@ describe("书源", () => {
       expect(await open("随便看看", 2)).toEqual([]);
       expect(await open("短篇")).toEqual(["100%_纯净", "归藏试读"]);
 
+      const filter = async (infoMap: Record<string, string>) => (await client.explore(entries.find((e) => e.title === "查看筛选结果")!.url, 1, infoMap)).map((b) => b.name);
+      expect(await filter({ 连载状态: "连载" })).toEqual([]);
       await set(C, { serialStatus: "ongoing" });
-      const updated = await client.exploreEntries();
-      expect(updated.find((e) => e.title === "连载状态")!.chars).toEqual(["全部", "连载", "完结"]);
-      const byStatus = async (status: string) => (await client.explore(updated.find((e) => e.title === "查看筛选结果")!.url, 1, { 连载状态: status })).map((b) => b.name);
-      expect(await byStatus("连载")).toEqual(["长路"]);
-      expect(await byStatus("完结")).toEqual(["100%_纯净", "归藏试读"]);
+      expect(await filter({ 连载状态: "连载" })).toEqual(["长路"]);
+      expect(await filter({ 连载状态: "完结" })).toEqual(["100%_纯净", "归藏试读"]);
+      await set(B, { sourceWordCount: null });
+      expect(await filter({ 字数: "100 万以下" })).toEqual([]);
     });
 
     it("筛选条件同时满足；书库里没有的值被忽略；没有 infoMap 的客户端列出全部", async () => {
@@ -271,24 +274,24 @@ describe("书源", () => {
       expect(await filter(null)).toHaveLength(3);
     });
 
-    it("按阅读状态筛选：能与其他条件组合；全部未读时不列出", async () => {
+    it("按阅读状态筛选：能与其他条件组合；三种状态总是列出，没有书就是空列表", async () => {
       const { client, entries } = await library();
-      expect(entries.some((e) => e.title === "阅读")).toBe(false);
+      const chars = ["全部", "未读", "在读", "读完"];
+      expect(entries.find((e) => e.chars)).toMatchObject({ title: "阅读", chars });
       await app.deps.db.insert(schema.readingProgress).values({ bookId: A, status: "reading", ord: 0, title: "第一章 开端", readAt: new Date() });
       const updated = await client.exploreEntries();
-      expect(updated.find((e) => e.chars)).toMatchObject({ title: "阅读", chars: ["全部", "未读", "在读"] });
+      expect(updated.find((e) => e.chars)).toMatchObject({ title: "阅读", chars });
       const filter = async (infoMap: Record<string, string>) => (await client.explore(updated.find((e) => e.title === "查看筛选结果")!.url, 1, infoMap)).map((b) => b.name);
       expect(await filter({ 阅读: "在读" })).toEqual(["归藏试读"]);
       expect(await filter({ 阅读: "未读" })).toEqual(["长路", "100%_纯净"]);
       expect(await filter({ 阅读: "未读", 分类: "都市" })).toEqual(["长路"]);
       expect(await filter({ 阅读: "未读", 排序: "书名" })).toEqual(["100%_纯净", "长路"]);
-      // App 存着书库里已经没有的值：不筛选
-      expect(await filter({ 阅读: "读完" })).toHaveLength(3);
+      expect(await filter({ 阅读: "读完" })).toEqual([]);
       await app.deps.db.update(schema.readingProgress).set({ status: "finished" });
       expect(await filter({ 阅读: "读完" })).toEqual(["归藏试读"]);
     });
 
-    it("取入口失败时没有入口，不把报错当成入口；空书库只有排序可选；旧书源的标签地址照样可用", async () => {
+    it("取入口失败时没有入口，不把报错当成入口；空书库也列出全部下拉框；旧书源的标签地址照样可用", async () => {
       const { client } = await library();
       expect(await client.exploreEntries("java.net.ConnectException: failed")).toEqual([]);
       expect(await client.exploreEntries('{"error":"unauthorized"}')).toEqual([]);
@@ -298,7 +301,7 @@ describe("书源", () => {
 
       app = createTestApp();
       const empty = legadoClient((await createToken("空")).bookSource, app.fetchApi);
-      expect((await empty.exploreEntries()).map((e) => e.title)).toEqual(["最近导入", "字数最多", "随便看看", "排序", "查看筛选结果"]);
+      expect((await empty.exploreEntries()).map((e) => e.title)).toEqual(["最近导入", "字数最多", "随便看看", "阅读", "分类", "标签", "字数", "连载状态", "排序", "查看筛选结果"]);
     });
 
     it("搜索和发现每页 20 本，创建时间相同时按书 ID 排序", async () => {
@@ -487,15 +490,23 @@ describe("书源", () => {
     expect((await finds()).slice(4, 6)).toMatchObject([{ title: "常用标签", url: "", width: 3 }, { title: tag, type: 0 }]);
     saved["标签"] = "短篇";
     saved["排序"] = "书名";
-    expect((await finds()).filter((e) => e.type === 2).map((e) => [e.title, e.default])).toEqual([["标签", "短篇"], ["排序", "书名"]]);
+    expect((await finds()).filter((e) => e.type === 2).map((e) => [e.title, e.default])).toEqual([
+      ["阅读", "全部"], ["分类", "全部"], ["标签", "短篇"], ["字数", "全部"], ["连载状态", "全部"], ["排序", "书名"],
+    ]);
     expect(await open("筛选结果")).toEqual(["归藏试读"]);
     saved["标签"] = "没有这个标签";
     expect((await finds()).find((e) => e.title === "标签")!.default).toBe("全部");
     expect(await open("筛选结果")).toHaveLength(3);
     await app.deps.db.insert(schema.readingProgress).values({ bookId: id, status: "reading", ord: 0, title: "第一章", readAt: new Date() });
     saved["阅读"] = "在读";
-    expect((await finds()).find((e) => e.title === "阅读")).toMatchObject({ default: "在读", chars: ["全部", "未读", "在读"] });
+    expect((await finds()).find((e) => e.title === "阅读")).toMatchObject({ default: "在读", chars: ["全部", "未读", "在读", "读完"] });
     expect(await open("筛选结果")).toEqual(["长路"]);
+    const resultUrl = async () => (await finds()).find((e) => e.title === "筛选结果")!.url;
+    const urlBefore = await resultUrl();
+    saved["阅读"] = "读完";
+    expect(await open("筛选结果")).toEqual([]);
+    // App 按地址缓存列表，换了条件地址必须跟着变
+    expect(await resultUrl()).not.toBe(urlBefore);
     // 取入口失败：提示放在第一组，书库的快捷入口还在；恢复后回到正常入口
     offline = true;
     const failed = await finds();
