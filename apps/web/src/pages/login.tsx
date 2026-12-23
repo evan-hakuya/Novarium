@@ -1,6 +1,6 @@
 import { useEffect, useState, type FormEvent } from "react";
 import { useQueryClient } from "@tanstack/react-query";
-import { useNavigate } from "@tanstack/react-router";
+import { getRouteApi, useNavigate } from "@tanstack/react-router";
 import { login, sessionQueryKey, type LoginError } from "@/api/auth";
 import { Button } from "@/components/ui/button";
 import { Card, CardContent, CardDescription, CardHeader } from "@/components/ui/card";
@@ -8,6 +8,8 @@ import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import logoStackedDarkUrl from "@/assets/logo-stacked-dark.svg";
 import logoStackedUrl from "@/assets/logo-stacked.svg";
+
+const route = getRouteApi("/login");
 
 const errorText: Record<Exclude<LoginError, "too_many_attempts">, string> = {
   invalid_password: "密码错误。",
@@ -24,6 +26,7 @@ function formatWait(seconds: number): string {
 export function LoginPage() {
   const queryClient = useQueryClient();
   const navigate = useNavigate();
+  const { to } = route.useSearch();
   const [password, setPassword] = useState("");
   const [error, setError] = useState<Exclude<LoginError, "too_many_attempts"> | null>(null);
   /** 被限制登录时，可以再试的时间（毫秒时间戳）。 */
@@ -59,7 +62,7 @@ export function LoginPage() {
       return;
     }
     await queryClient.invalidateQueries({ queryKey: sessionQueryKey });
-    await navigate({ to: "/" });
+    await navigate({ href: to ?? "/", replace: true });
   }
 
   return (

@@ -70,6 +70,12 @@ function BookDetail({ bookId, data }: { bookId: string; data: BookDetailData }) 
   useEffect(() => {
     clearJustImported(bookId);
   }, [bookId]);
+  const savedText =
+    importedNotice === "savedText"
+      ? "已保存。回到阅读 App 刷新本章，就能看到修改。"
+      : importedNotice === "savedToc"
+        ? "已保存，目录有变化。回到阅读 App 先更新目录，再刷新本章。"
+        : null;
   /** 刚回退到的版本的整理时间，用于提示。 */
   const [rolledBack, setRolledBack] = useState<string | null>(null);
   const scrapeStatus = useQuery({ queryKey: scrapeStatusQueryKey, queryFn: fetchScrapeStatus, staleTime: 60_000, enabled: can("metadata") });
@@ -91,7 +97,12 @@ function BookDetail({ bookId, data }: { bookId: string; data: BookDetailData }) 
           书库
         </Link>
       )}
-      {importedNotice && (
+      {savedText && (
+        <Notice action={<Button size="xs" variant="ghost" className="pointer-coarse:h-11" onClick={() => setImportedNotice(null)}>关闭</Button>}>
+          {savedText}
+        </Notice>
+      )}
+      {importedNotice && !savedText && (
         <div
           role="status"
           className="flex flex-wrap items-center justify-between gap-2 rounded-xl border border-emerald-500/40 bg-emerald-50/50 px-4 py-3 text-sm dark:bg-emerald-950/20"

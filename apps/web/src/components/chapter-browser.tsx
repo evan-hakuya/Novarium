@@ -177,6 +177,8 @@ export function ChapterBrowser({
     // 宽屏正文自己滚动：跳到已选中的章节时 selected 不变，要在这里把正文滚回开头。
     if (desktop) {
       article.scrollTo({ top: 0 });
+      // 打开页面就跳到某一章时，selected 没有变过，列表要在这里滚到这一章。
+      listRef.current?.querySelector(`[data-order="${selected}"]`)?.scrollIntoView({ block: "nearest" });
       rootRef.current?.scrollIntoView({ block: "start" });
     } else article.scrollIntoView({ block: "start" });
     if (revealFocus) headingRef.current?.focus({ preventScroll: true });
@@ -245,6 +247,8 @@ export function ChapterBrowser({
         data-chapter-scroll
         className={cn(
           "relative scroll-mt-4 px-4 pt-4 md:overflow-y-auto md:px-6 md:pt-6 [&:has([data-chapter-footer])>[data-fallback-back]]:hidden",
+          // 手机编辑时停在吸顶小栏下方，标题不被盖住（#425）。
+          rowActions && "max-md:scroll-mt-[var(--phone-edit-bar-h,3.5rem)]",
           !reading && "max-md:hidden",
         )}
       >

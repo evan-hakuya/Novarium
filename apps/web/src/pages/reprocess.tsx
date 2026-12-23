@@ -15,18 +15,22 @@ import { cn } from "@/lib/utils";
 import { Button } from "@/components/ui/button";
 import { ConfirmDialog } from "@/components/ui/dialog";
 import { countPending, reviewNumbers } from "@/lib/number-review";
+import { markJustImported } from "@/lib/import-notice";
 import { orphanCount } from "@/lib/manual-edits";
-import { volumeChange as describeVolumes, volumeNames } from "@/lib/process";
+import { locateChapter, volumeChange as describeVolumes, volumeNames } from "@/lib/process";
 import { useAiReview } from "@/lib/use-ai-review";
 import { useProcessPreview } from "@/lib/use-process-preview";
 
 const route = getRouteApi("/owner/books/$bookId/reprocess");
 const stepText = { original: "上传原稿", text: "上传新版本正文", index: "保存章节索引并切换版本" } as const;
 
+/** 阅读客户端目录里看得到的内容：章节名与卷名。 */
+const tocKey = (chapters: readonly { title: string; volume?: string | null }[]) => JSON.stringify(chapters.map((c) => [c.volume ?? null, c.title]));
+
 // 重新整理：从原稿按新的整理选项生成新版本，保存后切换为当前版本。
 export function ReprocessPage() {
   const { bookId } = route.useParams();
-  const { edit } = route.useSearch();
+  const { edit, chapter } = route.useSearch();
   const queryClient = useQueryClient();
   const navigate = useNavigate();
   const detail = useQuery({ queryKey: ["books", bookId], queryFn: () => fetchBook(bookId) });
@@ -70,7 +74,8 @@ export function ReprocessPage() {
   }
 
   async function onSave() {
-    if (!preview) return;
+    if (!preview || !detail.data) return;
+    const current = detail.data;
     setError(null);
     try {
       await saveNewVersion(
@@ -82,6 +87,7 @@ export function ReprocessPage() {
         original.data?.versionId,
       );
       savedRef.current = true;
+      if (chapter !== undefined) markJustImported(bookId, tocKey(current.chapters) === tocKey(preview.version.chapters) ? "savedText" : "savedToc");
       await review.clearCache();
       await queryClient.invalidateQueries({ queryKey: ["books", bookId] });
       await queryClient.invalidateQueries({ queryKey: booksQueryKey });
@@ -204,6 +210,7 @@ export function ReprocessPage() {
               disabled={saving || processing}
               editable
               initialEditing={edit}
+              initialChapter={chapter === undefined ? undefined : locateChapter(current.chapters, version.chapters, chapter)}
               onEditingChange={setEditing}
               // 手机上保存在底栏，编辑工具栏里只在宽屏显示。
               saveAction={<span className="max-md:hidden">{saveButton}</span>}
