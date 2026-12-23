@@ -64,7 +64,10 @@ export function sortBooks<T extends Pick<BookSummary, "title" | "updatedAt" | "c
 /** 阅读状态（GLOSSARY「阅读状态」）。 */
 export const readingText = (reading: BookSummary["reading"]) => (!reading ? "未读" : reading.status === "finished" ? "读完" : "在读");
 
-/** 书库筛选面板的分组：阅读状态、整理异常，以及刮削的字段与标签。 */
+/** 首发年份的筛选值，如「2021 年」。 */
+export const yearValue = (year: number | string) => `${year} 年`;
+
+/** 书库筛选面板的分组：阅读状态、整理异常，以及刮削的字段、作者与标签。 */
 export const FILTER_GROUPS = [
   { key: "reading", label: "阅读" },
   { key: "health", label: "整理" },
@@ -72,16 +75,18 @@ export const FILTER_GROUPS = [
   { key: "status", label: "连载状态" },
   { key: "platform", label: "平台" },
   { key: "audience", label: "读者" },
+  { key: "year", label: "首发年份" },
+  { key: "author", label: "作者" },
   { key: "tag", label: "标签" },
 ] as const;
 
 export type FilterGroup = (typeof FILTER_GROUPS)[number]["key"];
-/** 这些组的值按固定顺序列出，其余组按书数排。 */
+/** 这些组的值按固定顺序列出；首发年份从新到旧，其余组按书数排。 */
 const FIXED_ORDER: Partial<Record<FilterGroup, readonly string[]>> = { reading: ["未读", "在读", "读完"], health: ["有异常", "正常"], status: ["连载", "完结"] };
 /** 每组选中的值；没有的组或空数组表示这一组不筛选。 */
 export type LibraryFilters = Partial<Record<FilterGroup, string[]>>;
 
-type FilterFields = Pick<BookSummary, "reading" | "chapterCount" | "health" | "genre" | "subgenre" | "serialStatus" | "scrapeRef" | "facets" | "tags">;
+type FilterFields = Pick<BookSummary, "reading" | "chapterCount" | "health" | "genre" | "subgenre" | "serialStatus" | "scrapeRef" | "facets" | "released" | "author" | "tags">;
 
 /** 一本书在每组里的取值（显示用的文字）。整理按 hasHealthIssues 取「有异常」或「正常」；分类同时含子分类；读者取平台标记 audience（男频、女频）。 */
 export function filterValues(book: FilterFields): Record<FilterGroup, string[]> {
@@ -93,6 +98,8 @@ export function filterValues(book: FilterFields): Record<FilterGroup, string[]> 
     status: present([book.serialStatus && statusText[book.serialStatus]]),
     platform: present([book.scrapeRef && platformName(refPlatform(book.scrapeRef))]),
     audience: present((book.facets ?? []).filter((f) => f.key === "audience").map((f) => facetText(f)?.value)),
+    year: present([book.released?.date.match(/^\d{4}/)?.[0]]).map(yearValue),
+    author: present([book.author]),
     tag: book.tags,
   };
 }
@@ -103,7 +110,7 @@ export function matchesFilters(book: FilterFields, filters: LibraryFilters): boo
   return FILTER_GROUPS.every(({ key }) => !filters[key]?.length || filters[key].some((v) => values[key].includes(v)));
 }
 
-/** 每组可选的值与带这个值的书数；固定顺序的组按 FIXED_ORDER，其余按书数从多到少、再按名称排；没有值的组不列出。 */
+/** 每组可选的值与带这个值的书数，顺序见 FIXED_ORDER；没有值的组不列出。只有一本书的作者不列出，用搜索框找。 */
 export function filterOptions(books: readonly FilterFields[]) {
   const counts = Object.fromEntries(FILTER_GROUPS.map(({ key }) => [key, new Map<string, number>()])) as Record<FilterGroup, Map<string, number>>;
   for (const book of books) {
@@ -115,7 +122,9 @@ export function filterOptions(books: readonly FilterFields[]) {
     label,
     values: [...counts[key]]
       .map(([value, count]) => ({ value, count }))
+      .filter((v) => key !== "author" || v.count > 1)
       .sort((a, b) => {
+        if (key === "year") return b.value.localeCompare(a.value);
         const order = FIXED_ORDER[key];
         return order ? order.indexOf(a.value) - order.indexOf(b.value) : b.count - a.count || a.value.localeCompare(b.value, "zh-CN");
       }),
@@ -139,14 +148,17 @@ export function visibleTags<T extends { value: string }>(values: readonly T[], s
   return values.filter(({ value }, i) => i < limit || selected.includes(value));
 }
 
-/** 从 sessionStorage 读回的筛选：只留已知分组里的字符串，其余（包括坏 JSON）丢掉。 */
+/** 从 sessionStorage 读回的筛选；坏 JSON 当作没有筛选。 */
 export function parseFilters(raw: string | null): LibraryFilters {
-  let v: unknown;
   try {
-    v = JSON.parse(raw ?? "{}");
+    return pickFilters(JSON.parse(raw ?? "{}"));
   } catch {
     return {};
   }
+}
+
+/** 从 sessionStorage 或网址来的筛选：只留已知分组里的字符串，其余丢掉。 */
+export function pickFilters(v: unknown): LibraryFilters {
   if (!v || typeof v !== "object") return {};
   const record = v as Record<string, unknown>;
   return Object.fromEntries(

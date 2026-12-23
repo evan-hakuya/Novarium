@@ -157,6 +157,7 @@ export function createBookRoutes() {
         serialStatus: books.serialStatus,
         scrapeRef: books.scrapeRef,
         facets: books.facets,
+        released: books.released,
         tags: sql<string>`(select json_group_array(${bookTags.tag}) from ${bookTags} where ${bookTags.bookId} = ${books.id})`,
       })
       .from(books)

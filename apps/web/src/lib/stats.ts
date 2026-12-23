@@ -58,8 +58,8 @@ export function readingStatusLine(books: readonly Pick<BookSummary, "reading">[]
 }
 
 /** 首发年份：每年几本，与一句话结论。没有首发日期时返回 null。 */
-export function releaseYears(released: Stats["released"]) {
-  const dated = released.filter((r) => /^\d{4}/.test(r.date)).sort((a, b) => a.date.localeCompare(b.date));
+export function releaseYears<T extends Pick<BookSummary, "released">>(books: readonly T[]) {
+  const dated = books.flatMap((book) => (/^\d{4}/.test(book.released?.date ?? "") ? [{ book, ...book.released! }] : [])).sort((a, b) => a.date.localeCompare(b.date));
   const oldest = dated[0];
   if (!oldest) return null;
   const counts = new Map<number, number>();
@@ -70,12 +70,12 @@ export function releaseYears(released: Stats["released"]) {
   const max = Math.max(...counts.values());
   const top = years.filter((y) => counts.get(y) === max);
   const from = Math.max(first, last - MAX_YEARS + 1);
-  const columns = Array.from({ length: last - from + 1 }, (_, i) => ({ label: String(from + i), count: counts.get(from + i) ?? 0, top: counts.get(from + i) === max }));
-  const earlier = years.filter((y) => y < from).reduce((n, y) => n + counts.get(y)!, 0);
-  if (earlier > 0) columns.unshift({ label: "更早", count: earlier, top: false });
+  const columns = Array.from({ length: last - from + 1 }, (_, i) => ({ label: String(from + i), count: counts.get(from + i) ?? 0, years: [from + i], top: counts.get(from + i) === max }));
+  const earlier = years.filter((y) => y < from);
+  if (earlier.length > 0) columns.unshift({ label: "更早", count: earlier.reduce((n, y) => n + counts.get(y)!, 0), years: earlier, top: false });
   const headline =
     first === last ? `有首发日期的 ${dated.length} 本都是 ${first} 年的。` : top.length === 1 ? `${top[0]} 年首发的书最多，有 ${max} 本。` : `首发年份从 ${first} 年到 ${last} 年。`;
-  return { columns, headline, oldest: { bookId: oldest.bookId, year: first, estimated: oldest.estimated } };
+  return { columns, headline, oldest: { book: oldest.book, year: first, estimated: oldest.estimated } };
 }
 
 /** 明显多于其余的标签，最多两个；并列分不出先后时不列。 */

@@ -10,6 +10,7 @@ import {
   Link,
 } from "@tanstack/react-router";
 import { LogOutIcon, MoonIcon, SunIcon, SunMoonIcon } from "lucide-react";
+import { pickFilters } from "@/lib/library";
 import { useTheme, type Theme } from "@/lib/theme";
 import logoDarkUrl from "@/assets/logo-dark.svg";
 import logoSealUrl from "@/assets/logo-seal.svg";
@@ -136,6 +137,8 @@ const booksRoute = createRoute({
   getParentRoute: () => ownerRoute,
   path: "/",
   component: BooksPage,
+  // 从统计页带来的筛选，如 ?tag=["恋爱"]。
+  validateSearch: pickFilters,
 });
 
 const importRoute = createRoute({

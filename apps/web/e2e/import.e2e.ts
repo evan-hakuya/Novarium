@@ -1620,6 +1620,68 @@ test("the library filters by scraped genre, status, platform, audience and tags"
   await expect(sortSelect).toHaveValue("title");
 });
 
+test("the statistics page links to books and to the filtered library", async ({ page, context }) => {
+  const book = (id: string, title: string, author: string, released: string | null, tags: string[]) => ({
+    id, title, author, aliases: [], chapterCount: 10, textSize: 1000, coverKey: null,
+    createdAt: "2026-12-01T00:00:00Z", updatedAt: "2026-12-01T00:00:00Z", processedAt: "2026-12-01T00:00:00Z",
+    health: { anomalies: {}, emptyChapters: 0 }, genre: null, subgenre: null, serialStatus: null, scrapeRef: null, facets: null, reading: null,
+    released: released && { date: released, precision: "day", estimated: false }, tags,
+  });
+  await context.route("**/api/admin/books", (route) =>
+    route.fulfill({ json: { books: [
+      book("a", "甲书", "张三", "2001-05-01", ["穿越"]),
+      book("b", "乙书", "张三", "2005", ["穿越", "2021"]),
+      book("c", "丙书", "李四", "2021-02", ["2021"]),
+      book("d", "丁书", "王五", null, []),
+    ] } }),
+  );
+  await login(page);
+  await page.goto("/");
+  const titles = page.getByRole("listitem").locator("span.font-medium");
+  const search = page.getByRole("searchbox", { name: "搜索书库" });
+  const open = async (name: string) => {
+    await page.getByRole("link", { name: "统计", exact: true }).click();
+    await page.getByRole("link", { name, exact: true }).click();
+  };
+
+  // 换掉书库里原有的搜索词与筛选，网址参数随后去掉。
+  await search.fill("丁");
+  await open("标签「穿越」，2 本，在书库查看");
+  await expect(titles).toHaveText(["甲书", "乙书"]);
+  await expect(search).toHaveValue("");
+  await expect(page).toHaveURL(/\/$/);
+  // 后退回到统计页。
+  await page.goBack();
+  await expect(page).toHaveURL(/\/stats$/);
+  // 像数字的标签也能带过去。
+  await open("标签「2021」，2 本，在书库查看");
+  await expect(titles).toHaveText(["乙书", "丙书"]);
+  await open("张三，2 本，在书库查看");
+  await expect(titles).toHaveText(["甲书", "乙书"]);
+  // 「更早」带上所有更早的年份；之后改的筛选刷新后还在。
+  await open("更早首发，2 本，在书库查看");
+  await expect(titles).toHaveText(["甲书", "乙书"]);
+  await page.getByRole("button", { name: "移除筛选：首发年份 2005 年" }).click();
+  await page.reload();
+  await expect(titles).toHaveText(["甲书"]);
+  await page.getByRole("button", { name: /^筛选/ }).click();
+  const panel = page.getByRole("region", { name: "筛选书库" });
+  await expect(panel.getByRole("group", { name: "首发年份" }).getByRole("button")).toHaveText(["2021 年", "2005 年", "2001 年"]);
+  await expect(panel.getByRole("group", { name: "作者" }).getByRole("button")).toHaveText(["张三"]);
+
+  // 没有书的年份不能点；书名打开详情。
+  await page.getByRole("link", { name: "统计", exact: true }).click();
+  await expect(page.getByRole("link", { name: /^2010/ })).toHaveCount(0);
+  await expect(page.getByRole("region", { name: "书库之最" }).getByRole("link").first()).toHaveAttribute("href", "/books/a");
+  // 在新标签页打开也一样。
+  const href = await page.getByRole("link", { name: "2021 年首发，1 本，在书库查看" }).getAttribute("href");
+  const tab = await context.newPage();
+  await tab.goto(href!);
+  await expect(tab.getByRole("listitem").locator("span.font-medium")).toHaveText(["丙书"]);
+  await page.getByRole("link", { name: "《甲书》" }).click();
+  await expect(page).toHaveURL(/\/books\/a$/);
+});
+
 test("imports several TXT files in one batch", async ({ page }) => {
   await login(page);
   await page.goto("/import");
