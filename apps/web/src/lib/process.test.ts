@@ -1,5 +1,19 @@
 import { afterEach, describe, expect, it, vi } from "vitest";
-import { createProcessWorker, SUPERSEDED, volumeChange, volumeNames, WORKER_STALE } from "./process";
+import { createProcessWorker, locateChapter, SUPERSEDED, volumeChange, volumeNames, WORKER_STALE } from "./process";
+
+describe("locateChapter", () => {
+  const list = (...titles: string[]) => titles.map((title) => ({ title }));
+  it("finds the saved chapter by title when reprocessing shifts the order", () => {
+    const saved = list("前言", "一", "二", "三");
+    expect(locateChapter(saved, list("前言", "公告", "一", "二", "三"), 2)).toBe(3);
+    expect(locateChapter(saved, saved, 0)).toBe(0);
+  });
+  it("takes the nearest of equal titles, and does not guess when there is none", () => {
+    expect(locateChapter(list("一", "二", "一"), list("一", "二", "公告", "一"), 2)).toBe(3);
+    expect(locateChapter(list("一", "二"), list("一", "贰"), 1)).toBeUndefined();
+    expect(locateChapter(list("一"), list("一"), 9)).toBeUndefined();
+  });
+});
 
 describe("volumeNames", () => {
   it("counts runs of adjacent chapters, skipping chapters without a volume", () => {

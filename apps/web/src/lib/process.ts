@@ -108,6 +108,19 @@ export function chapterText(text: Uint8Array, chapter: ChapterDraft): string {
   return decoder.decode(text.subarray(chapter.byteOffset, chapter.byteOffset + chapter.byteLength));
 }
 
+/**
+ * 已保存版本的第 order 章在重新整理后的位置：章节规则更新过时，序号可能错开，所以按章节名找，同名时取最近的。
+ * 找不到时返回 undefined，不去猜（#425）。
+ */
+export function locateChapter(saved: readonly { title: string }[], next: readonly { title: string }[], order: number): number | undefined {
+  const title = saved[order]?.title;
+  let found: number | undefined;
+  next.forEach((c, i) => {
+    if (c.title === title && (found === undefined || Math.abs(i - order) < Math.abs(found - order))) found = i;
+  });
+  return found;
+}
+
 /** 卷名，按出现顺序；相邻章节同名的算一卷，与章节列表的分组一致。 */
 export function volumeNames(chapters: readonly { volume?: string | null }[]): string[] {
   return chapters.flatMap((c, i) => (c.volume && c.volume !== chapters[i - 1]?.volume ? [c.volume] : []));

@@ -62,7 +62,7 @@ export function LoginPage() {
       return;
     }
     await queryClient.invalidateQueries({ queryKey: sessionQueryKey });
-    await navigate({ href: to ?? "/" });
+    await navigate({ href: to ?? "/", replace: true });
   }
 
   return (

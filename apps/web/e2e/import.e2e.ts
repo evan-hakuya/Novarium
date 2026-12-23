@@ -3323,6 +3323,13 @@ test("opening a chapter from a client lands on its text, also after login, and s
     await client.goto(`/books/${id}/reprocess?edit=true&chapter=${chapter}`);
     await expect(client.getByRole("button", { name: "第1章 标题1", exact: true })).toBeVisible();
   }
+  await test.step("on a wide screen the list scrolls to the chapter too", async () => {
+    await page.setViewportSize({ width: 1280, height: 480 });
+    await page.goto(`/books/${id}/reprocess?edit=true&chapter=12`);
+    await expect(page.getByRole("heading", { name: "第12章 标题12" })).toBeInViewport();
+    await expect(page.locator('[data-order="12"]')).toBeInViewport();
+    await expect(page.locator('[data-order="0"]')).not.toBeInViewport();
+  });
   await client.getByRole("button", { name: "退出登录" }).tap();
   await expect(client).toHaveURL(/\/login$/);
   await client.goto("/login?to=//example.com");

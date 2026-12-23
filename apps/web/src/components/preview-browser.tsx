@@ -132,8 +132,8 @@ export function PreviewBrowser({
   applyLabel?: string;
 }) {
   const can = useCan();
-  // 客户端里的旧目录可能指向已经不存在的章节，这时照常从第一章开始。
-  const [arrival] = useState(initialChapter !== undefined && initialChapter < version.chapters.length ? initialChapter : undefined);
+  // 只在打开时用一次：之后重新整理，不再跳回去。
+  const [arrival] = useState(initialChapter);
   const arriving = useRef(arrival !== undefined);
   const [selected, setSelected] = useState(arrival ?? 0);
   const [reveal, setReveal] = useState(0);
@@ -155,6 +155,7 @@ export function PreviewBrowser({
   const toolbarRef = useRef<HTMLDivElement>(null);
   const phoneBarRef = useRef<HTMLDivElement>(null);
   useBarHeight(toolbarRef, editing, "--edit-bar-h");
+  useBarHeight(phoneBarRef, editing, "--phone-edit-bar-h");
   // 提示按指针类型写：触屏上没有右键和快捷键（#242）。
   const touch = matchMedia("(pointer: coarse)").matches;
   const mac = /Mac/.test(navigator.platform);
