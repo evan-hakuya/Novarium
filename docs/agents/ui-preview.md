@@ -22,7 +22,7 @@ A design preview is a throwaway page that shows a proposed UI next to the curren
 
 ## Harness
 
-`apps/web/preview/` is git-ignored. Put `<slug>.html` and `<slug>.tsx` there and run `npx vite --port 5179 --strictPort --host 127.0.0.1` in `apps/web`; open `http://127.0.0.1:5179/preview/<slug>.html`. Vite serves any HTML file, so no config change is needed, and the page uses the real `@/` components.
+`apps/web/preview/` is git-ignored. Put `<slug>.html` and `<slug>.tsx` there and run `__VITE_ADDITIONAL_SERVER_ALLOWED_HOSTS=macbook-pro npx vite --port 5179 --strictPort --host "$(tailscale ip -4)"` in `apps/web`. Give the owner `http://macbook-pro:5179/preview/<slug>.html`: they open previews over Tailscale, and binding to the Tailscale address keeps the server off the LAN. On this Mac the name may not resolve (Surge); use the IP address for screenshots. Vite serves any HTML file, so no config change is needed, and the page uses the real `@/` components.
 
 - **Styles:** Tailwind skips git-ignored files, so classes used only in `preview/` are not generated and the layout falls apart. Import `./preview.css` instead of `@/index.css`, containing `@import "../src/index.css";` and `@source "./";`.
 

@@ -1,8 +1,12 @@
 import { request } from "./books";
 
+/** 「查看」之外的权限：progress 记录阅读进度，edit 编辑正文，metadata 编辑书籍信息。 */
+export type TokenScope = "progress" | "edit" | "metadata";
+
 export interface AccessToken {
   id: string;
   name: string;
+  scopes: TokenScope[];
   createdAt: string;
   lastUsedAt: string | null;
   revokedAt: string | null;
@@ -23,11 +27,18 @@ export const fetchTokens = () => request<{ tokens: AccessToken[] }>("/api/admin/
 
 export const fetchBookSource = (id: string) => request<BookSourceInfo>(`/api/admin/tokens/${id}/book-source`);
 
-export const createToken = (name: string) =>
+export const createToken = (body: { name: string; scopes: TokenScope[] }) =>
   request<{ token: AccessToken } & BookSourceInfo>("/api/admin/tokens", {
     method: "POST",
     headers: { "content-type": "application/json" },
-    body: JSON.stringify({ name }),
+    body: JSON.stringify(body),
+  });
+
+export const updateTokenScopes = ({ id, scopes }: { id: string; scopes: TokenScope[] }) =>
+  request<{ scopes: TokenScope[] }>(`/api/admin/tokens/${id}/scopes`, {
+    method: "PUT",
+    headers: { "content-type": "application/json" },
+    body: JSON.stringify({ scopes }),
   });
 
 export const revokeToken = (id: string) =>

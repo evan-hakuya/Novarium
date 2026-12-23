@@ -22,6 +22,7 @@ import { ChipInput } from "@/components/chip-input";
 import { ScrapeDialog } from "@/components/scrape-dialog";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
+import { useCan } from "@/lib/use-can";
 import { ConfirmDialog } from "@/components/ui/dialog";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
@@ -126,7 +127,8 @@ export function BookMetadataPanel({
   const introExpanded = expandedIntro === book.intro;
   const [introOverflow, setIntroOverflow] = useState(false);
   // 没有填写刮削源密钥时不显示刮削入口。
-  const scrapeStatus = useQuery({ queryKey: scrapeStatusQueryKey, queryFn: fetchScrapeStatus, staleTime: 60_000 });
+  const can = useCan();
+  const scrapeStatus = useQuery({ queryKey: scrapeStatusQueryKey, queryFn: fetchScrapeStatus, staleTime: 60_000, enabled: can("metadata") });
   const refresh = () => queryClient.invalidateQueries({ queryKey: booksQueryKey });
 
   useLayoutEffect(() => {
@@ -350,17 +352,19 @@ export function BookMetadataPanel({
               </p>
             )}
             <div className="flex flex-wrap gap-2">
-              <Button
-                size="sm"
-                variant="outline"
-                disabled={busy}
-                onClick={() => {
-                  setDraft(pick(book));
-                  setEditing(true);
-                }}
-              >
-                编辑信息
-              </Button>
+              {can("metadata") && (
+                <Button
+                  size="sm"
+                  variant="outline"
+                  disabled={busy}
+                  onClick={() => {
+                    setDraft(pick(book));
+                    setEditing(true);
+                  }}
+                >
+                  编辑信息
+                </Button>
+              )}
               {activeSources(scrapeStatus.data).length > 0 && (
                 <Button size="sm" variant="outline" disabled={busy} onClick={() => setScraping(true)}>
                   刮削
@@ -377,7 +381,7 @@ export function BookMetadataPanel({
         )}
       </div>
       </div>
-      {!editing && (
+      {!editing && can("owner") && (
         <div className="flex justify-end border-t pt-3">
           <Button
             size="sm"

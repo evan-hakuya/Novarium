@@ -167,6 +167,19 @@ describe("回退到上一版", () => {
     expect(await rowCounts()).toEqual([1, 0, 2, 3, 0, 0, 1, 0, 0]);
   });
 
+  it("上一版的原稿不能再当作新原稿提交：保存时它会被删除（#424）", async () => {
+    const oldVersion = (await json<Detail>(`/books/${ID}`)).version.id;
+    await save(["新第一章"], "新原稿");
+    const uploadId = String((await json<Detail>(`/books/${ID}`)).book.originalKey).split("/").pop()!;
+    await rollback(oldVersion);
+    const versionId = crypto.randomUUID();
+    await call(`/books/${ID}/versions/${versionId}/text`, "PUT", enc.encode("文"));
+    const chapters = [{ order: 0, title: "一", number: 1, byteOffset: 0, byteLength: 3 }];
+    const res = await call(`/books/${ID}/versions`, "POST", { versionId, options: DEFAULT_PROCESS_OPTIONS, chapters, original: { uploadId, name: "a.txt" } });
+    expect([res.status, await res.json()]).toEqual([400, { error: "invalid_id" }]);
+    expect((await read()).original).toBe("旧原稿");
+  });
+
   it("到期后不能回退，清理时只删上一版", async () => {
     const oldVersion = (await json<Detail>(`/books/${ID}`)).version.id;
     const latest = await save(["新第一章"], "新原稿");

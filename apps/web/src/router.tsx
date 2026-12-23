@@ -12,6 +12,7 @@ import {
 import { LogOutIcon, MoonIcon, SunIcon, SunMoonIcon } from "lucide-react";
 import { pickFilters } from "@/lib/library";
 import { useTheme, type Theme } from "@/lib/theme";
+import { useCan } from "@/lib/use-can";
 import logoDarkUrl from "@/assets/logo-dark.svg";
 import logoSealUrl from "@/assets/logo-seal.svg";
 import logoUrl from "@/assets/logo.svg";
@@ -53,7 +54,9 @@ const loginRoute = createRoute({
   getParentRoute: () => rootRoute,
   path: "/login",
   beforeLoad: async ({ context }) => {
-    if ((await getSession(context.queryClient)).authenticated) throw redirect({ to: "/" });
+    // 受限会话仍可以用密码登录。
+    const session = await getSession(context.queryClient);
+    if (session.authenticated && !session.scopes) throw redirect({ to: "/" });
   },
   component: () => (
     <main className="p-6 pt-24">
@@ -66,8 +69,12 @@ const loginRoute = createRoute({
 const ownerRoute = createRoute({
   getParentRoute: () => rootRoute,
   id: "owner",
-  beforeLoad: async ({ context }) => {
-    if (!(await getSession(context.queryClient)).authenticated) throw redirect({ to: "/login" });
+  beforeLoad: async ({ context, location }) => {
+    const { authenticated, scopes } = await getSession(context.queryClient);
+    // 受限会话只能打开书详情页，有编辑正文的权限时还能打开重新整理页。
+    const page = /^\/books\/[^/]+(\/reprocess)?\/?$/.exec(location.pathname);
+    const allowed = !scopes || (page && (!page[1] || scopes.includes("edit")));
+    if (!authenticated || !allowed) throw redirect({ to: "/login" });
   },
   component: OwnerLayout,
 });
@@ -77,6 +84,7 @@ function OwnerLayout() {
   const navigate = useNavigate();
   const [theme, setTheme] = useTheme();
   const { label, Icon, next } = themeButton[theme];
+  const owner = useCan()("owner");
 
   async function onLogout() {
     await logout();
@@ -94,7 +102,7 @@ function OwnerLayout() {
             <img src={logoUrl} alt="Novarium 归藏" className="h-7 w-auto max-sm:hidden dark:hidden" />
             <img src={logoDarkUrl} alt="Novarium 归藏" className="hidden h-7 w-auto sm:dark:block" />
           </span>
-          <nav className="flex gap-3 text-sm max-[359px]:gap-2 whitespace-nowrap text-muted-foreground sm:gap-4 [&>a]:py-2 pointer-coarse:[&>a]:py-3">
+          {owner && <nav className="flex gap-3 text-sm max-[359px]:gap-2 whitespace-nowrap text-muted-foreground sm:gap-4 [&>a]:py-2 pointer-coarse:[&>a]:py-3">
             <Link to="/" activeOptions={{ exact: true }} activeProps={{ className: "text-foreground" }}>
               书库
             </Link>
@@ -107,7 +115,7 @@ function OwnerLayout() {
             <Link to="/settings" activeProps={{ className: "text-foreground" }}>
               设置
             </Link>
-          </nav>
+          </nav>}
         </div>
         <div className="flex shrink-0 items-center gap-1">
           <Button
@@ -120,10 +128,10 @@ function OwnerLayout() {
           >
             <Icon aria-hidden className="size-5" />
           </Button>
-          <Button variant="ghost" size="sm" className="pointer-coarse:min-h-11 max-sm:size-11 max-sm:px-0" aria-label="退出登录" onClick={onLogout}>
+          {owner && <Button variant="ghost" size="sm" className="pointer-coarse:min-h-11 max-sm:size-11 max-sm:px-0" aria-label="退出登录" onClick={onLogout}>
             <LogOutIcon aria-hidden className="size-5 sm:hidden" />
             <span className="max-sm:hidden">退出登录</span>
-          </Button>
+          </Button>}
         </div>
       </header>
       <main className="mx-auto max-w-5xl p-6">

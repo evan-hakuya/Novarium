@@ -348,6 +348,8 @@ const errorText: Record<string, string> = {
   invalid_name: "名称不能为空，且不能超过 50 字。",
   invalid_key: "密钥不能为空，不能含空格，且不能超过 200 字。",
   invalid_query: "关键词不能为空，且不能超过 200 字。",
+  invalid_scopes: "权限无法识别，请刷新页面后再试。",
+  not_permitted: "这个访问令牌没有这项权限。",
   token_revoked: "这个访问令牌已撤销。",
   token_not_viewable: "这个访问令牌创建时没有保存明文，无法再次查看书源。",
   unauthorized: "登录已失效，请重新登录。",

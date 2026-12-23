@@ -28,6 +28,7 @@ import { ImageSourceContext, serverImageSource } from "@/lib/epub-images";
 import { clearJustImported, peekJustImported } from "@/lib/import-notice";
 import { isAdvisory, itemKind, pendingOrders, reviewNumbers, type ReviewKind } from "@/lib/number-review";
 import { saveFile } from "@/lib/save-file";
+import { useCan } from "@/lib/use-can";
 
 const route = getRouteApi("/owner/books/$bookId");
 
@@ -63,6 +64,7 @@ function BookDetail({ bookId, data }: { bookId: string; data: BookDetailData }) 
   const [selected, setSelected] = useState(0);
   const [reveal, setReveal] = useState(0);
   const [scraping, setScraping] = useState(false);
+  const can = useCan();
   const epub = useEpubExport(bookId);
   const [importedNotice, setImportedNotice] = useState(() => peekJustImported(bookId));
   useEffect(() => {
@@ -70,7 +72,7 @@ function BookDetail({ bookId, data }: { bookId: string; data: BookDetailData }) 
   }, [bookId]);
   /** 刚回退到的版本的整理时间，用于提示。 */
   const [rolledBack, setRolledBack] = useState<string | null>(null);
-  const scrapeStatus = useQuery({ queryKey: scrapeStatusQueryKey, queryFn: fetchScrapeStatus, staleTime: 60_000 });
+  const scrapeStatus = useQuery({ queryKey: scrapeStatusQueryKey, queryFn: fetchScrapeStatus, staleTime: 60_000, enabled: can("metadata") });
   // 只在书的数据变化时重算：选中章节会让页面重新渲染，长书每次重算异常与卷分组太慢。
   const advisory = useMemo(
     () => reviewNumbers(chapters, version.options).filter((i) => i.status === "pending" && isAdvisory(i)),
@@ -83,10 +85,12 @@ function BookDetail({ bookId, data }: { bookId: string; data: BookDetailData }) 
 
   return (
     <div className="flex flex-col gap-4">
-      <Link to="/" className="flex w-fit items-center gap-1 text-sm text-muted-foreground hover:underline">
-        <ArrowLeftIcon aria-hidden className="size-4 shrink-0" />
-        书库
-      </Link>
+      {can("owner") && (
+        <Link to="/" className="flex w-fit items-center gap-1 text-sm text-muted-foreground hover:underline">
+          <ArrowLeftIcon aria-hidden className="size-4 shrink-0" />
+          书库
+        </Link>
+      )}
       {importedNotice && (
         <div
           role="status"
@@ -136,7 +140,9 @@ function BookDetail({ bookId, data }: { bookId: string; data: BookDetailData }) 
         }
         extraActions={
           <>
-            <DownloadMenu bookId={bookId} originalName={book.originalName} epub={epub} />
+            {can("owner") && <DownloadMenu bookId={bookId} originalName={book.originalName} epub={epub} />}
+            {can("edit") && (
+            <>
             <Button size="sm" variant="outline" asChild>
               <Link to="/books/$bookId/reprocess" params={{ bookId }} search={{ edit: true }}>
                 编辑
@@ -147,12 +153,15 @@ function BookDetail({ bookId, data }: { bookId: string; data: BookDetailData }) 
                 重新整理
               </Link>
             </Button>
-            <RollbackButton data={data} onRolledBack={setRolledBack} />
+            </>
+            )}
+            {can("owner") && <RollbackButton data={data} onRolledBack={setRolledBack} />}
           </>
         }
       />
-      <ReadingCard bookId={bookId} reading={data.reading} count={chapters.length} />
+      {can("owner") && <ReadingCard bookId={bookId} reading={data.reading} count={chapters.length} />}
       <NumberNotice
+        canEdit={can("edit")}
         bookId={bookId}
         items={advisory}
         empty={empty}
@@ -285,12 +294,14 @@ function RemoteChapter({ bookId, order }: { bookId: string; order: number }) {
 
 /** 当前版本中还没忽略的缺号、重复编号、序号笔误与空章节：只供参考，逐条列出并可跳到对应章节。 */
 function NumberNotice({
+  canEdit,
   bookId,
   items,
   empty,
   chapterTitle,
   onJump,
 }: {
+  canEdit: boolean;
   bookId: string;
   items: ReturnType<typeof reviewNumbers>;
   empty: readonly number[];
@@ -313,10 +324,15 @@ function NumberNotice({
   return (
     <section aria-label="供参考的章节异常" className="flex flex-col gap-1 rounded-xl border p-4 text-sm text-muted-foreground">
       <p>
-        供参考：当前版本有 {parts.join("、")}，多半来自原稿本身，不影响阅读。点章节名查看；要修复或忽略，到
-        <Link to="/books/$bookId/reprocess" params={{ bookId }} className="underline underline-offset-2">
-          重新整理
-        </Link>
+        供参考：当前版本有 {parts.join("、")}，多半来自原稿本身，不影响阅读。点章节名查看
+        {canEdit && (
+          <>
+            ；要修复或忽略，到
+            <Link to="/books/$bookId/reprocess" params={{ bookId }} className="underline underline-offset-2">
+              重新整理
+            </Link>
+          </>
+        )}
         。
       </p>
       <ul className="flex flex-col gap-0.5">
