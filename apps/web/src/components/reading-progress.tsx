@@ -73,7 +73,7 @@ export function ReadingCard({ bookId, reading, count }: { bookId: string; readin
         </p>
         {reading?.status === "reading" && <Bar reading={reading} count={count} />}
         <p className={cn("text-xs break-words text-muted-foreground", reading && !reading.readAt && "hidden")}>
-          {reading ? `读到「${reading.title}」` : "在阅读客户端里翻过一章后，这里会显示进度。"}
+          {reading ? `读到「${reading.title}」` : "在阅读客户端里打开这本书后，这里会显示进度。"}
         </p>
       </div>
       <div className="flex gap-2">
