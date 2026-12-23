@@ -8,5 +8,5 @@ import type { TokenScope } from "@/api/tokens";
  */
 export function useCan() {
   const { data } = useQuery({ queryKey: sessionQueryKey, queryFn: fetchSession, staleTime: 30_000 });
-  return (scope: TokenScope | "owner") => !data?.scopes || (scope !== "owner" && data.scopes.includes(scope));
+  return (scope: TokenScope | "owner") => !!data?.authenticated && (!data.scopes || (scope !== "owner" && data.scopes.includes(scope)));
 }

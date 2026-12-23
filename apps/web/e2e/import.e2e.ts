@@ -3235,7 +3235,7 @@ test("a token with the edit permission opens the edit page from a client without
   await card.getByRole("button", { name: "权限", exact: true }).click();
   await expect(card.getByText("不要分享。")).toHaveCount(0);
   await card.getByRole("checkbox", { name: "编辑正文" }).click();
-  await expect(card.getByText("拿到这个书源的人也能修改你的书，不要分享。")).toBeVisible();
+  await expect(card.getByText("拿到这个书源或章节网页链接的人也能修改你的书，不要分享。")).toBeVisible();
   await card.getByRole("button", { name: "保存权限" }).click();
   await expect(permissions).toHaveText("查看记录阅读进度编辑正文");
 
@@ -3251,7 +3251,7 @@ test("a token with the edit permission opens the edit page from a client without
   await client.getByRole("button", { name: "保存为新版本" }).filter({ visible: true }).click();
   await expect(client.getByRole("heading", { name: "权限测试" })).toBeVisible();
   await expect(client.getByRole("link", { name: "编辑", exact: true })).toBeVisible();
-  for (const name of ["编辑信息", "刮削", "下载", "删除这本书", "标为读完"]) await expect(client.getByRole("button", { name, exact: true })).toHaveCount(0);
+  for (const name of ["编辑信息", "刮削", "下载", "回退版本", "删除这本书", "标为读完"]) await expect(client.getByRole("button", { name, exact: true })).toHaveCount(0);
   await client.goto("/settings");
   await expect(client).toHaveURL(/\/login$/);
 

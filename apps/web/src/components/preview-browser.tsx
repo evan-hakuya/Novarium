@@ -17,6 +17,7 @@ import type { MenuAction } from "@/components/row-menu";
 import { Button } from "@/components/ui/button";
 import { Segmented } from "@/components/ui/segmented";
 import { Tip } from "@/components/ui/tooltip";
+import { useCan } from "@/lib/use-can";
 import { cn } from "@/lib/utils";
 import { useBarHeight } from "@/lib/phone-bar";
 import { Dialog, DialogContent, DialogDescription, DialogTitle } from "@/components/ui/dialog";
@@ -127,6 +128,7 @@ export function PreviewBrowser({
   /** 让修改生效的动作名，写在退出编辑后的提示里（#268）。 */
   applyLabel?: string;
 }) {
+  const can = useCan();
   const [selected, setSelected] = useState(0);
   const [reveal, setReveal] = useState(0);
   const [editing, setEditing] = useState(editable && initialEditing);
@@ -525,7 +527,7 @@ export function PreviewBrowser({
         onPatchOptions={onPatchOptions}
         toolbar={toolbar}
         note={
-          leaveNoteCount > 0 ? (
+          leaveNoteCount > 0 && can("owner") ? (
             <p className="text-xs text-muted-foreground">
               正文中发现 {leaveNoteCount} 处疑似请假条或作者公告短行，未开启 AI 功能时会保留在正文中；可在
               <Link to="/settings" className="underline underline-offset-2 hover:text-foreground">

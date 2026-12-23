@@ -1,6 +1,7 @@
 import { Hono, type Context, type MiddlewareHandler } from "hono";
 import { desc, eq, sql } from "drizzle-orm";
 import type { AppDeps } from "./app";
+import { errorMessages } from "./db/guarded-batch";
 import { accessTokens, TOKEN_SCOPES, type TokenScope } from "./db/schema";
 import { qysgHtml } from "./qysg";
 import { createEditKey } from "./token-session";
@@ -54,18 +55,17 @@ async function bookSourceFor(c: Context<Env>, token: string, name: string) {
 /** 按明文查找访问令牌；不存在或已撤销时返回 null。 */
 export async function findActiveToken(db: AppDeps["db"], token: string | undefined) {
   if (!token || !token.startsWith(TOKEN_PREFIX)) return null;
-  const row = await db
-    .select({
-      id: accessTokens.id,
-      name: accessTokens.name,
-      scopes: accessTokens.scopes,
-      lastUsedAt: accessTokens.lastUsedAt,
-      revokedAt: accessTokens.revokedAt,
-    })
-    .from(accessTokens)
-    .where(eq(accessTokens.tokenHash, await hashToken(token)))
-    .get();
-  return row && !row.revokedAt ? row : null;
+  const fields = { id: accessTokens.id, name: accessTokens.name, lastUsedAt: accessTokens.lastUsedAt, revokedAt: accessTokens.revokedAt };
+  const byHash = eq(accessTokens.tokenHash, await hashToken(token));
+  try {
+    const row = await db.select({ ...fields, scopes: accessTokens.scopes }).from(accessTokens).where(byHash).get();
+    return row && !row.revokedAt ? row : null;
+  } catch (error) {
+    // 部署先发代码、后跑迁移：scopes 列还不存在时按默认权限处理，阅读客户端不中断。
+    if (!/no such column/.test(errorMessages(error))) throw error;
+    const row = await db.select(fields).from(accessTokens).where(byHash).get();
+    return row && !row.revokedAt ? { ...row, scopes: DEFAULT_SCOPES } : null;
+  }
 }
 
 // 所有者管理访问令牌。挂在 /api/admin 下，受 session 保护。

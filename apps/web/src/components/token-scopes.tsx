@@ -35,7 +35,7 @@ export function ScopeFields({ value, onChange, disabled }: { value: TokenScope[]
         </div>
       ))}
       <p role="status" className="text-xs text-amber-700 empty:hidden dark:text-amber-400">
-        {(value.includes("edit") || value.includes("metadata")) && "拿到这个书源的人也能修改你的书，不要分享。"}
+        {(value.includes("edit") || value.includes("metadata")) && "拿到这个书源或章节网页链接的人也能修改你的书，不要分享。"}
       </p>
     </fieldset>
   );

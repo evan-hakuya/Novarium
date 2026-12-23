@@ -277,7 +277,10 @@ type ListPick = { source: string; id: string };
 export function createScrapeRoutes() {
   const app = new Hono<Env>();
 
-  app.get("/settings/scrape", async (c) => c.json(await getScrapeStatus(c.get("deps").db)));
+  app.get("/settings/scrape", async (c) => {
+    const status = await getScrapeStatus(c.get("deps").db);
+    return c.json(c.get("restricted") ? { ...status, keyHint: null } : status);
+  });
 
   app.put("/settings/scrape", async (c) => {
     const { db } = c.get("deps");

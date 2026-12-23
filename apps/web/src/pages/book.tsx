@@ -153,9 +153,9 @@ function BookDetail({ bookId, data }: { bookId: string; data: BookDetailData }) 
                 重新整理
               </Link>
             </Button>
-            <RollbackButton data={data} onRolledBack={setRolledBack} />
             </>
             )}
+            {can("owner") && <RollbackButton data={data} onRolledBack={setRolledBack} />}
           </>
         }
       />

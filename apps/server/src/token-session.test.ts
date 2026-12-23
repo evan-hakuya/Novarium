@@ -1,4 +1,5 @@
 import { beforeEach, describe, expect, it } from "vitest";
+import { sql } from "drizzle-orm";
 import { addBook, createTestApp, ownerCookieHeader } from "./test-app";
 
 const BOOK = "11111111-1111-4111-8111-111111111111";
@@ -24,9 +25,8 @@ describe("访问令牌的权限", () => {
   const open = (path: string, headers: Record<string, string> = {}) => app.fetchApi(path, { headers: { accept: HTML, ...headers }, redirect: "manual" });
   const cookieOf = (res: Response) => ({ cookie: (res.headers.get("set-cookie") ?? "").split(";")[0]! });
   async function tokenSession(scopes: string[]) {
-    const token = await createToken(scopes.includes("edit") ? scopes : [...scopes, "edit"]);
+    const token = await createToken(scopes);
     const session = cookieOf(await open(`/api/source/books/${BOOK}/chapters/1`, token.headers));
-    if (!scopes.includes("edit")) await send(`/api/admin/tokens/${token.id}/scopes`, "PUT", { scopes });
     return { token, session };
   }
 
@@ -73,7 +73,7 @@ describe("访问令牌的权限", () => {
     expect((await app.fetchApi(`/api/source/books/${BOOK}/chapters/1`)).status).toBe(401);
   });
 
-  it("章节地址里的凭证能换会话，地址里不留；篡改、没有编辑权限或已撤销时不给", async () => {
+  it("章节地址里的凭证能换会话，地址里不留；篡改、没有编辑类权限或已撤销时不给；只能改书籍信息时去书详情页", async () => {
     const token = await createToken(["edit"]);
     const key = await editKey(token.importUrl);
     expect(key).not.toContain("nvr_");
@@ -82,8 +82,11 @@ describe("访问令牌的权限", () => {
     expect(res.headers.get("location")).not.toContain("k=");
     expect(res.headers.get("set-cookie")).toMatch(/^novarium_token_session=.*HttpOnly/);
     expect((await open(path + key.slice(0, -1) + (key.endsWith("0") ? "1" : "0"))).headers.get("set-cookie")).toBeNull();
-    await send(`/api/admin/tokens/${token.id}/scopes`, "PUT", { scopes: ["progress", "metadata"] });
+    await send(`/api/admin/tokens/${token.id}/scopes`, "PUT", { scopes: ["progress"] });
     expect((await open(path + key)).headers.get("set-cookie")).toBeNull();
+    await send(`/api/admin/tokens/${token.id}/scopes`, "PUT", { scopes: ["metadata"] });
+    const metadata = await open(path + key);
+    expect([metadata.headers.get("location"), metadata.headers.has("set-cookie")]).toEqual([`/books/${BOOK}`, true]);
     await send(`/api/admin/tokens/${token.id}/scopes`, "PUT", { scopes: ["edit"] });
     expect((await open(path + key)).headers.get("set-cookie")).not.toBeNull();
     await send(`/api/admin/tokens/${token.id}/revoke`, "POST", {});
@@ -93,12 +96,12 @@ describe("访问令牌的权限", () => {
   it("受限会话只能用权限对应的接口", async () => {
     const id = crypto.randomUUID();
     const status = async (method: string, path: string, headers: Record<string, string>) => (await app.fetchApi(`/api/admin${path}`, { method, headers, ...(method !== "GET" && { body: "{}" }) })).status;
-    const read = [["GET", `/books/${BOOK}`], ["GET", `/books/${BOOK}/chapters/0`], ["GET", `/books/${BOOK}/previous`], ["GET", "/settings/process-options"], ["GET", "/settings/ai"], ["GET", "/settings/scrape"]] as const;
-    const edit = [["GET", `/books/${BOOK}/original`], ["PUT", `/books/${BOOK}/versions/${id}/text`], ["POST", `/books/${BOOK}/versions`], ["POST", `/books/${BOOK}/previous`], ["POST", "/ai/lines"]] as const;
-    const metadata = [["PATCH", `/books/${BOOK}`], ["PUT", `/books/${BOOK}/cover`], ["DELETE", `/books/${BOOK}/cover`], ["POST", `/books/${BOOK}/scrape`], ["GET", "/scrape/search"], ["GET", "/scrape/search/status"], ["GET", "/scrape/books"]] as const;
+    const read = [["GET", `/books/${BOOK}`], ["GET", `/books/${BOOK}/chapters/0`], ["GET", `/books/${BOOK}/previous`], ["GET", "/settings/process-options"], ["GET", "/settings/ai"]] as const;
+    const edit = [["GET", `/books/${BOOK}/original`], ["PUT", `/books/${BOOK}/versions/${id}/text`], ["POST", `/books/${BOOK}/versions`], ["POST", "/ai/lines"]] as const;
+    const metadata = [["GET", "/settings/scrape"], ["PATCH", `/books/${BOOK}`], ["PUT", `/books/${BOOK}/cover`], ["DELETE", `/books/${BOOK}/cover`], ["POST", `/books/${BOOK}/scrape`], ["GET", "/scrape/search"], ["GET", "/scrape/search/status"], ["GET", "/scrape/books"]] as const;
     const never = [
       ["GET", "/books"], ["GET", "/books/duplicates"], ["POST", "/books"], ["POST", "/books/batch"], ["POST", "/books/restore"], ["DELETE", `/books/${BOOK}`],
-      ["PUT", `/books/${BOOK}/original`], ["PUT", `/books/${BOOK}/originals/${id}`], ["PUT", `/books/${BOOK}/reading`], ["GET", `/books/${BOOK}/text`],
+      ["PUT", `/books/${BOOK}/original`], ["PUT", `/books/${BOOK}/originals/${id}`], ["PUT", `/books/${BOOK}/reading`], ["GET", `/books/${BOOK}/text`], ["POST", `/books/${BOOK}/previous`],
       ["GET", "/trash"], ["DELETE", `/trash/${BOOK}`], ["GET", "/backup"], ["PUT", "/backup"], ["GET", "/tokens"], ["POST", "/tokens"], ["GET", "/stats"], ["GET", "/usage"],
       ["PUT", "/settings/ai"], ["POST", "/settings/ai/check"], ["PUT", "/settings/scrape"], ["DELETE", "/settings/scrape"], ["PUT", "/settings/process-options"], ["POST", "/ai/metadata"],
     ] as const;
@@ -107,6 +110,29 @@ describe("访问令牌的权限", () => {
       for (const [m, p] of [...read, ...own]) expect([m, p, await status(m, p, session)]).not.toEqual([m, p, 403]);
       for (const [m, p] of [...other, ...never]) expect([m, p, await status(m, p, session)]).toEqual([m, p, 403]);
     }
+  });
+
+  it("受限会话不能替换原稿，也看不到阅读记录和刮削密钥的提示", async () => {
+    const { token, session } = await tokenSession(["progress", "edit", "metadata"]);
+    await send(`/api/source/books/${BOOK}/progress`, "POST", { order: 1, title: "第二章" }, token.headers);
+    await send("/api/admin/settings/scrape", "PUT", { key: "abcd-secret-key-wxyz" });
+    const get = async (path: string, headers: Record<string, string>) => (await app.fetchApi(`/api/admin${path}`, { headers })).json() as Promise<Record<string, unknown>>;
+    expect((await get(`/books/${BOOK}?log=1`, owner)).readingLog).toHaveLength(1);
+    const book = await get(`/books/${BOOK}?log=1`, session);
+    expect([book.reading, book.readingLog]).toEqual([null, undefined]);
+    expect((await get("/settings/scrape", owner)).keyHint).not.toBeNull();
+    expect((await get("/settings/scrape", session)).keyHint).toBeNull();
+    const { options } = await get("/settings/process-options", owner);
+    const body = { versionId: crypto.randomUUID(), options, chapters: [], original: { uploadId: crypto.randomUUID(), name: "a.txt" } };
+    expect((await send(`/api/admin/books/${BOOK}/versions`, "POST", body, session)).status).toBe(403);
+  });
+
+  it("scopes 列还没迁移时，阅读客户端照常读书和上报进度", async () => {
+    const { headers } = await createToken();
+    app.deps.db.run(sql`alter table access_tokens drop column scopes`);
+    expect((await app.fetchApi(`/api/source/books/${BOOK}/chapters/0`, { headers })).status).toBe(200);
+    expect((await send(`/api/source/books/${BOOK}/progress`, "POST", { order: 1, title: "第二章" }, headers)).status).toBe(200);
+    expect((await app.fetchApi(`/api/source/books/${BOOK}/chapters/0`, { headers: { Authorization: "Bearer nvr_wrong" } })).status).toBe(401);
   });
 
   it("会话查询给出权限；改权限、撤销或删除后立即失效", async () => {

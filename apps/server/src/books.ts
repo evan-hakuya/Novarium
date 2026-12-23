@@ -239,9 +239,10 @@ export function createBookRoutes() {
       .select({ source: bookScrapeSources.source, ref: bookScrapeSources.ref, url: bookScrapeSources.url, scrapedAt: bookScrapeSources.scrapedAt })
       .from(bookScrapeSources)
       .where(eq(bookScrapeSources.bookId, bookId));
-    const [reading = null] = await db.select(readingFields).from(readingProgress).where(eq(readingProgress.bookId, bookId)).catch(beforeMigration);
+    const restricted = c.get("restricted");
+    const [reading = null] = restricted ? [] : await db.select(readingFields).from(readingProgress).where(eq(readingProgress.bookId, bookId)).catch(beforeMigration);
     // 阅读记录可能很长，只在备份时带上。
-    const log = c.req.query("log") === "1" && {
+    const log = !restricted && c.req.query("log") === "1" && {
       readingLog: await db
         .select({ quarter: readingLog.quarter, order: readingLog.ord, title: readingLog.title, finished: readingLog.finished })
         .from(readingLog)
@@ -328,6 +329,7 @@ export function createBookRoutes() {
     }
     let newOriginal: { key: string; name: string; size: number } | null = null;
     if (body?.original !== undefined) {
+      if (c.get("restricted")) return c.json({ error: "not_permitted" }, 403);
       const { uploadId, name } = body.original ?? {};
       if (typeof uploadId !== "string" || !isUuid(uploadId)) return c.json({ error: "invalid_id" }, 400);
       if (typeof name !== "string" || name.length > 255) return c.json({ error: "invalid_original_name" }, 400);
@@ -344,6 +346,8 @@ export function createBookRoutes() {
     const index = body!.chapters as IndexEntry[];
 
     const previous = await getPrevious(db, bookId);
+    // 上一版的原稿这次会被删除，不能再当作新原稿。
+    if (newOriginal && newOriginal.key === previous?.originalKey) return c.json({ error: "invalid_id" }, 400);
     const dropped = previous ? dropPrevious(db, previous, currentOriginalKey(book)) : { queries: [], files: [] };
     const now = new Date();
     await guardedBatch(c.get("deps"), isCurrentVersion(bookId, book.currentVersionId), [
