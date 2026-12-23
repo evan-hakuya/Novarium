@@ -1130,17 +1130,16 @@ function EditableText({
             size="xs"
             variant="ghost"
             className="pointer-coarse:h-11"
-            onClick={() =>
-              void navigator.clipboard?.writeText(selection.text).then(
-                () => {
-                  clearTimeout(copiedTimer.current);
-                  setCopied(true);
-                  copiedTimer.current = window.setTimeout(() => setCopied(false), 1500);
-                },
-                // 复制失败（如没有剪贴板权限）时不显示「已复制」。
-                () => setCopied(false),
-              )
-            }
+            onClick={async () => {
+              // 局域网 HTTP 没有异步剪贴板，用浏览器复制命令复制当前选区。
+              const ok = navigator.clipboard
+                ? await navigator.clipboard.writeText(selection.text).then(() => true, () => false)
+                : document.execCommand("copy");
+              // 复制失败（如没有剪贴板权限）时不显示「已复制」。
+              clearTimeout(copiedTimer.current);
+              setCopied(ok);
+              if (ok) copiedTimer.current = window.setTimeout(() => setCopied(false), 1500);
+            }}
           >
             {copied ? "已复制" : "复制"}
           </Button>
