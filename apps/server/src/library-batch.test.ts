@@ -47,6 +47,14 @@ describe("书库批量操作", () => {
     expect(res).toMatchObject({ status: 400, body: { error: "too_many_tags", details: ["《乙》"] } });
     expect((await library())[A]!.tags).not.toContain("再加");
     expect((await batch({ ids: [A], action: "tag", tags: [] })).body.error).toBe("invalid_tags");
+    const ids = Array.from({ length: 6 }, () => crypto.randomUUID());
+    for (const id of ids) {
+      await addBook(app.deps, id, id, "", [["第一章", "一"]]);
+      await app.deps.db.insert(schema.bookTags).values(Array.from({ length: 20 }, (_, i) => ({ bookId: id, tag: `t${i}` })));
+    }
+    const many = await batch({ ids, action: "tag", tags: ["再加"] });
+    expect(many.body.details).toHaveLength(6);
+    expect(many.body.details!.at(-1)).toBe("还有其他书");
   });
 
   it("标为读完：没有进度的记到最后一个正文章节，已有的只改状态；标为未读清空进度", async () => {
@@ -55,10 +63,17 @@ describe("书库批量操作", () => {
     expect(books[A]!.reading).toMatchObject({ status: "finished", order: 0, title: "第一章", readAt: new Date(5).toISOString() });
     expect(books[B]!.reading).toEqual({ status: "finished", order: 1, title: "第二章", readAt: null });
     expect(books[C]!.reading).toBeNull();
-    expect((await batch({ ids: [A, C], action: "unread" })).status).toBe(200);
+    expect((await batch({ ids: [A, C], action: "unread", confirmed: [A] })).status).toBe(200);
     books = await library();
     expect(books[A]!.reading).toBeNull();
     expect(books[B]!.reading).not.toBeNull();
+  });
+
+  it("有书的进度没有经过确认时，整批都不标为未读", async () => {
+    expect((await batch({ ids: [A], action: "unread" })).status).toBe(400);
+    expect(await batch({ ids: [A, B], action: "unread", confirmed: [] })).toMatchObject({ status: 409, body: { error: "progress_changed" } });
+    expect((await library())[A]!.reading).toMatchObject({ status: "reading" });
+    expect((await batch({ ids: [B, C], action: "unread", confirmed: [] })).status).toBe(200);
   });
 
   it("移到回收站后可以整批放回，标签与进度还在", async () => {
@@ -72,7 +87,7 @@ describe("书库批量操作", () => {
   it("有一本不在书库里或已到期时，整批都不改", async () => {
     await batch({ ids: [C], action: "trash" });
     for (const action of ["finished", "unread", "trash", "tag"]) {
-      expect(await batch({ ids: [A, C], action, tags: ["新"] })).toMatchObject({ status: 409, body: { error: "library_changed" } });
+      expect(await batch({ ids: [A, C], action, tags: ["新"], confirmed: [A] })).toMatchObject({ status: 409, body: { error: "library_changed" } });
     }
     const books = await library();
     expect(books[A]).toMatchObject({ tags: ["旧"], reading: { status: "reading" } });

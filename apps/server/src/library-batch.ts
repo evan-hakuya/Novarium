@@ -19,7 +19,7 @@ export function createLibraryBatchRoutes() {
   app.post("/books/batch", async (c) => {
     const deps = c.get("deps");
     const { db } = deps;
-    const body = (await c.req.json().catch(() => null)) as { ids?: unknown; action?: unknown; tags?: unknown } | null;
+    const body = (await c.req.json().catch(() => null)) as { ids?: unknown; action?: unknown; tags?: unknown; confirmed?: unknown } | null;
     if (!Array.isArray(body?.ids) || body.ids.length === 0 || body.ids.length > MAX_BOOKS || !body.ids.every((id) => typeof id === "string" && isUuid(id))) {
       return c.json({ error: "invalid_body" }, 400);
     }
@@ -37,8 +37,11 @@ export function createLibraryBatchRoutes() {
         const json = JSON.stringify(tags);
         const tooMany = sql`${books.id} in ${list} and ${tags.length} + (select count(*) from book_tags t
           where t.book_id = ${books.id} and t.tag not in (select value from json_each(${json}))) > ${MAX_TAGS}`;
-        const full = await db.select({ title: books.title }).from(books).where(tooMany).limit(5);
-        if (full.length > 0) return c.json({ error: "too_many_tags", details: full.map((b) => `《${b.title}》`) }, 400);
+        const full = await db.select({ title: books.title }).from(books).where(tooMany).limit(6);
+        if (full.length > 0) {
+          const details = full.slice(0, 5).map((b) => `《${b.title}》`);
+          return c.json({ error: "too_many_tags", details: full.length > 5 ? [...details, "还有其他书"] : details }, 400);
+        }
         expected = sql`${expected} and not exists (select 1 from ${books} where ${tooMany})`;
         queries = [
           db.insert(bookTags).select(sql`select b.id, j.value from books b, json_each(${json}) j where b.id in ${list}`).onConflictDoNothing(),
@@ -59,9 +62,16 @@ export function createLibraryBatchRoutes() {
             .onConflictDoUpdate({ target: readingProgress.bookId, set: { status: "finished" } }),
         ];
         break;
-      case "unread":
+      case "unread": {
+        // 清空进度不能撤销：confirmed 是所有者确认过会清空进度的书。页面打开后才有进度的书不在里面，先让所有者看到。
+        const { confirmed } = body;
+        if (!Array.isArray(confirmed) || !confirmed.every((id) => typeof id === "string")) return c.json({ error: "invalid_body" }, 400);
+        const unconfirmed = sql`${readingProgress.bookId} in ${list} and ${readingProgress.bookId} not in (select value from json_each(${JSON.stringify(confirmed)}))`;
+        if (await db.select({ id: readingProgress.bookId }).from(readingProgress).where(unconfirmed).limit(1).get()) return c.json({ error: "progress_changed" }, 409);
+        expected = sql`${expected} and not exists (select 1 from ${readingProgress} where ${unconfirmed})`;
         queries = [db.delete(readingProgress).where(sql`${readingProgress.bookId} in ${list}`)];
         break;
+      }
       case "trash":
         queries = moveToTrash(db, sql`${books.id} in ${list}`);
         break;

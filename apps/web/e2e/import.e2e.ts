@@ -2782,6 +2782,19 @@ test("acts on several books at once from the library (#416)", async ({ page }) =
     await dialog.getByRole("button", { name: "标为未读" }).click();
     await expect(bar.getByRole("status")).toHaveText("已把 2 本书标为未读。");
     await expect(dialog).toHaveCount(0);
+    // 没有进度时不问
+    await action("标为未读").click();
+    await expect(bar.getByRole("status")).toHaveText("已把 2 本书标为未读。");
+    await expect(dialog).toHaveCount(0);
+    // 页面还不知道的进度：不清空，刷新列表后再问
+    await page.request.put(`/api/admin/books/${ids["批量测试甲"]}/reading`, { data: { status: "finished" } });
+    await action("标为未读").click();
+    await expect(bar.getByRole("alert")).toContainText("没有改动任何书：有书刚有了新的阅读进度");
+    expect((await detail("批量测试甲")).reading.status).toBe("finished");
+    await action("标为未读").click();
+    await expect(dialog).toContainText("其中 1 本有阅读进度");
+    await dialog.getByRole("button", { name: "取消" }).click();
+    await expect(bar).toBeFocused();
     await action("标为读完").click();
     await expect(bar.getByRole("status")).toHaveText("已把 2 本书标为读完。");
     expect((await detail("批量测试乙")).reading.status).toBe("finished");
@@ -2792,8 +2805,15 @@ test("acts on several books at once from the library (#416)", async ({ page }) =
     await action("移到回收站").click();
     await expect(dialog).toContainText("把 3 本书移到回收站？");
     await dialog.getByRole("button", { name: "移到回收站" }).click();
-    await expect(bar.getByRole("status")).toContainText("已把 3 本书移到回收站。");
+    await expect(bar.getByRole("status")).toHaveText("已把 3 本书移到回收站，保留 30 天。");
     await expect(page.getByRole("checkbox", { name: /批量测试/ })).toHaveCount(0);
+    // 离开选择模式后仍可撤销；失败时按钮还在
+    await page.getByRole("button", { name: "完成", exact: true }).click();
+    await expect(page.getByRole("button", { name: "撤销" })).toBeVisible();
+    await page.getByRole("button", { name: "选择", exact: true }).click();
+    await page.route("**/api/admin/books/batch", (route) => route.abort(), { times: 1 });
+    await bar.getByRole("button", { name: "撤销" }).click();
+    await expect(bar.getByRole("alert")).toContainText("撤销失败");
     await bar.getByRole("button", { name: "撤销" }).click();
     await expect(bar.getByRole("status")).toHaveText("已放回 3 本书。");
     await expect(page.getByRole("checkbox", { name: /批量测试/ })).toHaveCount(3);

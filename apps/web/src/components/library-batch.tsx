@@ -25,7 +25,7 @@ export function SelectableRow({ title, checked, onToggle, children }: { title: s
 
 /** 没收到服务端的明确回答时，可能已经改完，不能说没有改动。 */
 const failure = (error: unknown) =>
-  error instanceof ApiError ? `没有改动任何书：${describeError(error)}` : "没有收到结果，可能已经改完。请看一下列表再决定要不要重试。";
+  error instanceof ApiError && error.status < 500 ? `没有改动任何书：${describeError(error)}` : "没有收到结果，可能已经改完。请看一下列表再决定要不要重试。";
 
 /** 选择模式的底部操作栏（#416）。shown 是当前显示的书：搜索或筛选后看不到的书不参与操作。 */
 export function LibraryBatchBar({
@@ -33,14 +33,28 @@ export function LibraryBatchBar({
   shown,
   selected,
   onSelect,
+  trashed,
+  onTrashed,
+  onUndo,
+  undoing,
+  undoError,
 }: {
   books: readonly BookSummary[];
   shown: readonly BookSummary[];
   selected: ReadonlySet<string>;
   onSelect: (next: Set<string>) => void;
+  /** 最近一次移到回收站的书，可以撤销；由书库页保存，做别的操作后还在。 */
+  trashed: { text: string } | null;
+  onTrashed: (ids: string[]) => void;
+  onUndo: (onDone: (count: number) => void) => void;
+  undoing: boolean;
+  undoError: string | null;
 }) {
   const queryClient = useQueryClient();
-  const [dialog, setDialog] = useState<"tag" | "unread" | "trash" | null>(null);
+  const bar = useRef<HTMLElement>(null);
+  /** 打开对话框时就定下操作哪些书：期间列表可能重新读取，不能让没看到的书混进来。 */
+  const [dialog, setDialog] = useState<{ kind: "tag" | "unread" | "trash"; books: BookSummary[] } | null>(null);
+  const [message, setMessage] = useState<string | null>(null);
   const [tags, setTagsState] = useState<string[]>([]);
   /** 和 tags 相同，但立刻更新：点「添加」时输入框才把没按回车的文字变成标签，那次渲染里的 tags 还是旧的。 */
   const latestTags = useRef<string[]>([]);
@@ -49,28 +63,44 @@ export function LibraryBatchBar({
     setTagsState(next);
   };
   const [tagHint, setTagHint] = useState(false);
-  const targets = shown.filter((b) => selected.has(b.id));
-  const n = targets.length;
-  const withProgress = targets.filter((b) => b.reading).length;
+  const current = shown.filter((b) => selected.has(b.id));
+  const n = current.length;
+  const targets = dialog?.books ?? current;
+  const count = targets.length;
+  const withProgress = targets.filter((b) => b.reading);
   const allShown = shown.length > 0 && n === shown.length;
 
   const run = useMutation({
-    mutationFn: ({ ids, action, tags }: { ids: string[]; action: BatchAction; tags?: string[]; done: string }) => batchBooks(ids, action, tags),
-    onSuccess: (_, { ids, action }) => {
+    mutationFn: ({ ids, action, extra }: { ids: string[]; action: BatchAction; extra?: Parameters<typeof batchBooks>[2]; done: string | null }) => batchBooks(ids, action, extra),
+    onMutate: () => setMessage(null),
+    onSuccess: (_, { ids, action, done }) => {
       setDialog(null);
-      if (action === "trash") onSelect(new Set([...selected].filter((id) => !ids.includes(id))));
+      setMessage(done);
+      if (action !== "trash") return;
+      const moved = new Set(ids);
+      onSelect(new Set([...selected].filter((id) => !moved.has(id))));
+      onTrashed(ids);
     },
     // 失败时也重新读取：可能有书已经在别的页面删除，或者改完了只是没收到回应。
     onSettled: () => Promise.all([booksQueryKey, trashQueryKey].map((queryKey) => queryClient.invalidateQueries({ queryKey }))),
   });
-  const start = (action: BatchAction, done: string, tags?: string[]) => run.mutate({ ids: targets.map((b) => b.id), action, tags, done });
-  const open = (next: typeof dialog) => {
+  const start = (action: BatchAction, done: string | null, extra?: Parameters<typeof batchBooks>[2]) => run.mutate({ ids: targets.map((b) => b.id), action, extra, done });
+  const open = (kind: "tag" | "unread" | "trash") => {
     run.reset();
-    setDialog(next);
+    setDialog({ kind, books: current });
   };
+  const close = () => {
+    run.reset();
+    setDialog(null);
+  };
+  // 触发对话框的按钮可能已经禁用，焦点回到操作栏。
+  const focusBar = (e?: Event) => {
+    e?.preventDefault();
+    bar.current?.focus({ preventScroll: true });
+  };
+  const busy = run.isPending || undoing;
   const error = run.isError ? failure(run.error) : null;
-  const done = run.isSuccess ? run.variables : null;
-  const markUnread = () => start("unread", `已把 ${n} 本书标为未读。`);
+  const markUnread = () => start("unread", `已把 ${count} 本书标为未读。`, { confirmed: withProgress.map((b) => b.id) });
 
   const actions = [
     {
@@ -85,37 +115,55 @@ export function LibraryBatchBar({
     },
     { label: "标为读完", short: "读完", Icon: CircleCheck, onClick: () => start("finished", `已把 ${n} 本书标为读完。`) },
     // 标为未读会删掉进度，有进度时先确认。
-    { label: "标为未读", short: "未读", Icon: BookOpen, onClick: () => (withProgress > 0 ? open("unread") : markUnread()) },
+    { label: "标为未读", short: "未读", Icon: BookOpen, onClick: () => (withProgress.length > 0 ? open("unread") : markUnread()) },
     { label: "移到回收站", short: "回收站", Icon: Trash2, onClick: () => open("trash"), destructive: true },
   ];
   const libraryTags = filterOptions(books).find((g) => g.key === "tag")?.values ?? [];
-  const names = targets.slice(0, 3).map((b) => `《${b.title}》`).join("") + (n > 3 ? `等 ${n} 本书` : "");
+  const names = targets.slice(0, 3).map((b) => `《${b.title}》`).join("") + (count > 3 ? `等 ${count} 本书` : "");
 
   return (
     <>
       <section
+        ref={bar}
+        tabIndex={-1}
         aria-label="批量操作"
-        className="sticky bottom-3 z-20 order-last flex flex-col gap-2 rounded-xl border bg-background p-2 text-sm shadow-lg sm:flex-row sm:flex-wrap sm:items-center sm:gap-x-3"
+        className="outline-none sticky bottom-3 z-20 order-last flex flex-col gap-2 rounded-xl border bg-background p-2 text-sm shadow-lg sm:flex-row sm:flex-wrap sm:items-center sm:gap-x-3"
       >
-        {done && (
-          <div role="status" className="flex min-h-7 basis-full items-center justify-between gap-2 px-1">
-            <span className="min-w-0 break-words">{done.done}</span>
-            {done.action === "trash" && (
-              <Button
-                size="sm"
-                variant="outline"
-                className="pointer-coarse:h-11"
-                onClick={() => run.mutate({ ids: done.ids, action: "restore", done: `已放回 ${done.ids.length} 本书。` })}
-              >
-                <Undo2 aria-hidden />
-                撤销
-              </Button>
-            )}
+        {/* 播报用的容器一直在，只换文字：和文字一起插入时有的读屏不会读。 */}
+        <p role="status" className="sr-only">
+          {message ?? trashed?.text}
+        </p>
+        {message && (
+          <p aria-hidden className="basis-full px-1 break-words">
+            {message}
+          </p>
+        )}
+        {trashed && (
+          <div className="flex min-h-7 basis-full items-center justify-between gap-2 px-1">
+            <span aria-hidden className="min-w-0 break-words">
+              {trashed.text}
+            </span>
+            <Button
+              size="sm"
+              variant="outline"
+              className="pointer-coarse:h-11"
+              disabled={busy}
+              onClick={() =>
+                onUndo((restored) => {
+                  run.reset();
+                  setMessage(`已放回 ${restored} 本书。`);
+                  focusBar();
+                })
+              }
+            >
+              <Undo2 aria-hidden />
+              {undoing ? "撤销中…" : "撤销"}
+            </Button>
           </div>
         )}
-        {error && !dialog && (
+        {((error && !dialog) || undoError) && (
           <p role="alert" className="basis-full px-1 whitespace-pre-line text-destructive">
-            {error}
+            {undoError ?? error}
           </p>
         )}
         <div className="flex items-center gap-2 px-1 sm:mr-auto">
@@ -127,7 +175,7 @@ export function LibraryBatchBar({
               size="sm"
               variant="ghost"
               className="text-muted-foreground pointer-coarse:h-11"
-              disabled={run.isPending}
+              disabled={busy}
               onClick={() => {
                 const next = new Set(selected);
                 for (const { id } of shown) {
@@ -148,7 +196,7 @@ export function LibraryBatchBar({
               size="sm"
               variant="outline"
               aria-label={label}
-              disabled={n === 0 || run.isPending}
+              disabled={n === 0 || busy}
               className={cn("max-sm:h-13 max-sm:flex-col max-sm:gap-0.5 sm:pointer-coarse:h-11", destructive && "text-destructive")}
               onClick={onClick}
             >
@@ -160,9 +208,9 @@ export function LibraryBatchBar({
         </div>
       </section>
 
-      <Dialog open={dialog === "tag"} onOpenChange={(next) => !next && !run.isPending && open(null)}>
-        <DialogContent className="max-w-md" dismissible={!run.isPending}>
-          <DialogTitle>给 {n} 本书添加标签</DialogTitle>
+      <Dialog open={dialog?.kind === "tag"} onOpenChange={(next) => !next && !run.isPending && close()}>
+        <DialogContent className="max-w-md" dismissible={!run.isPending} onCloseAutoFocus={focusBar}>
+          <DialogTitle>给 {count} 本书添加标签</DialogTitle>
           <DialogDescription>书上原有的标签保留，已有的不重复添加。</DialogDescription>
           <div className="flex flex-col gap-2">
             <Label htmlFor="batch-tags">标签</Label>
@@ -196,7 +244,7 @@ export function LibraryBatchBar({
             </p>
           )}
           <div className="flex justify-end gap-2">
-            <Button size="sm" variant="outline" className="pointer-coarse:h-11" disabled={run.isPending} onClick={() => open(null)}>
+            <Button size="sm" variant="outline" className="pointer-coarse:h-11" disabled={run.isPending} onClick={close}>
               取消
             </Button>
             {/* 按下时不让输入框失去焦点：那会改变对话框高度，按钮移开，点击落空。点击时再移走焦点，收下没按回车的文字。没有标签时也不禁用。 */}
@@ -208,7 +256,7 @@ export function LibraryBatchBar({
               onClick={(e) => {
                 e.currentTarget.focus();
                 const all = latestTags.current;
-                if (all.length > 0) start("tag", `已给 ${n} 本书添加标签：${all.join("、")}。`, all);
+                if (all.length > 0) start("tag", `已给 ${count} 本书添加标签：${all.join("、")}。`, { tags: all });
                 else setTagHint(true);
               }}
             >
@@ -218,10 +266,11 @@ export function LibraryBatchBar({
         </DialogContent>
       </Dialog>
       <ConfirmDialog
-        open={dialog === "unread"}
-        onOpenChange={(next) => !next && open(null)}
-        title={`把 ${n} 本书标为未读？`}
-        description={`其中 ${withProgress} 本有阅读进度，标为未读后进度会清空，不能撤销。`}
+        open={dialog?.kind === "unread"}
+        onOpenChange={(next) => !next && close()}
+        onCloseAutoFocus={focusBar}
+        title={`把 ${count} 本书标为未读？`}
+        description={`其中 ${withProgress.length} 本有阅读进度，标为未读后进度会清空，不能撤销。`}
         confirmLabel={run.isPending ? "处理中…" : "标为未读"}
         confirmVariant="destructive"
         pending={run.isPending}
@@ -229,15 +278,16 @@ export function LibraryBatchBar({
         onConfirm={markUnread}
       />
       <ConfirmDialog
-        open={dialog === "trash"}
-        onOpenChange={(next) => !next && open(null)}
-        title={`把 ${n} 本书移到回收站？`}
+        open={dialog?.kind === "trash"}
+        onOpenChange={(next) => !next && close()}
+        onCloseAutoFocus={focusBar}
+        title={`把 ${count} 本书移到回收站？`}
         description={`${names}会移到回收站，保留 30 天，期间可以恢复。阅读客户端将读不到这些书。`}
         confirmLabel={run.isPending ? "处理中…" : "移到回收站"}
         confirmVariant="destructive"
         pending={run.isPending}
         error={error}
-        onConfirm={() => start("trash", `已把 ${n} 本书移到回收站。`)}
+        onConfirm={() => start("trash", null)}
       />
     </>
   );
