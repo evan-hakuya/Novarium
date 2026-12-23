@@ -11,6 +11,7 @@ import {
 } from "@tanstack/react-router";
 import { LogOutIcon, MoonIcon, SunIcon, SunMoonIcon } from "lucide-react";
 import { pickFilters } from "@/lib/library";
+import { isSitePath } from "@/lib/site-path";
 import { useTheme, type Theme } from "@/lib/theme";
 import { useCan } from "@/lib/use-can";
 import logoDarkUrl from "@/assets/logo-dark.svg";
@@ -53,6 +54,10 @@ const rootRoute = createRootRouteWithContext<RouterContext>()({
 const loginRoute = createRoute({
   getParentRoute: () => rootRoute,
   path: "/login",
+  // to：登录后回到原来要去的页面，只接受站内路径（#425）。不合法的要写成 undefined：不返回的话，原始值仍会留在 search 里。
+  validateSearch: (search: Record<string, unknown>): { to?: string } => ({
+    to: typeof search.to === "string" && isSitePath(search.to) ? search.to : undefined,
+  }),
   beforeLoad: async ({ context }) => {
     // 受限会话仍可以用密码登录。
     const session = await getSession(context.queryClient);
@@ -74,7 +79,7 @@ const ownerRoute = createRoute({
     // 受限会话只能打开书详情页，有编辑正文的权限时还能打开重新整理页。
     const page = /^\/books\/[^/]+(\/reprocess)?\/?$/.exec(location.pathname);
     const allowed = !scopes || (page && (!page[1] || scopes.includes("edit")));
-    if (!authenticated || !allowed) throw redirect({ to: "/login" });
+    if (!authenticated || !allowed) throw redirect({ to: "/login", search: location.href === "/" ? {} : { to: location.href } });
   },
   component: OwnerLayout,
 });
@@ -165,8 +170,11 @@ const reprocessRoute = createRoute({
   getParentRoute: () => ownerRoute,
   path: "/books/$bookId/reprocess",
   component: ReprocessPage,
-  // edit：从书详情页的「编辑」进入，打开时就进入编辑模式。
-  validateSearch: (search: Record<string, unknown>): { edit?: boolean } => (search.edit === true || search.edit === "1" ? { edit: true } : {}),
+  // edit：从书详情页的「编辑」或阅读客户端进入，打开时就进入编辑模式。chapter：客户端里正在读的那一章，直接打开它的正文（#425）。
+  validateSearch: (search: Record<string, unknown>): { edit?: boolean; chapter?: number } => ({
+    edit: search.edit === true || search.edit === "1" || undefined,
+    chapter: Number.isSafeInteger(search.chapter) && (search.chapter as number) >= 0 ? (search.chapter as number) : undefined,
+  }),
 });
 
 const statsRoute = createRoute({

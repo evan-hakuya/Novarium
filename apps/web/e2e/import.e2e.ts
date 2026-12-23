@@ -3253,7 +3253,7 @@ test("a token with the edit permission opens the edit page from a client without
   await expect(client.getByRole("link", { name: "编辑", exact: true })).toBeVisible();
   for (const name of ["编辑信息", "刮削", "下载", "回退版本", "删除这本书", "标为读完"]) await expect(client.getByRole("button", { name, exact: true })).toHaveCount(0);
   await client.goto("/settings");
-  await expect(client).toHaveURL(/\/login$/);
+  await expect(client).toHaveURL(/\/login\?to=/);
 
   // 去掉权限后，已经打开的会话立即失效。
   await card.getByRole("button", { name: "权限", exact: true }).click();
@@ -3261,7 +3261,74 @@ test("a token with the edit permission opens the edit page from a client without
   await card.getByRole("button", { name: "保存权限" }).click();
   await expect(permissions).toHaveText("查看记录阅读进度");
   await client.goto(`/books/${id}`);
+  await expect(client).toHaveURL(/\/login\?to=/);
+
+  await context.close();
+  await page.request.delete(`/api/admin/books/${id}`);
+});
+
+test("opening a chapter from a client lands on its text, also after login, and saving says how to refresh (#425)", async ({ page, browser, baseURL }) => {
+  await login(page);
+  const { options } = await (await page.request.get("/api/admin/settings/process-options")).json();
+  const id = crypto.randomUUID();
+  const versionId = crypto.randomUUID();
+  const lines = Array.from({ length: 30 }, (_, i) => `　　这是第${i + 1}段，灯还亮着。`);
+  const text = Array.from({ length: 12 }, (_, i) => [`第${i + 1}章 标题${i + 1}`, ...lines].join("\n\n")).join("\n\n");
+  await page.request.put(`/api/admin/books/${id}/original`, { data: Buffer.from(text) });
+  await page.request.put(`/api/admin/books/${id}/versions/${versionId}/text`, { data: Buffer.from("字".repeat(12)) });
+  const chapters = Array.from({ length: 12 }, (_, order) => ({ order, title: `第${order + 1}章 标题${order + 1}`, number: order + 1, byteOffset: order * 3, byteLength: 3 }));
+  expect((await page.request.post("/api/admin/books", { data: { id, versionId, title: "跳转测试", originalName: "a.txt", options, chapters } })).status()).toBe(201);
+
+  const context = await browser.newContext({ baseURL, viewport: { width: 390, height: 780 }, hasTouch: true, isMobile: true });
+  const client = await context.newPage();
+  client.setDefaultTimeout(15_000);
+  await client.goto(`/api/source/books/${id}/chapters/7`);
+  await expect(client).toHaveURL(/\/login\?to=/);
+  await client.locator("#password").fill(OWNER_PASSWORD);
+  await client.getByRole("button", { name: "登录" }).click();
+  await expect(client).toHaveURL(new RegExp(`/books/${id}/reprocess\\?edit=true&chapter=7$`));
+
+  // 手机上直接是第八章的正文，标题在吸顶编辑栏下方。
+  const heading = client.getByRole("heading", { name: "第8章 标题8" });
+  await expect(heading).toBeInViewport();
+  const bar = client.locator("[data-edit-toggle]").filter({ visible: true });
+  await expect.poll(async () => (await heading.boundingBox())!.y - ((await bar.boundingBox())!.y + (await bar.boundingBox())!.height)).toBeGreaterThan(0);
+  const save = client.getByRole("button", { name: "保存为新版本" }).filter({ visible: true });
+
+  await test.step("a text change asks to refresh the chapter", async () => {
+    await client.locator("[data-line]").nth(1).tap();
+    await client.locator("textarea:visible").fill("灯灭了。");
+    await heading.tap();
+    await expect(client.getByLabel("编辑状态").filter({ visible: true })).toContainText("可撤销");
+    await save.tap();
+    await expect(client.getByText("已保存。回到阅读 App 刷新本章，就能看到修改。")).toBeVisible();
+  });
+
+  await test.step("a changed table of contents asks to update it first", async () => {
+    await client.goto(`/books/${id}/reprocess?edit=true&chapter=7`);
+    await expect(heading).toBeInViewport();
+    // 不含序号的一段：设成章节后没有序号异常，可以保存。
+    await client.locator("[data-line]").nth(1).tap();
+    await client.getByRole("button", { name: "设为章节" }).filter({ visible: true }).tap();
+    await expect(client.getByText("新版本 13 章")).toBeVisible();
+    await save.tap();
+    await expect(client.getByText("已保存，目录有变化。回到阅读 App 先更新目录，再刷新本章。")).toBeVisible();
+    await client.reload();
+    await expect(client.getByRole("heading", { name: "跳转测试" })).toBeVisible();
+    await expect(client.getByText("目录有变化")).toHaveCount(0);
+  });
+
+  // 旧目录里的章节已经不存在：照常打开编辑页；站外地址不会被当成登录后的去处。
+  for (const chapter of ["99", "-1", "x"]) {
+    await client.goto(`/books/${id}/reprocess?edit=true&chapter=${chapter}`);
+    await expect(client.getByRole("button", { name: "第1章 标题1", exact: true })).toBeVisible();
+  }
+  await client.getByRole("button", { name: "退出登录" }).tap();
   await expect(client).toHaveURL(/\/login$/);
+  await client.goto("/login?to=//example.com");
+  await client.locator("#password").fill(OWNER_PASSWORD);
+  await client.getByRole("button", { name: "登录" }).tap();
+  await expect(client).toHaveURL(`${baseURL}/`);
 
   await context.close();
   await page.request.delete(`/api/admin/books/${id}`);

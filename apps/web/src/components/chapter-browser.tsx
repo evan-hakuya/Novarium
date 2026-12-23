@@ -245,6 +245,8 @@ export function ChapterBrowser({
         data-chapter-scroll
         className={cn(
           "relative scroll-mt-4 px-4 pt-4 md:overflow-y-auto md:px-6 md:pt-6 [&:has([data-chapter-footer])>[data-fallback-back]]:hidden",
+          // 手机编辑时停在吸顶小栏下方，标题不被盖住（#425）。
+          rowActions && "max-md:scroll-mt-14",
           !reading && "max-md:hidden",
         )}
       >

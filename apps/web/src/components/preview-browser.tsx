@@ -98,6 +98,7 @@ export function PreviewBrowser({
   disabled,
   editable = false,
   initialEditing = false,
+  initialChapter,
   onEditingChange,
   exitFocus,
   saveAction,
@@ -117,6 +118,8 @@ export function PreviewBrowser({
   editable?: boolean;
   /** 打开时就进入编辑模式（书详情页的「编辑」入口）。 */
   initialEditing?: boolean;
+  /** 打开时直接到这一章的正文（从阅读客户端过来，#425）。 */
+  initialChapter?: number;
   /** 编辑开关变化时通知调用方，用来收起整理选项（#243）。 */
   onEditingChange?: (editing: boolean) => void;
   /**
@@ -129,7 +132,10 @@ export function PreviewBrowser({
   applyLabel?: string;
 }) {
   const can = useCan();
-  const [selected, setSelected] = useState(0);
+  // 客户端里的旧目录可能指向已经不存在的章节，这时照常从第一章开始。
+  const [arrival] = useState(initialChapter !== undefined && initialChapter < version.chapters.length ? initialChapter : undefined);
+  const arriving = useRef(arrival !== undefined);
+  const [selected, setSelected] = useState(arrival ?? 0);
   const [reveal, setReveal] = useState(0);
   const [editing, setEditing] = useState(editable && initialEditing);
   useEffect(() => {
@@ -288,7 +294,9 @@ export function PreviewBrowser({
   // open：没有高亮时，窄屏也直接打开正文（搜索命中章节标题）。
   // keepFocus：从「上一处 / 下一处」跳转，焦点留在按钮上。
   /** 跳转目标；seam 为真时正文对照前后文（从章节序号异常跳来，#327）。 */
-  const [target, setTarget] = useState<{ order: number; line?: string | { start: number; end: number }; open?: boolean; keepFocus?: boolean; seam?: boolean }>();
+  const [target, setTarget] = useState<{ order: number; line?: string | { start: number; end: number }; open?: boolean; keepFocus?: boolean; seam?: boolean } | undefined>(
+    arrival === undefined ? undefined : { order: arrival, open: true },
+  );
   const textOf = useCallback((order: number) => chapterText(version.text, version.chapters[order]!), [version]);
   // 搜索范围：全书，或只搜当前选中的章（#356）；跟着选中的章走，换章后按原搜索词重新查找。
   const [searchScope, setSearchScope] = useState<"book" | "chapter">("book");
@@ -350,7 +358,12 @@ export function PreviewBrowser({
     if (!editing) return;
     let frame = requestAnimationFrame(() => {
       // 手机上滚到吸顶小栏（它在工具栏上方），宽屏滚到工具栏；隐藏的那个没有 offsetParent。
-      frame = requestAnimationFrame(() => (phoneBarRef.current?.offsetParent ? phoneBarRef : toolbarRef).current?.scrollIntoView({ block: "start" }));
+      frame = requestAnimationFrame(() => {
+        if (arriving.current) {
+          arriving.current = false;
+          setReveal((n) => n + 1);
+        } else (phoneBarRef.current?.offsetParent ? phoneBarRef : toolbarRef).current?.scrollIntoView({ block: "start" });
+      });
     });
     return () => cancelAnimationFrame(frame);
   }, [editing]);
