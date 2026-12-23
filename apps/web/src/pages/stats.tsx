@@ -125,7 +125,8 @@ function Report({ books, stats }: { books: BookSummary[]; stats: Stats }) {
           <ul className="grid gap-x-8 gap-y-1 sm:grid-cols-2">
             {authors.map(({ author, books: list }) => (
               <li key={author} className="min-w-0 text-sm">
-                <LibraryLink filters={{ author: [author] }} label={`${author}，${list.length} 本，在书库查看`} className="-mx-2 flex items-center gap-3 rounded-lg px-2 py-1.5 transition-colors hover:bg-muted/60">
+                {/* 不用 aria-label：读屏要能读到书名，本数与去向由 title 补充。 */}
+                <Link to="/" search={{ author: [author] }} title={`${author}，${list.length} 本，在书库查看`} className="-mx-2 flex items-center gap-3 rounded-lg px-2 py-1.5 transition-colors hover:bg-muted/60">
                   <span className="flex shrink-0 -space-x-5">
                     {list.slice(0, 2).map((b) => (
                       <BookCover key={b.id} book={b} className="h-14 w-10.5 [&>span]:px-0.5 [&>span]:text-[8px]" />
@@ -136,7 +137,7 @@ function Report({ books, stats }: { books: BookSummary[]; stats: Stats }) {
                     <span className="block truncate text-muted-foreground">{list.map((b) => b.title).join("、")}</span>
                   </span>
                   <ChevronRight aria-hidden className="size-4 shrink-0 text-muted-foreground" />
-                </LibraryLink>
+                </Link>
               </li>
             ))}
           </ul>

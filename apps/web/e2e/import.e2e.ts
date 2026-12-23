@@ -1639,7 +1639,7 @@ test("the statistics page links to books and to the filtered library", async ({ 
   await page.goto("/");
   const titles = page.getByRole("listitem").locator("span.font-medium");
   const search = page.getByRole("searchbox", { name: "搜索书库" });
-  const open = async (name: string) => {
+  const open = async (name: string | RegExp) => {
     await page.getByRole("link", { name: "统计", exact: true }).click();
     await page.getByRole("link", { name, exact: true }).click();
   };
@@ -1656,7 +1656,7 @@ test("the statistics page links to books and to the filtered library", async ({ 
   // 像数字的标签也能带过去。
   await open("标签「2021」，2 本，在书库查看");
   await expect(titles).toHaveText(["乙书", "丙书"]);
-  await open("张三，2 本，在书库查看");
+  await open(/张三.*甲书、乙书/);
   await expect(titles).toHaveText(["甲书", "乙书"]);
   // 「更早」带上所有更早的年份；之后改的筛选刷新后还在。
   await open("更早首发，2 本，在书库查看");
@@ -1664,6 +1664,11 @@ test("the statistics page links to books and to the filtered library", async ({ 
   await page.getByRole("button", { name: "移除筛选：首发年份 2005 年" }).click();
   await page.reload();
   await expect(titles).toHaveText(["甲书"]);
+  // 写错的网址参数不起作用，也不清掉记住的筛选。
+  for (const wrong of ["/?tag=abc", "/?utm=1"]) {
+    await page.goto(wrong);
+    await expect(titles).toHaveText(["甲书"]);
+  }
   await page.getByRole("button", { name: /^筛选/ }).click();
   const panel = page.getByRole("region", { name: "筛选书库" });
   await expect(panel.getByRole("group", { name: "首发年份" }).getByRole("button")).toHaveText(["2021 年", "2005 年", "2001 年"]);

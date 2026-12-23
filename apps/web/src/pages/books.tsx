@@ -24,6 +24,7 @@ import {
   LIBRARY_SORTS,
   matchesFilters,
   parseFilters,
+  pickFilters,
   reachableValues,
   sortBooks,
   visibleTags,
@@ -68,7 +69,8 @@ export function BooksPage() {
       ? "没有撤销：有的书已经放回或不在回收站里。其余的书请到回收站恢复。"
       : `撤销失败：${describeError(undo.error)}`;
   // 从统计页的链接进来：换掉记住的筛选与搜索词，本数才和统计页一致；随后去掉网址参数，刷新时不再覆盖之后的选择。
-  const linked = useSearch({ from: "/owner/" });
+  // 路由会把 validateSearch 丢掉的参数并回来，所以这里再筛一次。
+  const linked = pickFilters(useSearch({ from: "/owner/" }));
   const isLinked = Object.keys(linked).length > 0;
   const navigate = useNavigate();
   useEffect(() => {
