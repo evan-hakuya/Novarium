@@ -1,8 +1,8 @@
 import { describe, expect, it } from "vitest";
-import { aboutChars, favouriteTags, HEAT_DAYS, readingStats, readingStatusLine, readingTime, releaseYears, repeatAuthors } from "./stats";
+import { aboutChars, dayName, favouriteTags, readingStats, readingStatusLine, readingTime, releaseYears, repeatAuthors } from "./stats";
 
 const wan = (n: number) => n * 30_000;
-const days = (...list: string[]) => list.map((day) => ({ day, chapters: 3 }));
+const days = (...list: string[]) => list.map((day) => ({ day, bookId: "a", chapters: 3 }));
 
 describe("统计", () => {
   it("字数与读完时间按大小换单位", () => {
@@ -15,10 +15,42 @@ describe("统计", () => {
     expect(readingStats([], "2026-03-02")).toBeNull();
     const result = readingStats(days("2025-01-01", "2026-02-27", "2026-02-28", "2026-03-01"), "2026-03-02")!;
     expect(result).toMatchObject({ headline: "你已经连续读了 3 天。", activeDays: 3, chapters: 9 });
-    expect(result.heat).toHaveLength(HEAT_DAYS);
-    expect(result.heat.at(-1)).toEqual({ day: "2026-03-02", chapters: 0 });
     const headline = (today: string) => readingStats(days("2026-03-01"), today)!.headline;
     expect([headline("2026-03-01"), headline("2026-03-02"), headline("2026-03-05")]).toEqual(["今天翻开了 3 章。", "昨天读过书。", "上次读书是 4 天前。"]);
+  });
+
+  it("图随记录变长；只读过一天或停读超过一周时不画", () => {
+    const chart = (today: string, ...list: string[]) => {
+      const c = readingStats(days(...list), today)!.chart;
+      return c && [c.kind, c.days.length, c.days[0]!.day];
+    };
+    const today = "2026-03-02";
+    expect(chart(today, today)).toBeNull();
+    expect(chart(today, "2026-02-24", today)).toEqual(["bars", 7, "2026-02-24"]);
+    expect(chart(today, "2026-02-23", today)).toEqual(["bars", 28, "2026-02-03"]);
+    expect(chart(today, "2026-01-06", today)).toEqual(["bars", 28, "2026-02-03"]);
+    // 从第 57 天起画格子，从第一次读的那一周开始，最多 26 周。
+    expect(chart(today, "2026-01-05", today)).toEqual(["grid", 63, "2025-12-30"]);
+    expect(chart(today, "2025-01-01", "2025-09-02", today)).toEqual(["grid", 182, "2025-09-02"]);
+    // 26 周以前的记录不影响图。
+    expect(chart(today, "2025-01-01", today)).toBeNull();
+    expect(chart("2026-03-09", "2026-03-01", "2026-03-02")).toEqual(["bars", 28, "2026-02-10"]);
+    expect(chart("2026-03-10", "2026-03-01", "2026-03-02")).toBeNull();
+  });
+
+  it("最近读的书：最近读的在前，章数只算最近 26 周；同一天的几本合成一天", () => {
+    const row = (day: string, bookId: string, chapters: number) => ({ day, bookId, chapters });
+    const today = "2026-03-02";
+    const result = readingStats([row("2025-01-01", "a", 50), row("2026-02-20", "c", 9), row("2026-03-01", "a", 2), row(today, "a", 1), row(today, "b", 4)], today)!;
+    expect(result.books).toEqual([{ bookId: "b", chapters: 4, last: today }, { bookId: "a", chapters: 3, last: today }, { bookId: "c", chapters: 9, last: "2026-02-20" }]);
+    expect(result).toMatchObject({ activeDays: 3, chapters: 16, paused: false });
+    expect(result.chart!.days.at(-1)).toEqual({ day: today, chapters: 5 });
+    expect(readingStats([row("2026-03-02", "a", 1), row("2026-03-02", "b", 4)], today)!.headline).toBe("今天翻开了 5 章。");
+    // 日期在今天之后的不算。
+    expect(readingStats([row(today, "a", 2), row("2026-03-03", "a", 5)], today)).toMatchObject({ headline: "今天翻开了 2 章。", activeDays: 1, chapters: 2, chart: null });
+    // 半年多没读：只剩一句话。
+    expect(readingStats([row("2025-01-01", "a", 50)], today)).toMatchObject({ paused: true, activeDays: 0, books: [], chart: null });
+    expect([today, "2026-03-01", "2026-02-09"].map((d) => dayName(d, today))).toEqual(["今天", "昨天", "2 月 9 日"]);
   });
 
   it("阅读状态只写有的", () => {

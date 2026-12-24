@@ -4,7 +4,7 @@ import type { AppDeps } from "./app";
 import { books, chapters, readingLog } from "./db/schema";
 import { beforeMigration, QUARTER_MS } from "./reading";
 
-/** 页面显示最近 26 周，「天数最多的书」也只看这段时间。 */
+/** 页面的天数与章数只算最近 26 周，「天数最多的书」也只看这段时间。 */
 const WINDOW_DAYS = 26 * 7;
 const DAY_MS = 24 * 60 * 60 * 1000;
 
@@ -33,13 +33,13 @@ export function createStatsRoutes() {
         .innerJoin(books, eq(books.currentVersionId, chapters.versionId))
         .orderBy(desc(chapters.byteLength))
         .limit(1),
-      // 同一章一天只算一次。
+      // 每天每本书翻开的章数；同一章一天只算一次。
       db
-        .select({ day: day.as("day"), chapters: sql<number>`count(distinct ${readingLog.bookId} || ':' || ${readingLog.ord})` })
+        .select({ day: day.as("day"), bookId: readingLog.bookId, chapters: sql<number>`count(distinct ${readingLog.ord})` })
         .from(readingLog)
         .innerJoin(books, eq(books.id, readingLog.bookId))
-        .groupBy(sql`day`)
-        .orderBy(sql`day`)
+        .groupBy(sql`day`, readingLog.bookId)
+        .orderBy(sql`day`, readingLog.bookId)
         .catch(beforeMigration),
       db
         .select({ bookId: readingLog.bookId, days: sql<number>`count(distinct ${day})`.as("days") })

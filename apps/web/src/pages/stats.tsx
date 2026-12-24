@@ -8,11 +8,12 @@ import { BookCover } from "@/components/book-metadata";
 import { Button } from "@/components/ui/button";
 import { Card, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
 import { filterOptions, yearValue, type LibraryFilters } from "@/lib/library";
-import { aboutChars, favouriteTags, localDay, readingStats, readingStatusLine, readingTime, releaseYears, repeatAuthors } from "@/lib/stats";
+import { aboutChars, dayName, favouriteTags, localDay, readingStats, readingStatusLine, readingTime, releaseYears, repeatAuthors } from "@/lib/stats";
 import { cn } from "@/lib/utils";
 
 const TAG_LIMIT = 12;
 const AUTHOR_LIMIT = 8;
+const RECENT_LIMIT = 4;
 const muted = "text-sm text-muted-foreground";
 
 /** 统计页（#418）：书库的几个数字、阅读记录与口味，像一份报告从上往下读。 */
@@ -171,7 +172,8 @@ const LibraryLink = ({ filters, label, ...rest }: { filters: LibraryFilters; lab
 );
 
 function ReadingSection({ books, stats, byId }: { books: BookSummary[]; stats: Stats; byId: Map<string, BookSummary> }) {
-  const reading = readingStats(stats.days, localDay(new Date()));
+  const today = localDay(new Date());
+  const reading = readingStats(stats.days, today);
   if (!reading) {
     return (
       <>
@@ -180,43 +182,112 @@ function ReadingSection({ books, stats, byId }: { books: BookSummary[]; stats: S
       </>
     );
   }
+  const { chart, activeDays, chapters, paused } = reading;
   const most = stats.mostDays && stats.mostDays.days > 1 ? byId.get(stats.mostDays.bookId) : undefined;
+  const recent = reading.books.flatMap((r) => (byId.has(r.bookId) ? [{ ...r, book: byId.get(r.bookId)! }] : [])).slice(0, RECENT_LIMIT);
+  // 只读过一天时，结论和书已经说完了，不再写天数与章数。
+  const several = activeDays > 1;
   return (
     <>
       <Headline>{reading.headline}</Headline>
-      <Heatmap heat={reading.heat} activeDays={reading.activeDays} />
-      <p className={muted}>
-        这段时间有 {reading.activeDays} 天在读，翻开过 {reading.chapters.toLocaleString("zh-CN")} 章。
-        {stats.finishedThisMonth > 0 && `本月读完 ${stats.finishedThisMonth} 本。`}
-        {most && (
-          <>
-            读的天数最多的是<TitleLink book={most} />，有 {stats.mostDays!.days} 天。
-          </>
-        )}
-      </p>
+      {chart?.kind === "bars" && <DayBars days={chart.days} today={today} />}
+      {chart?.kind === "grid" && <DayGrid days={chart.days} />}
+      {(several || stats.finishedThisMonth > 0) && (
+        <p className={muted}>
+          {several && `最近 26 周有 ${activeDays} 天在读，翻开过 ${chapters.toLocaleString("zh-CN")} 章。`}
+          {stats.finishedThisMonth > 0 && `本月读完 ${stats.finishedThisMonth} 本。`}
+          {most && (
+            <>
+              读的天数最多的是<TitleLink book={most} />，有 {stats.mostDays!.days} 天。
+            </>
+          )}
+        </p>
+      )}
+      {recent.length > 0 && (
+        <div className="flex flex-col gap-2">
+          {(several || paused) && <h3 className="text-sm font-medium">{paused ? "上次在读" : "最近在读"}</h3>}
+          <ul className="grid gap-x-6 gap-y-1 sm:grid-cols-2">
+            {recent.map(({ book, chapters, last }) => (
+              <li key={book.id} className="min-w-0 text-sm">
+                <Link to="/books/$bookId" params={{ bookId: book.id }} className="-mx-2 flex items-center gap-3 rounded-lg px-2 py-1.5 transition-colors hover:bg-muted/60">
+                  <BookCover book={book} className="h-20 w-15" />
+                  <span className="min-w-0">
+                    <span title={book.title} className="block truncate font-medium">{book.title}</span>
+                    <span className="block text-muted-foreground tabular-nums">
+                      {chapters.toLocaleString("zh-CN")} 章{(several || paused) && ` · ${dayName(last, today)}`}
+                    </span>
+                  </span>
+                </Link>
+              </li>
+            ))}
+          </ul>
+        </div>
+      )}
     </>
+  );
+}
+
+type DayCount = { day: string; chapters: number };
+const readDays = (days: DayCount[]) => days.filter((d) => d.chapters > 0);
+/** 图给读屏用的文字版。 */
+const DayList = ({ days }: { days: DayCount[] }) => (
+  <ul className="sr-only">
+    {readDays(days).map(({ day, chapters }) => (
+      <li key={day}>
+        {day}：{chapters} 章
+      </li>
+    ))}
+  </ul>
+);
+
+/** 每天一根柱。7 天时写出章数与星期，28 天时每 7 天写一次日期。 */
+function DayBars({ days, today }: { days: DayCount[]; today: string }) {
+  const max = Math.max(...days.map((d) => d.chapters));
+  const week = days.length === 7;
+  const label = (day: string, i: number) => {
+    if (day === today) return "今天";
+    if (week) return `周${"日一二三四五六"[new Date(day).getUTCDay()]}`;
+    return (days.length - 1 - i) % 7 === 0 ? `${Number(day.slice(5, 7))}/${Number(day.slice(8))}` : "";
+  };
+  return (
+    <div className={cn("relative", week && "max-w-md")}>
+      <div role="img" aria-label={`最近 ${days.length} 天有 ${readDays(days).length} 天在读`} className="flex h-32 items-end">
+        {days.map(({ day, chapters }, i) => (
+          <span
+            key={day}
+            title={`${day}：${chapters} 章`}
+            className={cn("flex h-full min-w-0 flex-1 flex-col items-center justify-end gap-1 text-xs whitespace-nowrap tabular-nums", week ? "px-1" : "px-px sm:px-[2px]")}
+          >
+            {week && chapters > 0 && <span>{chapters}</span>}
+            <span
+              className={cn("w-full rounded-t-sm", chapters === 0 ? "bg-muted" : day === today ? "bg-primary" : "bg-primary/50")}
+              style={{ height: chapters ? `${Math.max(4, (chapters / max) * 72)}%` : 2 }}
+            />
+            {/* 28 天的柱比「今天」两个字窄，靠右对齐才不会超出图的右边。 */}
+            <span className={cn("h-4", !week && "self-end", day === today ? "font-medium" : "text-muted-foreground")}>{label(day, i)}</span>
+          </span>
+        ))}
+      </div>
+      <DayList days={days} />
+    </div>
   );
 }
 
 const heatColor = (chapters: number) => (chapters === 0 ? "bg-muted" : chapters < 15 ? "bg-primary/25" : chapters < 25 ? "bg-primary/55" : "bg-primary");
 
-function Heatmap({ heat, activeDays }: { heat: { day: string; chapters: number }[]; activeDays: number }) {
+/** 一格一天，一列一周；列数随记录变长，格子不超过固定大小。 */
+function DayGrid({ days }: { days: DayCount[] }) {
+  const weeks = days.length / 7;
   return (
-    <div className="relative flex flex-col gap-2">
-      <div role="img" aria-label={`最近 26 周有 ${activeDays} 天在读`} className="grid grid-flow-col grid-cols-[repeat(26,minmax(0,1fr))] grid-rows-7 gap-[3px]">
-        {heat.map(({ day, chapters }) => (
+    <div className="relative flex flex-col gap-2" style={{ maxWidth: weeks * 34 }}>
+      <div role="img" aria-label={`最近 ${weeks} 周有 ${readDays(days).length} 天在读`} className="grid grid-flow-col grid-rows-7 gap-[3px]" style={{ gridTemplateColumns: `repeat(${weeks}, minmax(0, 1fr))` }}>
+        {days.map(({ day, chapters }) => (
           <span key={day} title={`${day}：${chapters} 章`} className={cn("aspect-square rounded-[2px]", heatColor(chapters))} />
         ))}
       </div>
-      <ul className="sr-only">
-        {heat.filter((d) => d.chapters > 0).map(({ day, chapters }) => (
-          <li key={day}>
-            {day}：{chapters} 章
-          </li>
-        ))}
-      </ul>
+      <DayList days={days} />
       <p aria-hidden className="flex items-center justify-between text-xs text-muted-foreground">
-        <span>最近 26 周，一格一天</span>
+        <span>最近 {weeks} 周，一格一天</span>
         <span className="flex items-center gap-1">
           少
           {[0, 1, 15, 25].map((n) => (
