@@ -3198,8 +3198,10 @@ test("reading progress reported by a client shows in the library and on the book
     await expect(page.getByRole("heading", { name: "统计", exact: true })).toBeVisible();
     const reading = page.getByRole("region", { name: "阅读", exact: true });
     await expect(reading).toContainText("今天翻开了 2 章。");
-    await expect(reading).toContainText("这段时间有 1 天在读，翻开过 2 章。本月读完 1 本。");
-    await expect(reading.getByRole("img", { name: "最近 26 周有 1 天在读" })).toBeVisible();
+    await expect(reading).toContainText("本月读完 1 本。");
+    // 只读过一天：不画图，列出读的书（#430）。
+    await expect(reading.getByRole("img", { name: /天在读/ })).toHaveCount(0);
+    await expect(reading.getByRole("link", { name: /进度测试1.*2 章/ })).toHaveAttribute("href", `/books/${ids[0]}`);
     await expect(page.getByRole("region", { name: "书库之最" }).getByRole("listitem")).toHaveCount(3);
     expect(await page.evaluate(() => document.documentElement.scrollWidth - innerWidth)).toBe(0);
     await page.request.delete(`/api/admin/books/${ids[0]}`);

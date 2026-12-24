@@ -8,7 +8,7 @@ const B = "22222222-2222-4222-8222-222222222222";
 const CN = 8 * 60;
 type Stats = {
   longestChapter: { bookId: string; bytes: number } | null;
-  days: { day: string; chapters: number }[];
+  days: { day: string; bookId: string; chapters: number }[];
   mostDays: { bookId: string; days: number } | null;
   finishedThisMonth: number;
 };
@@ -51,15 +51,19 @@ describe("统计", () => {
     await open("2026-03-02T21:00:00", A, 0);
     await open("2026-03-03T00:30:00", A, 0); // UTC 还是 3 月 2 日
     await open("2026-03-03T01:00:00", B, 0);
-    expect((await stats()).days).toEqual([{ day: "2026-03-02", chapters: 2 }, { day: "2026-03-03", chapters: 2 }]);
-    expect((await stats(0)).days).toEqual([{ day: "2026-03-02", chapters: 3 }]);
+    expect((await stats()).days).toEqual([
+      { day: "2026-03-02", bookId: A, chapters: 2 },
+      { day: "2026-03-03", bookId: A, chapters: 1 },
+      { day: "2026-03-03", bookId: B, chapters: 1 },
+    ]);
+    expect((await stats(0)).days).toEqual([{ day: "2026-03-02", bookId: A, chapters: 2 }, { day: "2026-03-02", bookId: B, chapters: 1 }]);
     expect((await stats()).mostDays).toEqual({ bookId: A, days: 2 });
     // 非整点的时区（印度 +5:30）：UTC 18:45 是当地 0:15
     await app.deps.db.delete(schema.readingLog);
     await open("2026-03-03T02:45:00", A, 0);
-    expect((await stats(5 * 60 + 30)).days).toEqual([{ day: "2026-03-03", chapters: 1 }]);
-    expect((await stats(5 * 60 + 15)).days).toEqual([{ day: "2026-03-03", chapters: 1 }]);
-    expect((await stats(5 * 60)).days).toEqual([{ day: "2026-03-02", chapters: 1 }]);
+    expect((await stats(5 * 60 + 30)).days).toEqual([{ day: "2026-03-03", bookId: A, chapters: 1 }]);
+    expect((await stats(5 * 60 + 15)).days).toEqual([{ day: "2026-03-03", bookId: A, chapters: 1 }]);
+    expect((await stats(5 * 60)).days).toEqual([{ day: "2026-03-02", bookId: A, chapters: 1 }]);
     // 天数最多的书只看最近 26 周
     vi.setSystemTime(new Date("2026-08-31T12:00:00+08:00"));
     expect((await stats()).mostDays).toEqual({ bookId: A, days: 1 });
@@ -72,7 +76,7 @@ describe("统计", () => {
     expect((await stats()).days).toEqual([]);
     await open("2026-03-02T09:10:00", A, 3);
     await open("2026-03-02T09:10:10", A, 1);
-    expect((await stats()).days).toEqual([{ day: "2026-03-02", chapters: 2 }]);
+    expect((await stats()).days).toEqual([{ day: "2026-03-02", bookId: A, chapters: 2 }]);
   });
 
   it("本月读完：只算第一次读到最后一章，手动标为读完不算", async () => {

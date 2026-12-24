@@ -2,8 +2,7 @@ import type { BookSummary } from "@/api/books";
 import type { Stats } from "@/api/stats";
 
 const DAY_MS = 24 * 60 * 60 * 1000;
-const WEEKS = 26;
-export const HEAT_DAYS = WEEKS * 7;
+const HEAT_DAYS = 26 * 7;
 /** 首发年份最多列这么多年，更早的合成一栏。 */
 const MAX_YEARS = 15;
 
@@ -31,22 +30,53 @@ export function readingTime(bytes: number): string {
 export const localDay = (now: Date) => new Date(now.getTime() - now.getTimezoneOffset() * 60_000).toISOString().slice(0, 10);
 const addDays = (day: string, n: number) => new Date(Date.parse(day) + n * DAY_MS).toISOString().slice(0, 10);
 
-/** 阅读记录：最近 26 周每天的章数，以及一句话结论。没有记录时返回 null。 */
+/** 图随记录变长：一周内画 7 天的柱，8 周内画 28 天的柱，再长画格子。 */
+const WEEK = 7;
+const BARS_UP_TO_DAYS = 8 * 7;
+const BAR_DAYS = 28;
+
+/**
+ * 阅读记录：一句话结论、最近 26 周的天数与章数、最近读的书，以及要画的图（#430）。没有记录时返回 null。
+ * 只读过一天，或停读超过一周时不画图：大半是空的，看不出什么。
+ */
 export function readingStats(days: Stats["days"], today: string) {
   const last = days.at(-1);
   if (!last) return null;
-  const counts = new Map(days.map((d) => [d.day, d.chapters]));
-  const heat = Array.from({ length: HEAT_DAYS }, (_, i) => {
-    const day = addDays(today, i - HEAT_DAYS + 1);
-    return { day, chapters: counts.get(day) ?? 0 };
-  });
+  const counts = new Map<string, number>();
+  for (const d of days) counts.set(d.day, (counts.get(d.day) ?? 0) + d.chapters);
   // 今天还没读时，连续天数算到昨天。
   let streak = 0;
   for (let day = counts.has(today) ? today : addDays(today, -1); counts.has(day); day = addDays(day, -1)) streak++;
   const ago = Math.round((Date.parse(today) - Date.parse(last.day)) / DAY_MS);
-  const headline = streak > 1 ? `你已经连续读了 ${streak} 天。` : ago <= 0 ? `今天翻开了 ${last.chapters} 章。` : ago === 1 ? "昨天读过书。" : `上次读书是 ${ago} 天前。`;
-  return { heat, headline, activeDays: heat.filter((d) => d.chapters > 0).length, chapters: heat.reduce((n, d) => n + d.chapters, 0) };
+  const headline = streak > 1 ? `你已经连续读了 ${streak} 天。` : ago <= 0 ? `今天翻开了 ${counts.get(last.day)} 章。` : ago === 1 ? "昨天读过书。" : `上次读书是 ${ago} 天前。`;
+
+  const recent = days.filter((d) => d.day > addDays(today, -HEAT_DAYS));
+  const books = new Map<string, { bookId: string; chapters: number; last: string }>();
+  for (const { day, bookId, chapters } of recent) books.set(bookId, { bookId, chapters: (books.get(bookId)?.chapters ?? 0) + chapters, last: day });
+  const activeDays = new Set(recent.map((d) => d.day)).size;
+  const paused = ago > WEEK;
+  const lastDays = (n: number) => Array.from({ length: n }, (_, i) => addDays(today, i - n + 1)).map((day) => ({ day, chapters: counts.get(day) ?? 0 }));
+  const span = recent[0] ? Math.round((Date.parse(today) - Date.parse(recent[0].day)) / DAY_MS) + 1 : 0;
+  const chart =
+    activeDays < 2 || paused
+      ? null
+      : span <= BARS_UP_TO_DAYS
+        ? { kind: "bars" as const, days: lastDays(span <= WEEK ? WEEK : BAR_DAYS) }
+        : { kind: "grid" as const, days: lastDays(Math.ceil(span / 7) * 7) };
+  return {
+    headline,
+    activeDays,
+    chapters: recent.reduce((n, d) => n + d.chapters, 0),
+    paused,
+    chart,
+    /** 最近读的在前；同一天读的，章数多的在前。 */
+    books: [...books.values()].sort((a, b) => b.last.localeCompare(a.last) || b.chapters - a.chapters),
+  };
 }
+
+/** 「今天」「昨天」「12 月 3 日」。 */
+export const dayName = (day: string, today: string) =>
+  day === today ? "今天" : day === addDays(today, -1) ? "昨天" : `${Number(day.slice(5, 7))} 月 ${Number(day.slice(8))} 日`;
 
 /** 「在读 2 本，读完 1 本，还有 19 本没翻开。」 */
 export function readingStatusLine(books: readonly Pick<BookSummary, "reading">[]): string {
