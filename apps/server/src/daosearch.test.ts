@@ -213,7 +213,7 @@ describe("DaoSearch 刮削源", () => {
     expect(calls).toHaveLength(0);
   });
 
-  it.each(["changpei", "shuqi", "newplatform"])("平台不限于名单：能读取 %s 的作品", async (platform) => {
+  it.each(["changpei", "shuqi", "new_platform-2"])("平台不限于名单：能读取 %s 的作品", async (platform) => {
     const { calls, doFetch } = fakeFetch(withSources(() => json(200, { data: { ...book, source: platform, source_book_id: "123" } })));
     expect((await createDaoSearchSource(KEY, doFetch).getBook(`${platform}/123`)).ref).toBe(`${platform}/123`);
     expect(calls[0]!.url).toBe(`${DAOSEARCH_BASE}/books/${platform}/123`);

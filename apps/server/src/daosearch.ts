@@ -23,7 +23,7 @@ export const DAOSEARCH_CACHE_MS = 6 * 60 * 60 * 1000;
 export const DAOSEARCH_SOURCES_CACHE_MS = 7 * 24 * 60 * 60 * 1000;
 
 /** 平台只检查格式，不列名单：DaoSearch 会新增平台，不认识的平台由它返回 404。 */
-const PLATFORM = /^[a-z0-9]+$/;
+const PLATFORM = /^[a-z0-9_-]+$/;
 /** 作品 ID 只允许字母、数字、下划线与连字符，避免「..」等路径段把请求带到别的端点。 */
 const BOOK_ID = /^[A-Za-z0-9_-]+$/;
 
