@@ -22,7 +22,8 @@ export const DAOSEARCH_CACHE_MS = 6 * 60 * 60 * 1000;
 /** /sources 的缓存时长。DaoSearch 说明它很少变化，建议缓存；过期后同样带 ETag 重新验证。 */
 export const DAOSEARCH_SOURCES_CACHE_MS = 7 * 24 * 60 * 60 * 1000;
 
-const PLATFORMS = new Set(["qidian", "fanqie", "jjwxc", "faloo", "qimao", "zongheng", "seventeenk", "sfacg", "ciweimao"]);
+/** 平台只检查格式，不列名单：DaoSearch 会新增平台，不认识的平台由它返回 404。 */
+const PLATFORM = /^[a-z0-9]+$/;
 /** 作品 ID 只允许字母、数字、下划线与连字符，避免「..」等路径段把请求带到别的端点。 */
 const BOOK_ID = /^[A-Za-z0-9_-]+$/;
 
@@ -50,7 +51,8 @@ interface DaoSearchBook extends DaoSearchResult {
   subgenre?: Text | null;
   other_names?: { name: string | null; name_translated: string | null }[] | null;
   updated_at?: string | null;
-  facets?: { key: string; label: string; value?: unknown; value_label: string }[] | null;
+  /** 中文名从 2026-12-18 起提供，之前缓存的响应没有。 */
+  facets?: { key: string; label: string; label_zh?: string | null; value?: unknown; value_label: string; value_label_zh?: string | null }[] | null;
   mature?: boolean;
   source_url?: string | null;
   also_on?: { source: string; url: string }[] | null;
@@ -164,7 +166,12 @@ function toBook(book: DaoSearchBook, info: PlatformInfo | null): ScrapedBook {
     sourceUpdatedAt: book.updated_at ?? null,
     facets: (book.facets ?? [])
       .filter((f) => f.label && f.value_label)
-      .map((f) => ({ key: f.key, label: f.label, value: f.value_label, ...(typeof f.value === "string" && f.value ? { raw: f.value } : {}) })),
+      .map((f) => ({
+        key: f.key,
+        label: f.label_zh || f.label,
+        value: f.value_label_zh || f.value_label,
+        ...(typeof f.value === "string" && f.value ? { raw: f.value } : {}),
+      })),
     mature: typeof book.mature === "boolean" ? book.mature : null,
     sourceUrl: https(book.source_url),
     alsoOn: (book.also_on ?? []).flatMap((e) => {
@@ -180,7 +187,7 @@ function parseRef(ref: string): { platform: string; id: string } {
   const slash = ref.indexOf("/");
   const platform = ref.slice(0, slash);
   const id = ref.slice(slash + 1);
-  if (slash < 1 || !BOOK_ID.test(id) || !PLATFORMS.has(platform)) throw new ScrapeError("not_found", "invalid DaoSearch ref");
+  if (slash < 1 || !BOOK_ID.test(id) || !PLATFORM.test(platform)) throw new ScrapeError("not_found", "invalid DaoSearch ref");
   return { platform, id };
 }
 

@@ -177,7 +177,7 @@ export function formatReleased(released: Released | null): string | null {
 
 export const formatDate = (iso: string | null) => (iso ? new Date(iso).toLocaleDateString("zh-CN") : null);
 
-/** 平台标记。value 是源站显示的英文文字，raw 是 DaoSearch 的原值（#99 起保存，如 male、true、女主）。 */
+/** 平台标记。label 与 value 是 DaoSearch 的官方中文，2026-12-24 之前保存的是英文；raw 是原值（#99 起保存，如 male、true、女主）。 */
 export interface Facet {
   key: string;
   label: string;
@@ -185,16 +185,17 @@ export interface Facet {
   raw?: string;
 }
 
+// 下面三张对照表用于还是英文的标记，叫法与 DaoSearch 的官方中文一致。
+
 /** 是或否的标记：只显示名称，例如「签约」。 */
 const flagNames: Record<string, string> = {
   signed: "签约",
   vip: "VIP",
   paid_vip: "VIP付费",
-  editors_pick: "编辑推荐",
+  editors_pick: "精品",
   exclusive: "独家",
   first_on_source: "首发",
   licensed: "授权作品",
-  fan_title: "同人",
   branching_story: "多分支",
 };
 
@@ -202,6 +203,7 @@ const flagNames: Record<string, string> = {
 const valueOnly: Record<string, Record<string, string>> = {
   audience: { male: "男频", Male: "男频", female: "女频", Female: "女频" },
   access: { paid: "VIP付费", "Paid (VIP)": "VIP付费", free: "免费", Free: "免费" },
+  first_on_source: { "First on Ciweimao": "刺猬猫首发", "First on Qimao": "七猫首发", "First on 17K": "17K首发" },
 };
 
 /** 显示名称和值的标记，例如「作家等级 白金」。值的中文只收实测见过的，没见过的显示源站文字。 */
@@ -210,8 +212,9 @@ const named: Record<string, { name: string; values?: Record<string, string> }> =
   pov: { name: "视角", values: { "Female Lead": "女主", "Male Lead": "男主" } },
   theme: { name: "主题", values: { Love: "爱情" } },
   age: { name: "年龄" },
-  licensed_from: { name: "版权方", values: { "Chinese Online": "中文在线" } },
-  first_published: { name: "首发月份" },
+  licensed_from: { name: "版权方", values: { "Chinese Online": "中文在线", Zongheng: "纵横中文网" } },
+  fan_title: { name: "粉丝称号" },
+  first_published: { name: "首发" },
 };
 
 const hasHan = (s: string) => /\p{Script=Han}/u.test(s);
@@ -223,16 +226,19 @@ const hasHan = (s: string) => /\p{Script=Han}/u.test(s);
 export function facetText(facet: Facet): { name: string | null; value: string } | null {
   const flag = flagNames[facet.key];
   if (flag && facet.raw === "false") return null;
-  if (flag && (facet.raw === "true" || facet.value === facet.label)) return { name: null, value: flag };
+  if (hasHan(facet.label) && hasHan(facet.value) && (facet.key in valueOnly || facet.label === facet.value)) return { name: null, value: facet.value };
   const only = valueOnly[facet.key];
   const value = only?.[facet.raw ?? ""] ?? only?.[facet.value];
   if (value) return { name: null, value };
+  if (flag && (facet.raw === "true" || facet.value === facet.label)) return { name: null, value: flag };
   const n = named[facet.key];
   if (facet.key === "first_published" && facet.raw && /^\d{4}-\d{2}$/.test(facet.raw)) {
     return { name: n!.name, value: `${facet.raw.slice(0, 4)}年${Number(facet.raw.slice(5))}月` };
   }
-  const v = n?.values?.[facet.raw ?? ""] ?? n?.values?.[facet.value] ?? (facet.raw && hasHan(facet.raw) ? facet.raw : facet.value);
-  return { name: n?.name ?? flag ?? facet.label, value: v };
+  const v = hasHan(facet.value)
+    ? facet.value
+    : (n?.values?.[facet.raw ?? ""] ?? n?.values?.[facet.value] ?? (facet.raw && hasHan(facet.raw) ? facet.raw : facet.value));
+  return { name: hasHan(facet.label) ? facet.label : (n?.name ?? flag ?? facet.label), value: v };
 }
 
 /** 平台标记的文字，例如「男频」「作家等级 白金」；不显示的标记为 null。 */
