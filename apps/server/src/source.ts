@@ -62,7 +62,8 @@ async function tocEntries(db: AppDeps["db"], bookId: string) {
 
 /**
  * 简介规则：在读的书第一行写「上次读到」（ADR 0015）。日期在客户端里算，服务器不知道所有者的时区。
- * position 用于详情页：把阅读位置设到那一章，只对没读过的书、或本机位置更旧时生效；本机就在那一章时不动，保留章内的位置。
+ * position 用于详情页：把阅读位置设到那一章。只在本机没读过、还停在上次报过的地方（服务端知道的更新）、或本机位置更旧时生效；
+ * 本机就在那一章时不动，保留章内的位置。跳过去以后还没打开书，所以另记下 moved，打开时算没换章。
  */
 const introRule = (position = "") => `$.intro
 @js:
@@ -71,22 +72,23 @@ try {
   if (at) {
     var day = new Date(at), title = String(java.getString('$.readTitle')).replace(/</g, '＜').replace(/>/g, '＞');
     result = String(result).replace(/^(<usehtml>)?/, function (tag) {
-      return tag + '上次读到：' + title + ' · ' + (day.getMonth() + 1) + ' 月 ' + day.getDate() + ' 日' + (tag ? '<br>' : '\\n');
+      return tag + '上次读到：' + (tag ? title.replace(/&/g, '&amp;') : title) + ' · ' + (day.getMonth() + 1) + ' 月 ' + day.getDate() + ' 日' + (tag ? '<br>' : '\\n');
     });${position}
   }
 } catch (e) {}
 result`;
 const SET_POSITION = `
-    var index = Number(java.getString('$.readIndex'));
-    if (index >= 0 && index != book.durChapterIndex && ((!book.durChapterIndex && !book.durChapterPos) || at > book.durChapterTime)) {
+    var index = Number(java.getString('$.readIndex')), key = 'novarium:' + java.getString('$.id'), here = book.durChapterIndex;
+    if (index >= 0 && index != here && ((!here && !book.durChapterPos) || String(cache.get(key)).split('@')[1] === String(here) || at > book.durChapterTime)) {
       book.durChapterIndex = index;
       book.durChapterPos = 0;
       book.durChapterTitle = title;
+      cache.put(key + ':moved', 'chapters' + java.getString('$.readOrder'));
     }`;
 
 /**
  * 阅读保存阅读位置时上报章节（ADR 0015）。只有支持书源回调的版本会执行；返回 false 表示不接管客户端自己的行为。
- * 打开书就会触发一次，所以用 cache 记下本机上次报的章：还是那一章（或第一次报）时带上 resume，不覆盖别处的进度。
+ * 打开书就会触发一次，所以用 cache 记下本机上次报的章（和它的目录序号）：还是那一章（或第一次报）时带上 resume，不覆盖别处的进度。
  * 退出时还会再触发，十分钟内同样的提示只弹一次。
  * 章节地址形如 …/books/{书 ID}/chapters/{order}，卷条目是 …/volumes/{order}。
  */
@@ -96,12 +98,15 @@ const progressCallback = (origin: string, token: string) => `(function () {
     var m = /\\/books\\/([\\w-]+)\\/(chapters|volumes)\\/(\\d+)/.exec(String(chapter.url));
     if (m) {
       var key = 'novarium:' + m[1], here = m[2] + m[3], seen = cache.get(key);
+      var resume = !seen || String(seen).split('@')[0] === here || String(cache.get(key + ':moved')) === here;
       var reply = JSON.parse(String(java.post(${JSON.stringify(origin + SOURCE_BASE)} + '/books/' + m[1] + '/progress',
-        JSON.stringify({ order: Number(m[3]), title: m[2] === 'chapters' ? String(chapter.title) : '', resume: !seen || String(seen) === here }),
+        JSON.stringify({ order: Number(m[3]), title: m[2] === 'chapters' ? String(chapter.title) : '', resume: resume }),
         { 'Content-Type': 'application/json', 'Authorization': ${JSON.stringify(`Bearer ${token}`)} }).body()));
-      cache.put(key, here);
-      if (reply.elsewhere && String(cache.get(key + ':told')) !== reply.elsewhere) {
-        cache.put(key + ':told', reply.elsewhere, 600);
+      cache.put(key, here + '@' + chapter.index);
+      cache.put(key + ':moved', '');
+      var told = String(cache.get(key + ':told')), now = Date.now();
+      if (reply.elsewhere && (told.slice(14) !== reply.elsewhere || now - Number(told.slice(0, 13)) > 600000)) {
+        cache.put(key + ':told', now + '@' + reply.elsewhere);
         java.longToast('上次读到「' + reply.elsewhere + '」');
       }
     }
@@ -336,7 +341,7 @@ export function createSourceRoutes() {
     const read = lastRead(row, c.get("scopes"));
     // 客户端用目录里的序号定位，卷条目也算。
     const readIndex = read.readAt ? (await tocEntries(db, row.id)).findIndex((e) => !e.isVolume && e.order === row.readOrder) : -1;
-    return c.json({ ...summary, intro: qysg ? summary.intro : introHtml(row, summary.intro), tocUrl: `${bookUrl(row.id)}/toc`, ...read, ...(read.readAt && { readIndex }) });
+    return c.json({ ...summary, intro: qysg ? summary.intro : introHtml(row, summary.intro), tocUrl: `${bookUrl(row.id)}/toc`, ...read, ...(read.readAt && { id: row.id, readIndex, readOrder: row.readOrder }) });
   });
 
   app.get("/books/:bookId/toc", async (c) => {

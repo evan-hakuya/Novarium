@@ -78,7 +78,8 @@ export async function recordReading(
       .catch(beforeMigration);
   }
   const before = await db.select().from(readingProgress).where(eq(readingProgress.bookId, bookId)).get();
-  if (resume && before?.status === "reading" && before.ord !== chapter.order) return { elsewhere: before.title };
+  // 读到最后一章照常算读完：后面没有章可换，忽略了就再也不会更新。
+  if (resume && !finished && before?.status === "reading" && before.ord !== chapter.order) return { elsewhere: before.title };
   const unchanged = before && (before.status === "finished" || (before.ord === chapter.order && !finished));
   if (unchanged && before.readAt && now.getTime() - before.readAt.getTime() < SAME_CHAPTER_MS) return {};
   // 读完的书再翻开仍是读完，只更新最近阅读时间。在语句里判断：两次上报可能重叠，读到的 before 会过时。

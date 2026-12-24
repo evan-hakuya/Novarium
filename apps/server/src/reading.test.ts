@@ -147,6 +147,9 @@ describe("阅读进度", () => {
     expect(await (await report({ order: 9, title: "第二章", resume: true })).json()).toEqual({ ok: true });
     await report({ order: 0, title: "第一章" });
     expect(await reading()).toMatchObject({ order: 0 });
+    // 第一次报就是最后一章：照常算读完
+    await report({ order: 3, title: "第三章", resume: true });
+    expect(await reading()).toMatchObject({ status: "finished", order: 3 });
     // 读完的书没有「上次读到」
     await admin(`/books/${ID}/reading`, "PUT", { status: "finished" });
     expect(await (await report({ order: 1, title: "第二章", resume: true })).json()).toEqual({ ok: true });
@@ -159,7 +162,7 @@ describe("阅读进度", () => {
       const js = rule.split("@js:")[1]!;
       expect(js).not.toMatch(/=>|\blet\b|\bconst\b|`/);
       const java = { getString: (r: string) => String(data[r.slice(2)] ?? "") };
-      return new Function("result", "java", "book", `return eval(${JSON.stringify(js)})`)(data.intro, java, book) as string;
+      return new Function("result", "java", "book", "cache", `return eval(${JSON.stringify(js)})`)(data.intro, java, book, { get: () => null, put: () => {} }) as string;
     };
     const info = async (book: Record<string, unknown> = {}) => run(source.ruleBookInfo.intro, await get(`/books/${ID}`), book);
     expect(await info()).toBe("共 5 章");
@@ -181,6 +184,8 @@ describe("阅读进度", () => {
     // 简介是 HTML 时写在里面
     await app.deps.db.update(schema.books).set({ intro: "一段", scrapeUrl: "https://example.org/b" });
     expect(await info()).toMatch(/^<usehtml>上次读到：第一章 · 12 月 24 日<br>一段<br>/);
+    await app.deps.db.update(schema.readingProgress).set({ title: "A&lt;b>" });
+    expect(await info()).toMatch(/^<usehtml>上次读到：A&amp;lt;b＞ · /);
     // 只读的令牌看不到
     await app.deps.db.update(schema.accessTokens).set({ scopes: [] });
     expect(await get(`/books/${ID}`)).not.toHaveProperty("readAt");
@@ -188,6 +193,47 @@ describe("阅读进度", () => {
     await app.deps.db.update(schema.accessTokens).set({ scopes: ["progress"] });
     await admin(`/books/${ID}/reading`, "PUT", { status: "finished" });
     expect(await get(`/books/${ID}`)).not.toHaveProperty("readAt");
+  });
+
+  it("阅读：详情页刷新、打开、换章连起来，不丢别处的进度", async () => {
+    const book = { durChapterIndex: 0, durChapterPos: 0, durChapterTime: 0, durChapterTitle: "" };
+    const saved = new Map<string, unknown>();
+    const cache = { get: (key: string) => saved.get(key) ?? null, put: (key: string, value: unknown) => void saved.set(key, value) };
+    const toasts: string[] = [];
+    const get = async (path: string) => (await app.fetchApi(`/api/source/books/${ID}${path}`, { headers: JSON.parse(source.header) })).json() as Promise<Record<string, any>>;
+    const refresh = async () => {
+      const data = await get("");
+      const java = { getString: (r: string) => String(data[r.slice(2)] ?? "") };
+      new Function("result", "java", "book", "cache", `return eval(${JSON.stringify(source.ruleBookInfo.intro.split("@js:")[1])})`)(data.intro, java, book, cache);
+    };
+    /** 打开书或翻到目录里的第 index 项。脚本里的请求是同步的，这里先算出请求，得到回应后再执行一遍。 */
+    const open = async (index = book.durChapterIndex) => {
+      const chapter = { ...(await get("/toc")).chapters[index], index };
+      const run = (post: (...args: [string, string]) => { body: () => string }, c = cache, notes: string[] = toasts) =>
+        new Function("event", "chapter", "java", "cache", `return eval(${JSON.stringify(source.ruleContent.callBackJs)})`)("saveRead", chapter, { post, log: () => {}, longToast: (t: string) => notes.push(t) }, c);
+      let body = "";
+      run((_, b) => ((body = b), { body: () => "{}" }), { get: cache.get, put: () => {} }, []);
+      const reply = await (await report(JSON.parse(body))).text();
+      run(() => ({ body: () => reply }));
+      Object.assign(book, { durChapterIndex: index, durChapterTime: Date.now() + 1000 });
+    };
+    // 目录：0 卷一、1 第一章、2 第二章、3 卷二、4 第一章、5 第三章、6 完本感言
+    await open(1);
+    expect(await reading()).toMatchObject({ order: 0 });
+    await report({ order: 1, title: "第二章" });
+    await open();
+    expect(await reading()).toMatchObject({ order: 1 });
+    expect(toasts).toEqual(["上次读到「第二章」"]);
+    // 看到提示后去详情页刷新：打开过书，本机的时间更晚，照样跳过去
+    await refresh();
+    expect(book).toMatchObject({ durChapterIndex: 2, durChapterTitle: "第二章" });
+    // 还没打开，别处又往前读了：打开后不覆盖
+    await report({ order: 2, title: "第一章" });
+    await open();
+    expect(await reading()).toMatchObject({ order: 2 });
+    // 换章后照常记录
+    await open(1);
+    expect(await reading()).toMatchObject({ order: 0 });
   });
 
   it("迁移还没执行时，书库与书详情照常打开", async () => {
@@ -228,8 +274,13 @@ describe("阅读进度", () => {
     run("saveRead", at("volumes/2", "卷二"));
     run("saveRead", at("volumes/2", "卷二"));
     run("saveRead", at("chapters/3", "第三章"));
-    expect(posts.map(([, body]) => (JSON.parse(body) as { resume: boolean }).resume)).toEqual([true, false, true, true, false]);
-    expect(toasts).toEqual(["上次读到「第三章」"]);
+    // 同样的提示十分钟后再弹
+    expect(toasts).toHaveLength(1);
+    const told = `novarium:${ID}:told`;
+    saved.set(told, saved.get(told)!.replace(/^\d+/, String(Date.now() - 11 * 60_000)));
+    run("saveRead", at("chapters/3", "第三章"));
+    expect(posts.map(([, body]) => (JSON.parse(body) as { resume: boolean }).resume)).toEqual([true, false, true, true, false, true]);
+    expect(toasts).toEqual(["上次读到「第三章」", "上次读到「第三章」"]);
   });
 
   it("轻悦时光的回调：序号含卷条目，同一章只报一次，失败后再报", async () => {
