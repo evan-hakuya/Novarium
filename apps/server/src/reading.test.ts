@@ -147,8 +147,15 @@ describe("阅读进度", () => {
     expect(await (await report({ order: 9, title: "第二章", resume: true })).json()).toEqual({ ok: true });
     await report({ order: 0, title: "第一章" });
     expect(await reading()).toMatchObject({ order: 0 });
-    // 第一次报就是最后一章：照常算读完
-    await report({ order: 3, title: "第三章", resume: true });
+    // 停在最后一章的客户端打开书：别处正在重读，不改成读完
+    expect(await (await report({ order: 3, title: "第三章", resume: true })).json()).toEqual({ ok: true, elsewhere: "第一章" });
+    // 第一次报就是最后一章：连载中的书记到这一章，其他的算读完
+    await app.deps.db.update(schema.books).set({ serialStatus: "ongoing" });
+    await report({ order: 3, title: "第三章", resume: true, first: true });
+    expect(await reading()).toMatchObject({ status: "reading", order: 3 });
+    await app.deps.db.update(schema.books).set({ serialStatus: null });
+    await report({ order: 0, title: "第一章" });
+    await report({ order: 3, title: "第三章", resume: true, first: true });
     expect(await reading()).toMatchObject({ status: "finished", order: 3 });
     // 读完的书没有「上次读到」
     await admin(`/books/${ID}/reading`, "PUT", { status: "finished" });
@@ -280,6 +287,7 @@ describe("阅读进度", () => {
     saved.set(told, saved.get(told)!.replace(/^\d+/, String(Date.now() - 11 * 60_000)));
     run("saveRead", at("chapters/3", "第三章"));
     expect(posts.map(([, body]) => (JSON.parse(body) as { resume: boolean }).resume)).toEqual([true, false, true, true, false, true]);
+    expect(posts.map(([, body]) => (JSON.parse(body) as { first: boolean }).first)).toEqual([true, false, false, false, false, false]);
     expect(toasts).toEqual(["上次读到「第三章」", "上次读到「第三章」"]);
   });
 
@@ -289,6 +297,7 @@ describe("阅读进度", () => {
     const html = await (await app.fetchApi(json!.html)).text();
     let online = true;
     let posts = 0;
+    const firsts: boolean[] = [];
     const saved: Record<string, string> = {};
     const toasts: string[] = [];
     const window: Record<string, any> = {
@@ -301,6 +310,7 @@ describe("阅读进度", () => {
           if (name !== "http") return null;
           posts++;
           if (!online) throw new Error("offline");
+          firsts.push(JSON.parse(body).first);
           const res = await app.fetchApi(url, { method: method.toUpperCase(), body, headers: JSON.parse(headers) });
           return { statusCode: res.status, data: await res.text() };
         },
@@ -332,6 +342,8 @@ describe("阅读进度", () => {
     await turn("saveRead", 1, "第一章");
     expect(await reading()).toMatchObject({ order: 0 });
     expect(toasts).toHaveLength(1);
+    expect(firsts.indexOf(false)).toBe(1);
+    expect(firsts.lastIndexOf(true)).toBe(0);
     const before = posts;
     await window.callbackjs("saveRead", JSON.stringify({ bookUrl: "https://other.example/api/source/books/1", durChapterIndex: 1 }));
     expect(posts).toBe(before);

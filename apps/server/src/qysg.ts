@@ -134,7 +134,7 @@ export function qysgHtml(origin: string, token: string, editKey: string) {
       const headers = JSON.stringify({ Authorization: "Bearer " + token, "Content-Type": "application/json" });
       const seen = await native("cache.get", "novarium:" + bookUrl);
       const resume = !seen || String(seen) === String(index);
-      const response = await native("http", "post", bookUrl + "/progress", JSON.stringify({ index, title, resume }), headers, false, "");
+      const response = await native("http", "post", bookUrl + "/progress", JSON.stringify({ index, title, resume, first: !seen }), headers, false, "");
       if (response?.statusCode !== 200) { reported = ""; return false; }
       await native("cache.set", "novarium:" + bookUrl, String(index));
       const { elsewhere } = typeof response.data === "string" ? JSON.parse(response.data) : response.data;

@@ -100,7 +100,7 @@ const progressCallback = (origin: string, token: string) => `(function () {
       var key = 'novarium:' + m[1], here = m[2] + m[3], seen = cache.get(key);
       var resume = !seen || String(seen).split('@')[0] === here || String(cache.get(key + ':moved')) === here;
       var reply = JSON.parse(String(java.post(${JSON.stringify(origin + SOURCE_BASE)} + '/books/' + m[1] + '/progress',
-        JSON.stringify({ order: Number(m[3]), title: m[2] === 'chapters' ? String(chapter.title) : '', resume: resume }),
+        JSON.stringify({ order: Number(m[3]), title: m[2] === 'chapters' ? String(chapter.title) : '', resume: resume, first: !seen }),
         { 'Content-Type': 'application/json', 'Authorization': ${JSON.stringify(`Bearer ${token}`)} }).body()));
       cache.put(key, here + '@' + chapter.index);
       cache.put(key + ':moved', '');
@@ -358,7 +358,7 @@ export function createSourceRoutes() {
   app.post("/books/:bookId/progress", async (c) => {
     const { db } = c.get("deps");
     const bookId = c.req.param("bookId");
-    const body = (await c.req.json().catch(() => null)) as { order?: unknown; index?: unknown; title?: unknown; resume?: unknown } | null;
+    const body = (await c.req.json().catch(() => null)) as { order?: unknown; index?: unknown; title?: unknown; resume?: unknown; first?: unknown } | null;
     const position = body?.order ?? body?.index;
     if (!Number.isSafeInteger(position) || (position as number) < 0) return c.json({ error: "invalid_body" }, 400);
     // 没有「记录阅读进度」权限时照常回应：客户端报不成功会反复重报。
@@ -372,7 +372,7 @@ export function createSourceRoutes() {
       order = entry?.order ?? toc.length;
       if (entry?.isVolume && entry.title === title) title = "";
     }
-    const recorded = await recordReading(c.get("deps"), bookId, { order, title, resume: body!.resume === true });
+    const recorded = await recordReading(c.get("deps"), bookId, { order, title, resume: body!.resume === true, first: body!.first === true });
     return recorded ? c.json({ ok: true, ...recorded }) : c.json({ error: "not_found" }, 404);
   });
 
