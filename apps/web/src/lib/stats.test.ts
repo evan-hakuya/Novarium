@@ -46,6 +46,8 @@ describe("统计", () => {
     expect(result).toMatchObject({ activeDays: 3, chapters: 16, paused: false });
     expect(result.chart!.days.at(-1)).toEqual({ day: today, chapters: 5 });
     expect(readingStats([row("2026-03-02", "a", 1), row("2026-03-02", "b", 4)], today)!.headline).toBe("今天翻开了 5 章。");
+    // 日期在今天之后的不算。
+    expect(readingStats([row(today, "a", 2), row("2026-03-03", "a", 5)], today)).toMatchObject({ headline: "今天翻开了 2 章。", activeDays: 1, chapters: 2, chart: null });
     // 半年多没读：只剩一句话。
     expect(readingStats([row("2025-01-01", "a", 50)], today)).toMatchObject({ paused: true, activeDays: 0, books: [], chart: null });
     expect([today, "2026-03-01", "2026-02-09"].map((d) => dayName(d, today))).toEqual(["今天", "昨天", "2 月 9 日"]);

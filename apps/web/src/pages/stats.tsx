@@ -260,7 +260,7 @@ function DayBars({ days, today }: { days: DayCount[]; today: string }) {
           >
             {week && chapters > 0 && <span>{chapters}</span>}
             <span
-              className={cn("w-full rounded-t-sm", chapters === 0 ? "bg-muted" : day === today ? "bg-primary" : "bg-primary/45")}
+              className={cn("w-full rounded-t-sm", chapters === 0 ? "bg-muted" : day === today ? "bg-primary" : "bg-primary/50")}
               style={{ height: chapters ? `${Math.max(4, (chapters / max) * 72)}%` : 2 }}
             />
             {/* 28 天的柱比「今天」两个字窄，靠右对齐才不会超出图的右边。 */}

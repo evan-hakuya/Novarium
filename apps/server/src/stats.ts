@@ -4,7 +4,7 @@ import type { AppDeps } from "./app";
 import { books, chapters, readingLog } from "./db/schema";
 import { beforeMigration, QUARTER_MS } from "./reading";
 
-/** 页面显示最近 26 周，「天数最多的书」也只看这段时间。 */
+/** 页面的天数与章数只算最近 26 周，「天数最多的书」也只看这段时间。 */
 const WINDOW_DAYS = 26 * 7;
 const DAY_MS = 24 * 60 * 60 * 1000;
 

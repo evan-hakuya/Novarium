@@ -39,7 +39,9 @@ const BAR_DAYS = 28;
  * 阅读记录：一句话结论、最近 26 周的天数与章数、最近读的书，以及要画的图（#430）。没有记录时返回 null。
  * 只读过一天，或停读超过一周时不画图：大半是空的，看不出什么。
  */
-export function readingStats(days: Stats["days"], today: string) {
+export function readingStats(all: Stats["days"], today: string) {
+  // 设备的日期比服务器慢时，会有「明天」的记录：先不算。
+  const days = all.filter((d) => d.day <= today);
   const last = days.at(-1);
   if (!last) return null;
   const counts = new Map<string, number>();
