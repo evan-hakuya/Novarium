@@ -39,13 +39,19 @@ async function lastBodyChapter(db: AppDeps["db"], versionId: string) {
 
 /**
  * 记下阅读客户端上报的位置（ADR 0015）。客户端可能还拿着重新整理之前的目录，所以 title 与 order 处的章节不同时，
- * 改用同名章节中最近的一个。书不存在时返回 false。
+ * 改用同名章节中最近的一个。书不存在时返回 null。
+ * resume：客户端打开书后还没换过章。这时记着的是另一章，说明在别的客户端读过了，不覆盖，用 elsewhere 告诉客户端。
+ * first：这个客户端第一次上报这本书。
  */
-export async function recordReading(deps: Pick<AppDeps, "db" | "batch">, bookId: string, order: number, title?: string): Promise<boolean> {
+export async function recordReading(
+  deps: Pick<AppDeps, "db" | "batch">,
+  bookId: string,
+  { order, title, resume, first }: { order: number; title?: string; resume?: boolean; first?: boolean },
+): Promise<{ elsewhere?: string } | null> {
   const { db } = deps;
   const book = await db.select({ versionId: books.currentVersionId, serialStatus: books.serialStatus }).from(books).where(eq(books.id, bookId)).get();
   const last = book && (await lastBodyChapter(db, book.versionId));
-  if (!book || !last) return false;
+  if (!book || !last) return null;
   const inVersion = eq(chapters.versionId, book.versionId);
   const fields = { order: chapters.ord, title: chapters.title };
   const reported = await db.select(fields).from(chapters).where(and(inVersion, eq(chapters.ord, order))).get();
@@ -56,7 +62,8 @@ export async function recordReading(deps: Pick<AppDeps, "db" | "batch">, bookId:
   const chapter = sameTitle ?? reported ?? last;
   // 给了标题却对不上时，序号来自旧目录，只当作大概位置，不判读完：读完不会自动撤销。
   const matched = !!sameTitle || (!!reported && (!title || reported.title === title));
-  const finished = matched && chapter.order >= last.order && book.serialStatus !== "ongoing";
+  const atEnd = matched && chapter.order >= last.order;
+  const finished = atEnd && book.serialStatus !== "ongoing";
 
   const now = new Date();
   // 阅读记录只记真正翻开的章：序号和标题都对不上时，不知道翻开的是哪一章。
@@ -73,8 +80,10 @@ export async function recordReading(deps: Pick<AppDeps, "db" | "batch">, bookId:
       .catch(beforeMigration);
   }
   const before = await db.select().from(readingProgress).where(eq(readingProgress.bookId, bookId)).get();
+  // 第一次就直接打开最后一章时照常记：后面没有章可换，忽略了就再也不会更新。不是第一次的，可能只是停在那里，别处正在重读。
+  if (resume && !(first && atEnd) && before?.status === "reading" && before.ord !== chapter.order) return { elsewhere: before.title };
   const unchanged = before && (before.status === "finished" || (before.ord === chapter.order && !finished));
-  if (unchanged && before.readAt && now.getTime() - before.readAt.getTime() < SAME_CHAPTER_MS) return true;
+  if (unchanged && before.readAt && now.getTime() - before.readAt.getTime() < SAME_CHAPTER_MS) return {};
   // 读完的书再翻开仍是读完，只更新最近阅读时间。在语句里判断：两次上报可能重叠，读到的 before 会过时。
   const keepFinished = (column: string) => sql.raw(`case when reading_progress.status = 'finished' then reading_progress.${column} else excluded.${column} end`);
   // 期间切换了版本时不写（409）：位置对应的是旧版本，下次翻章会再报。
@@ -87,7 +96,7 @@ export async function recordReading(deps: Pick<AppDeps, "db" | "batch">, bookId:
         set: { status: keepFinished("status"), ord: keepFinished("ord"), title: keepFinished("title"), readAt: now },
       }),
   ]);
-  return true;
+  return {};
 }
 
 /**

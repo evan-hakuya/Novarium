@@ -30,12 +30,13 @@ function jsonPath(data: unknown, rule: string): any {
   return (data as Record<string, unknown>)[match[1]!];
 }
 
-function runRule(rule: string, data: unknown, loginInfo: Record<string, string>): string {
-  const [path, js] = rule.split("@js:");
+function runRule(rule: string, data: unknown, loginInfo: Record<string, string> = {}, book: Record<string, unknown> = {}): string {
+  const [path, js] = rule.split(/\s*@js:/);
   const result = jsonPath(data, path!);
   if (js === undefined) return result;
   const source = { getLoginInfoMap: () => new Map(Object.entries(loginInfo)) };
-  return new Function("source", "result", `return eval(${JSON.stringify(js)})`)(source, result);
+  const java = { getString: (r: string) => String(jsonPath(data, r) ?? "") };
+  return new Function("source", "result", "java", "book", `return eval(${JSON.stringify(js)})`)(source, result, java, book);
 }
 
 /** 一个只懂 JSON 书源的极简 Legado。 */
@@ -60,7 +61,7 @@ function legadoClient(source: BookSource, fetchApi: (url: string, init?: Request
         name: jsonPath(item, source.ruleSearch.name!),
         author: jsonPath(item, source.ruleSearch.author!),
         lastChapter: jsonPath(item, source.ruleSearch.lastChapter!),
-        intro: jsonPath(item, source.ruleSearch.intro!),
+        intro: runRule(source.ruleSearch.intro!, item),
         bookUrl: new URL(jsonPath(item, source.ruleSearch.bookUrl!), url).toString(),
       }));
     },
@@ -84,11 +85,12 @@ function legadoClient(source: BookSource, fetchApi: (url: string, init?: Request
         bookUrl: new URL(jsonPath(item, source.ruleExplore.bookUrl!), url).toString(),
       }));
     },
-    async bookInfo(bookUrl: string) {
+    /** book：客户端里的这本书，规则可以改它的阅读位置。 */
+    async bookInfo(bookUrl: string, book: Record<string, unknown> = {}) {
       const res = await get(bookUrl);
       return {
         name: jsonPath(res.body, source.ruleBookInfo.name!),
-        intro: jsonPath(res.body, source.ruleBookInfo.intro!) as string,
+        intro: runRule(source.ruleBookInfo.intro!, res.body, {}, book),
         kind: jsonPath(res.body, source.ruleBookInfo.kind!) as string,
         wordCount: jsonPath(res.body, source.ruleBookInfo.wordCount!) as string,
         tocUrl: new URL(jsonPath(res.body, source.ruleBookInfo.tocUrl!), bookUrl).toString(),
@@ -515,7 +517,7 @@ describe("书源", () => {
     offline = false;
     expect((await finds())[0]!.title).toBe("书库");
     const info = JSON.parse(await client.info(book.bookUrl));
-    expect(info.intro).toBe("一段简介\n\n资料来源：DaoSearch https://example.org/book");
+    expect(info.intro.replace(/^上次读到：第一章 · \d+ 月 \d+ 日\n/, "")).toBe("一段简介\n\n资料来源：DaoSearch https://example.org/book");
     expect(info.coverUrl).toBe(`${ORIGIN}/api/covers/${id}/cover.jpg`);
     const chapters = JSON.parse(await client.chapter(info.tocUrl));
     expect(chapters).toMatchObject([{ name: "卷一", isVolume: true, index: 0 }, { name: "第一章", isVolume: false, index: 1 }]);

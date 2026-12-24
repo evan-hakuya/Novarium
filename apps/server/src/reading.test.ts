@@ -9,7 +9,7 @@ type Reading = { status: string; order: number; title: string; readAt: string | 
 
 let app: ReturnType<typeof createTestApp>;
 let cookie: string;
-let source: { header: string; eventListener: boolean; ruleContent: { callBackJs: string } };
+let source: { header: string; eventListener: boolean; ruleSearch: { intro: string }; ruleBookInfo: { intro: string }; ruleContent: { callBackJs: string } };
 let importUrl: string;
 const admin = (path: string, method = "GET", body?: unknown) =>
   app.fetchApi(`/api/admin${path}`, { method, headers: { cookie, "content-type": "application/json" }, body: body === undefined ? undefined : JSON.stringify(body) });
@@ -137,6 +137,112 @@ describe("阅读进度", () => {
     expect(await reading()).toBeNull();
   });
 
+  it("打开书后没换章（resume）时不覆盖别处的进度，并告诉客户端；阅读记录照样记", async () => {
+    // 没有进度时照常记下
+    expect(await (await report({ order: 1, title: "第二章", resume: true })).json()).toEqual({ ok: true });
+    expect(await (await report({ order: 0, title: "第一章", resume: true })).json()).toEqual({ ok: true, elsewhere: "第二章" });
+    expect(await reading()).toMatchObject({ order: 1, title: "第二章" });
+    expect(await app.deps.db.select().from(schema.readingLog)).toHaveLength(2);
+    // 目录过旧时按标题对应，同一章不算别处
+    expect(await (await report({ order: 9, title: "第二章", resume: true })).json()).toEqual({ ok: true });
+    await report({ order: 0, title: "第一章" });
+    expect(await reading()).toMatchObject({ order: 0 });
+    // 停在最后一章的客户端打开书：别处正在重读，不改成读完
+    expect(await (await report({ order: 3, title: "第三章", resume: true })).json()).toEqual({ ok: true, elsewhere: "第一章" });
+    // 第一次报就是最后一章：连载中的书记到这一章，其他的算读完
+    await app.deps.db.update(schema.books).set({ serialStatus: "ongoing" });
+    await report({ order: 3, title: "第三章", resume: true, first: true });
+    expect(await reading()).toMatchObject({ status: "reading", order: 3 });
+    await app.deps.db.update(schema.books).set({ serialStatus: null });
+    await report({ order: 0, title: "第一章" });
+    await report({ order: 3, title: "第三章", resume: true, first: true });
+    expect(await reading()).toMatchObject({ status: "finished", order: 3 });
+    // 读完的书没有「上次读到」
+    await admin(`/books/${ID}/reading`, "PUT", { status: "finished" });
+    expect(await (await report({ order: 1, title: "第二章", resume: true })).json()).toEqual({ ok: true });
+  });
+
+  it("在读的书在简介前写「上次读到」，只给有进度权限的令牌；详情页把阅读位置设到那一章", async () => {
+    const readAt = new Date(2026, 11, 24, 23, 30);
+    const get = async (path: string) => (await app.fetchApi(`/api/source${path}`, { headers: JSON.parse(source.header) })).json() as Promise<Record<string, any>>;
+    const run = (rule: string, data: Record<string, any>, book: Record<string, unknown> = {}) => {
+      const js = rule.split("@js:")[1]!;
+      expect(js).not.toMatch(/=>|\blet\b|\bconst\b|`/);
+      const java = { getString: (r: string) => String(data[r.slice(2)] ?? "") };
+      return new Function("result", "java", "book", "cache", `return eval(${JSON.stringify(js)})`)(data.intro, java, book, { get: () => null, put: () => {} }) as string;
+    };
+    const info = async (book: Record<string, unknown> = {}) => run(source.ruleBookInfo.intro, await get(`/books/${ID}`), book);
+    expect(await info()).toBe("共 5 章");
+    await report({ order: 2, title: "第一章" });
+    await app.deps.db.update(schema.readingProgress).set({ readAt });
+    expect(await info()).toBe("上次读到：第一章 · 12 月 24 日\n共 5 章");
+    for (const path of ["/search?q=长路", "/explore?sort=最新"]) {
+      expect(run(source.ruleSearch.intro, (await get(path)).books[0])).toBe("上次读到：第一章 · 12 月 24 日\n共 5 章");
+    }
+    // 目录：卷一、第一章、第二章、卷二、第一章
+    const position = async (book: Record<string, unknown>) => (await info(book), book);
+    const moved = { durChapterIndex: 4, durChapterPos: 0, durChapterTitle: "第一章" };
+    expect(await position({ durChapterIndex: 0, durChapterPos: 0, durChapterTime: Date.now() })).toMatchObject(moved);
+    expect(await position({ durChapterIndex: 1, durChapterPos: 7, durChapterTime: readAt.getTime() - 1 })).toMatchObject(moved);
+    // 本机读得更晚，或本机就在这一章：不动
+    for (const book of [{ durChapterIndex: 1, durChapterPos: 7, durChapterTime: readAt.getTime() + 1 }, { durChapterIndex: 4, durChapterPos: 7, durChapterTime: 0 }]) {
+      expect(await position({ ...book })).toEqual(book);
+    }
+    // 简介是 HTML 时写在里面
+    await app.deps.db.update(schema.books).set({ intro: "一段", scrapeUrl: "https://example.org/b" });
+    expect(await info()).toMatch(/^<usehtml>上次读到：第一章 · 12 月 24 日<br>一段<br>/);
+    await app.deps.db.update(schema.readingProgress).set({ title: "A&lt;b>" });
+    expect(await info()).toMatch(/^<usehtml>上次读到：A&amp;lt;b＞ · /);
+    // 只读的令牌看不到
+    await app.deps.db.update(schema.accessTokens).set({ scopes: [] });
+    expect(await get(`/books/${ID}`)).not.toHaveProperty("readAt");
+    expect((await get("/search?q=长路")).books[0]).not.toHaveProperty("readTitle");
+    await app.deps.db.update(schema.accessTokens).set({ scopes: ["progress"] });
+    await admin(`/books/${ID}/reading`, "PUT", { status: "finished" });
+    expect(await get(`/books/${ID}`)).not.toHaveProperty("readAt");
+  });
+
+  it("阅读：详情页刷新、打开、换章连起来，不丢别处的进度", async () => {
+    const book = { durChapterIndex: 0, durChapterPos: 0, durChapterTime: 0, durChapterTitle: "" };
+    const saved = new Map<string, unknown>();
+    const cache = { get: (key: string) => saved.get(key) ?? null, put: (key: string, value: unknown) => void saved.set(key, value) };
+    const toasts: string[] = [];
+    const get = async (path: string) => (await app.fetchApi(`/api/source/books/${ID}${path}`, { headers: JSON.parse(source.header) })).json() as Promise<Record<string, any>>;
+    const refresh = async () => {
+      const data = await get("");
+      const java = { getString: (r: string) => String(data[r.slice(2)] ?? "") };
+      new Function("result", "java", "book", "cache", `return eval(${JSON.stringify(source.ruleBookInfo.intro.split("@js:")[1])})`)(data.intro, java, book, cache);
+    };
+    /** 打开书或翻到目录里的第 index 项。脚本里的请求是同步的，这里先算出请求，得到回应后再执行一遍。 */
+    const open = async (index = book.durChapterIndex) => {
+      const chapter = { ...(await get("/toc")).chapters[index], index };
+      const run = (post: (...args: [string, string]) => { body: () => string }, c = cache, notes: string[] = toasts) =>
+        new Function("event", "chapter", "java", "cache", `return eval(${JSON.stringify(source.ruleContent.callBackJs)})`)("saveRead", chapter, { post, log: () => {}, longToast: (t: string) => notes.push(t) }, c);
+      let body = "";
+      run((_, b) => ((body = b), { body: () => "{}" }), { get: cache.get, put: () => {} }, []);
+      const reply = await (await report(JSON.parse(body))).text();
+      run(() => ({ body: () => reply }));
+      Object.assign(book, { durChapterIndex: index, durChapterTime: Date.now() + 1000 });
+    };
+    // 目录：0 卷一、1 第一章、2 第二章、3 卷二、4 第一章、5 第三章、6 完本感言
+    await open(1);
+    expect(await reading()).toMatchObject({ order: 0 });
+    await report({ order: 1, title: "第二章" });
+    await open();
+    expect(await reading()).toMatchObject({ order: 1 });
+    expect(toasts).toEqual(["上次读到「第二章」"]);
+    // 看到提示后去详情页刷新：打开过书，本机的时间更晚，照样跳过去
+    await refresh();
+    expect(book).toMatchObject({ durChapterIndex: 2, durChapterTitle: "第二章" });
+    // 还没打开，别处又往前读了：打开后不覆盖
+    await report({ order: 2, title: "第一章" });
+    await open();
+    expect(await reading()).toMatchObject({ order: 2 });
+    // 换章后照常记录
+    await open(1);
+    expect(await reading()).toMatchObject({ order: 0 });
+  });
+
   it("迁移还没执行时，书库与书详情照常打开", async () => {
     await app.deps.db.run(sql`drop table reading_progress`);
     expect((await admin("/books")).status).toBe(200);
@@ -149,8 +255,13 @@ describe("阅读进度", () => {
     // 阅读用 Rhino 执行规则：不能用箭头函数、let/const 与模板字符串
     expect(js).not.toMatch(/=>|\blet\b|\bconst\b|`/);
     const posts: [string, string, Record<string, string>][] = [];
-    const run = (event: string, chapter: { url: string; title: string }, post = (...args: [string, string, Record<string, string>]) => void posts.push(args)) =>
-      new Function("event", "chapter", "java", `return eval(${JSON.stringify(js)})`)(event, chapter, { post, log: () => {} });
+    const saved = new Map<string, string>();
+    const cache = { get: (key: string) => saved.get(key) ?? null, put: (key: string, value: string) => void saved.set(key, value) };
+    const toasts: string[] = [];
+    let reply = "{}";
+    const record = (...args: [string, string, Record<string, string>]) => (posts.push(args), { body: () => reply });
+    const run = (event: string, chapter: { url: string; title: string }, post: (...args: [string, string, Record<string, string>]) => unknown = record) =>
+      new Function("event", "chapter", "java", "cache", `return eval(${JSON.stringify(js)})`)(event, chapter, { post, log: () => {}, longToast: (text: string) => toasts.push(text) }, cache);
     const at = (path: string, title: string) => ({ url: `/api/source/books/${ID}/${path}`, title });
     expect(run("clickBookName", at("chapters/1", "第二章"))).toBe(false);
     expect(run("endRead", at("chapters/1", "第二章"))).toBe(false);
@@ -165,6 +276,19 @@ describe("阅读进度", () => {
       seen.push(await reading());
     }
     expect(seen).toMatchObject([{ order: 1, title: "第二章" }, { order: 2, title: "第一章" }]);
+    // 第一次报、以及还停在上次报的那一章时带 resume；没报成功的不算上次。
+    reply = JSON.stringify({ ok: true, elsewhere: "第三章" });
+    run("saveRead", at("volumes/2", "卷二"));
+    run("saveRead", at("volumes/2", "卷二"));
+    run("saveRead", at("chapters/3", "第三章"));
+    // 同样的提示十分钟后再弹
+    expect(toasts).toHaveLength(1);
+    const told = `novarium:${ID}:told`;
+    saved.set(told, saved.get(told)!.replace(/^\d+/, String(Date.now() - 11 * 60_000)));
+    run("saveRead", at("chapters/3", "第三章"));
+    expect(posts.map(([, body]) => (JSON.parse(body) as { resume: boolean }).resume)).toEqual([true, false, true, true, false, true]);
+    expect(posts.map(([, body]) => (JSON.parse(body) as { first: boolean }).first)).toEqual([true, false, false, false, false, false]);
+    expect(toasts).toEqual(["上次读到「第三章」", "上次读到「第三章」"]);
   });
 
   it("轻悦时光的回调：序号含卷条目，同一章只报一次，失败后再报", async () => {
@@ -173,13 +297,20 @@ describe("阅读进度", () => {
     const html = await (await app.fetchApi(json!.html)).text();
     let online = true;
     let posts = 0;
+    const firsts: boolean[] = [];
+    const saved: Record<string, string> = {};
+    const toasts: string[] = [];
     const window: Record<string, any> = {
       addEventListener: () => {},
       flutter_inappwebview: {
         callHandler: async (name: string, method: string, url: string, body: string, headers: string) => {
+          if (name === "cache.get") return saved[method] ?? null;
+          if (name === "cache.set") return void (saved[method] = url);
+          if (name === "showLongToast") return void toasts.push(method);
           if (name !== "http") return null;
           posts++;
           if (!online) throw new Error("offline");
+          firsts.push(JSON.parse(body).first);
           const res = await app.fetchApi(url, { method: method.toUpperCase(), body, headers: JSON.parse(headers) });
           return { statusCode: res.status, data: await res.text() };
         },
@@ -202,6 +333,17 @@ describe("阅读进度", () => {
     online = true;
     await turn("saveRead", 2, "第二章");
     expect(await reading()).toMatchObject({ order: 1, title: "第二章" });
+    // 重新打开 App：还停在第二章，别处已经读到第三章。不覆盖，提示一次；换章后照常记录。
+    new Function("window", /<script>([\s\S]*)<\/script>/.exec(html)![1]!)(window);
+    await app.deps.db.update(schema.readingProgress).set({ ord: 2, title: "第一章" });
+    await turn("saveRead", 2, "第二章");
+    expect(await reading()).toMatchObject({ order: 2 });
+    expect(toasts).toEqual(["上次读到「第一章」"]);
+    await turn("saveRead", 1, "第一章");
+    expect(await reading()).toMatchObject({ order: 0 });
+    expect(toasts).toHaveLength(1);
+    expect(firsts.indexOf(false)).toBe(1);
+    expect(firsts.lastIndexOf(true)).toBe(0);
     const before = posts;
     await window.callbackjs("saveRead", JSON.stringify({ bookUrl: "https://other.example/api/source/books/1", durChapterIndex: 1 }));
     expect(posts).toBe(before);
