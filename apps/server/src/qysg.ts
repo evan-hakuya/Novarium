@@ -28,12 +28,18 @@ export function qysgHtml(origin: string, token: string, editKey: string) {
     if (response?.statusCode !== 200) throw new Error("读取归藏书库失败");
     return typeof response.data === "string" ? JSON.parse(response.data) : response.data;
   }
+  // 在读的书简介第一行写「上次读到」（ADR 0015）
+  const lastRead = ({ readAt, readTitle }) => {
+    if (!readAt) return "";
+    const day = new Date(readAt);
+    return "上次读到：" + readTitle + " · " + (day.getMonth() + 1) + " 月 " + day.getDate() + " 日\n";
+  };
   function book(item) {
     return {
       bookUrl: origin + item.url, tocUrl: origin + item.url + "/toc", type: "0",
       name: item.title, author: item.author, kind: item.kind, wordCount: item.wordCount,
       coverUrl: item.coverUrl ? origin + item.coverUrl : "", latestChapterTitle: item.lastChapter,
-      intro: item.intro.replace(/^(\s*)@html:/i, "$1＠html:")
+      intro: lastRead(item) + item.intro.replace(/^(\s*)@html:/i, "$1＠html:")
     };
   }
   async function list(url, page) {
@@ -115,7 +121,8 @@ export function qysgHtml(origin: string, token: string, editKey: string) {
     });
   };
   // 阅读进度（ADR 0015）：每翻一页、退出和切到后台都会触发，同一章一分钟内只报一次；没报成功时下次再报。
-  let reported = "", reportedAt = 0;
+  // cache 记下本机上次报的章：还是那一章（或第一次报）时带上 resume，不覆盖别处的进度。同样的提示每次打开 App 只弹一次。
+  let reported = "", reportedAt = 0, told = "";
   window.callbackjs = async (event, json) => {
     if (event !== "saveRead") return false;
     const { bookUrl, durChapterIndex: index, durChapterTitle: title } = JSON.parse(json);
@@ -125,8 +132,16 @@ export function qysgHtml(origin: string, token: string, editKey: string) {
     reportedAt = Date.now();
     try {
       const headers = JSON.stringify({ Authorization: "Bearer " + token, "Content-Type": "application/json" });
-      const response = await native("http", "post", bookUrl + "/progress", JSON.stringify({ index, title }), headers, false, "");
-      if (response?.statusCode !== 200) reported = "";
+      const seen = await native("cache.get", "novarium:" + bookUrl);
+      const resume = !seen || String(seen) === String(index);
+      const response = await native("http", "post", bookUrl + "/progress", JSON.stringify({ index, title, resume }), headers, false, "");
+      if (response?.statusCode !== 200) { reported = ""; return false; }
+      await native("cache.set", "novarium:" + bookUrl, String(index));
+      const { elsewhere } = typeof response.data === "string" ? JSON.parse(response.data) : response.data;
+      if (elsewhere && told !== bookUrl + elsewhere) {
+        told = bookUrl + elsewhere;
+        await native("showLongToast", "上次读到「" + elsewhere + "」");
+      }
     } catch { reported = ""; }
     return false;
   };

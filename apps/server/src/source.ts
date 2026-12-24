@@ -1,11 +1,11 @@
 import { Hono } from "hono";
-import { desc, eq, inArray, or, sql } from "drizzle-orm";
+import { and, desc, eq, inArray, or, sql } from "drizzle-orm";
 import { imageLinePath, sniffImageType } from "@novarium/core/image-line";
 import { ZipError } from "@novarium/core/zip";
 import { formatWordCount } from "@novarium/core/word-count";
 import type { AppDeps } from "./app";
 import { readChapter } from "./books";
-import { bookTags, books, chapters, versions } from "./db/schema";
+import { bookTags, books, chapters, readingProgress, versions } from "./db/schema";
 import { readEpubEntry } from "./epub-image";
 import { exploreOptions, exploreQuery, legadoExploreKinds, legadoExploreUrl } from "./explore";
 import { serveCover } from "./metadata";
@@ -61,16 +61,50 @@ async function tocEntries(db: AppDeps["db"], bookId: string) {
 }
 
 /**
+ * 简介规则：在读的书第一行写「上次读到」（ADR 0015）。日期在客户端里算，服务器不知道所有者的时区。
+ * position 用于详情页：把阅读位置设到那一章，只对没读过的书、或本机位置更旧时生效；本机就在那一章时不动，保留章内的位置。
+ */
+const introRule = (position = "") => `$.intro
+@js:
+try {
+  var at = Number(java.getString('$.readAt'));
+  if (at) {
+    var day = new Date(at), title = String(java.getString('$.readTitle')).replace(/</g, '＜').replace(/>/g, '＞');
+    result = String(result).replace(/^(<usehtml>)?/, function (tag) {
+      return tag + '上次读到：' + title + ' · ' + (day.getMonth() + 1) + ' 月 ' + day.getDate() + ' 日' + (tag ? '<br>' : '\\n');
+    });${position}
+  }
+} catch (e) {}
+result`;
+const SET_POSITION = `
+    var index = Number(java.getString('$.readIndex'));
+    if (index >= 0 && index != book.durChapterIndex && ((!book.durChapterIndex && !book.durChapterPos) || at > book.durChapterTime)) {
+      book.durChapterIndex = index;
+      book.durChapterPos = 0;
+      book.durChapterTitle = title;
+    }`;
+
+/**
  * 阅读保存阅读位置时上报章节（ADR 0015）。只有支持书源回调的版本会执行；返回 false 表示不接管客户端自己的行为。
+ * 打开书就会触发一次，所以用 cache 记下本机上次报的章：还是那一章（或第一次报）时带上 resume，不覆盖别处的进度。
+ * 退出时还会再触发，十分钟内同样的提示只弹一次。
  * 章节地址形如 …/books/{书 ID}/chapters/{order}，卷条目是 …/volumes/{order}。
  */
 const progressCallback = (origin: string, token: string) => `(function () {
   if (String(event) !== 'saveRead') return false;
   try {
     var m = /\\/books\\/([\\w-]+)\\/(chapters|volumes)\\/(\\d+)/.exec(String(chapter.url));
-    if (m) java.post(${JSON.stringify(origin + SOURCE_BASE)} + '/books/' + m[1] + '/progress',
-      JSON.stringify({ order: Number(m[3]), title: m[2] === 'chapters' ? String(chapter.title) : '' }),
-      { 'Content-Type': 'application/json', 'Authorization': ${JSON.stringify(`Bearer ${token}`)} });
+    if (m) {
+      var key = 'novarium:' + m[1], here = m[2] + m[3], seen = cache.get(key);
+      var reply = JSON.parse(String(java.post(${JSON.stringify(origin + SOURCE_BASE)} + '/books/' + m[1] + '/progress',
+        JSON.stringify({ order: Number(m[3]), title: m[2] === 'chapters' ? String(chapter.title) : '', resume: !seen || String(seen) === here }),
+        { 'Content-Type': 'application/json', 'Authorization': ${JSON.stringify(`Bearer ${token}`)} }).body()));
+      cache.put(key, here);
+      if (reply.elsewhere && String(cache.get(key + ':told')) !== reply.elsewhere) {
+        cache.put(key + ':told', reply.elsewhere, 600);
+        java.longToast('上次读到「' + reply.elsewhere + '」');
+      }
+    }
   } catch (e) { java.log('归藏阅读进度没有上报：' + e); }
   return false;
 })()`;
@@ -93,7 +127,7 @@ export function buildBookSource({
     name: "$.title",
     author: "$.author",
     kind: "$.kind",
-    intro: "$.intro",
+    intro: introRule(),
     wordCount: "$.wordCount",
     lastChapter: "$.lastChapter",
     coverUrl: "$.coverUrl",
@@ -120,7 +154,7 @@ export function buildBookSource({
       name: "$.title",
       author: "$.author",
       kind: "$.kind",
-      intro: "$.intro",
+      intro: introRule(SET_POSITION),
       wordCount: "$.wordCount",
       lastChapter: "$.lastChapter",
       coverUrl: "$.coverUrl",
@@ -193,7 +227,15 @@ export function createSourceRoutes() {
     tags,
     chapterCount: versions.chapterCount,
     lastChapter,
+    readTitle: readingProgress.title,
+    readOrder: readingProgress.ord,
+    readAt: readingProgress.readAt,
   };
+  /** 只取在读的：读完的书不提示上次读到哪里。 */
+  const isReading = and(eq(readingProgress.bookId, books.id), eq(readingProgress.status, "reading"));
+  /** 上次读到的章。令牌没有「记录阅读进度」权限时不给：只读的书源可能分享给了别人。 */
+  const lastRead = (row: { readTitle: string | null; readAt: Date | null }, scopes: readonly string[]) =>
+    row.readTitle !== null && row.readAt && scopes.includes("progress") ? { readTitle: row.readTitle, readAt: row.readAt.getTime() } : {};
 
   const toSummary = (row: {
     id: string;
@@ -234,6 +276,7 @@ export function createSourceRoutes() {
       .select(summaryFields)
       .from(books)
       .innerJoin(versions, eq(versions.id, books.currentVersionId))
+      .leftJoin(readingProgress, isReading)
       .where(
         or(
           sql`${books.title} like ${pattern} escape '\\'`,
@@ -246,7 +289,7 @@ export function createSourceRoutes() {
       .limit(SEARCH_PAGE_SIZE)
       .offset((page - 1) * SEARCH_PAGE_SIZE);
     const qysg = c.req.query("format") === "qysg";
-    return c.json({ books: rows.map((row) => toSummary(row, qysg)) });
+    return c.json({ books: rows.map((row) => ({ ...toSummary(row, qysg), ...lastRead(row, c.get("scopes")) })) });
   });
 
   // 发现页入口（ADR 0011）：阅读直接用；轻悦时光自己拼界面，只取筛选项与常用标签。
@@ -263,7 +306,7 @@ export function createSourceRoutes() {
     const { where, sort } = await exploreQuery(db, c.req.query());
     // 每次请求的随机顺序都不同，翻页会重复，所以只给一页。
     if (sort === "随机" && page > 1) return c.json({ books: [] });
-    const select = db.select(summaryFields).from(books).innerJoin(versions, eq(versions.id, books.currentVersionId));
+    const select = db.select(summaryFields).from(books).innerJoin(versions, eq(versions.id, books.currentVersionId)).leftJoin(readingProgress, isReading);
     let rows;
     if (sort === "书名") {
       // SQLite 不会按拼音排序：先在内存里排好，再取这一页的书。
@@ -275,7 +318,7 @@ export function createSourceRoutes() {
       rows = await select.where(where).orderBy(first, desc(books.createdAt), books.id).limit(SEARCH_PAGE_SIZE).offset(offset);
     }
     const qysg = c.req.query("format") === "qysg";
-    return c.json({ books: rows.map((row) => toSummary(row, qysg)) });
+    return c.json({ books: rows.map((row) => ({ ...toSummary(row, qysg), ...lastRead(row, c.get("scopes")) })) });
   });
 
   app.get("/books/:bookId", async (c) => {
@@ -284,12 +327,16 @@ export function createSourceRoutes() {
       .select(summaryFields)
       .from(books)
       .innerJoin(versions, eq(versions.id, books.currentVersionId))
+      .leftJoin(readingProgress, isReading)
       .where(eq(books.id, c.req.param("bookId")))
       .get();
     if (!row) return c.json({ error: "not_found" }, 404);
     const qysg = c.req.query("format") === "qysg";
     const summary = toSummary(row, qysg);
-    return c.json({ ...summary, intro: qysg ? summary.intro : introHtml(row, summary.intro), tocUrl: `${bookUrl(row.id)}/toc` });
+    const read = lastRead(row, c.get("scopes"));
+    // 客户端用目录里的序号定位，卷条目也算。
+    const readIndex = read.readAt ? (await tocEntries(db, row.id)).findIndex((e) => !e.isVolume && e.order === row.readOrder) : -1;
+    return c.json({ ...summary, intro: qysg ? summary.intro : introHtml(row, summary.intro), tocUrl: `${bookUrl(row.id)}/toc`, ...read, ...(read.readAt && { readIndex }) });
   });
 
   app.get("/books/:bookId/toc", async (c) => {
@@ -306,7 +353,7 @@ export function createSourceRoutes() {
   app.post("/books/:bookId/progress", async (c) => {
     const { db } = c.get("deps");
     const bookId = c.req.param("bookId");
-    const body = (await c.req.json().catch(() => null)) as { order?: unknown; index?: unknown; title?: unknown } | null;
+    const body = (await c.req.json().catch(() => null)) as { order?: unknown; index?: unknown; title?: unknown; resume?: unknown } | null;
     const position = body?.order ?? body?.index;
     if (!Number.isSafeInteger(position) || (position as number) < 0) return c.json({ error: "invalid_body" }, 400);
     // 没有「记录阅读进度」权限时照常回应：客户端报不成功会反复重报。
@@ -320,7 +367,8 @@ export function createSourceRoutes() {
       order = entry?.order ?? toc.length;
       if (entry?.isVolume && entry.title === title) title = "";
     }
-    return (await recordReading(c.get("deps"), bookId, order, title)) ? c.json({ ok: true }) : c.json({ error: "not_found" }, 404);
+    const recorded = await recordReading(c.get("deps"), bookId, { order, title, resume: body!.resume === true });
+    return recorded ? c.json({ ok: true, ...recorded }) : c.json({ error: "not_found" }, 404);
   });
 
   // 卷条目没有正文。只有不支持 isVolume 的客户端会请求这里。
