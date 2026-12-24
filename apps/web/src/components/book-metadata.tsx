@@ -55,7 +55,7 @@ export function BookCover({
 
 /** 分类、平台标记与标签。书详情页和导入页的刮削预览共用。 */
 export function BookLabels({ book }: { book: BookDescription & { tags: string[] } }) {
-  // 首发月份与描述中的「首发日期」重复，DaoSearch 书页的标签区也不显示它。
+  // 「首发」标记（年月）与描述中的「首发日期」重复，DaoSearch 书页的标签区也不显示它。
   const facets = (book.facets ?? []).filter((f) => f.key !== "first_published");
   return (
     <>

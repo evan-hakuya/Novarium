@@ -76,6 +76,10 @@ describe("按刮削字段筛选", () => {
   const a = scraped("玄幻", { subgenre: "异世大陆", status: "completed", ref: "qidian/1", audience: "Male", tags: ["系统", "穿越"] });
   const b = scraped("言情", { status: "ongoing", ref: "jjwxc/2", tags: ["穿越"] });
   const c = scraped(null);
+  it("读者：英文与官方中文的平台标记归到同一个取值", () => {
+    const official = { ...scraped(null), facets: [{ key: "audience", label: "男女频", value: "男频", raw: "male" }] };
+    expect(filterOptions([a, official]).find((g) => g.key === "audience")!.values).toEqual([{ value: "男频", count: 2 }]);
+  });
   const d = { ...scraped(null), health: { anomalies: { missing: 1 }, emptyChapters: 0 } };
 
   it("阅读状态：按未读、在读、读完的顺序列出，可以筛选", () => {

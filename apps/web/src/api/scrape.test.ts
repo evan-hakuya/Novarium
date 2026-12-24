@@ -28,7 +28,7 @@ describe("平台标记的中文", () => {
         f("age", "Age", "13+", "13+"),
         f("first_published", "First published", "Dec 2019", "2019-12"),
       ].map(formatFacet),
-    ).toEqual(["男频", "签约", "作家等级 白金", "作家等级 大神", "视角 女主", "VIP付费", "VIP付费", "年龄 13+", "首发月份 2019年12月"]);
+    ).toEqual(["男频", "签约", "作家等级 白金", "作家等级 大神", "视角 女主", "VIP付费", "VIP付费", "年龄 13+", "首发 2019年12月"]);
     expect(formatFacet(f("signed", "Signed", "No", "false"))).toBeNull();
   });
 
@@ -39,6 +39,27 @@ describe("平台标记的中文", () => {
       "作家等级 Elite",
     ]);
     expect(formatFacet(f("new_key", "New thing", "Yes", "yes"))).toBe("New thing Yes");
+  });
+
+  it("官方中文直接显示；之前保存的英文换成同样的叫法", () => {
+    const pairs = [
+      [f("audience", "男女频", "男频", "male"), f("audience", "Audience", "Male", "male"), "男频"],
+      [f("access", "收费", "VIP付费", "paid"), f("access", "Access", "Paid (VIP)", "paid"), "VIP付费"],
+      [f("signed", "签约", "签约", "true"), f("signed", "Signed", "Signed", "true"), "签约"],
+      [f("editors_pick", "精品", "精品", "true"), f("editors_pick", "Editor’s pick", "Editor’s pick", "true"), "精品"],
+      [f("first_on_source", "刺猬猫首发", "刺猬猫首发", "true"), f("first_on_source", "First on Ciweimao", "First on Ciweimao"), "刺猬猫首发"],
+      [f("author_tier", "作家等级", "大神", "Great God"), f("author_tier", "Author tier", "Great God", "Great God"), "作家等级 大神"],
+      [f("licensed_from", "版权方", "纵横中文网", "Zongheng"), f("licensed_from", "Licensed from", "Zongheng", "Zongheng"), "版权方 纵横中文网"],
+      [f("first_published", "首发", "2019年12月", "2019-12"), f("first_published", "First published", "Dec 2019", "2019-12"), "首发 2019年12月"],
+    ] as const;
+    for (const [official, old, text] of pairs) expect([formatFacet(official), formatFacet(old)]).toEqual([text, text]);
+    // 对照表里没有的 key 与值也能显示中文；粉丝称号不是「同人」。
+    expect([f("tone", "风格", "轻松", "Lighthearted"), f("age", "年龄", "18+", "18+"), f("fan_title", "粉丝称号", "百盟", "百盟")].map(formatFacet)).toEqual([
+      "风格 轻松",
+      "年龄 18+",
+      "粉丝称号 百盟",
+    ]);
+    expect(formatFacet(f("signed", "签约", "否", "false"))).toBeNull();
   });
 });
 

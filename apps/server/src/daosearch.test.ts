@@ -46,6 +46,8 @@ const book = {
   updated_at: "2025-08-14T01:00:00Z",
   facets: [
     { key: "signed", label: "Signed", value: "true", value_label: "Signed" },
+    // 有官方中文时保存中文。
+    { key: "author_tier", label: "Author tier", label_zh: "作家等级", value: "Platinum", value_label: "Platinum", value_label_zh: "白金" },
     { key: "x", label: "", value: "", value_label: "" },
     // 原值不是字符串时不保存 raw。
     { key: "vip", label: "VIP", value: true, value_label: "VIP" },
@@ -102,6 +104,7 @@ const scraped = {
   sourceUpdatedAt: "2025-08-14T01:00:00Z",
   facets: [
     { key: "signed", label: "Signed", value: "Signed", raw: "true" },
+    { key: "author_tier", label: "作家等级", value: "白金", raw: "Platinum" },
     { key: "vip", label: "VIP", value: "VIP" },
   ],
   mature: false,
@@ -204,10 +207,16 @@ describe("DaoSearch 刮削源", () => {
   it("拒绝格式不对的作品 ID，不发请求", async () => {
     const { calls, doFetch } = fakeFetch(() => json(200, { data: book }));
     const source = createDaoSearchSource(KEY, doFetch);
-    for (const ref of ["", "qidian", "qidian/", "unknown/1", "qidian/1/../x", "qidian/..", "qidian/.", "qidian/1?x=1"]) {
+    for (const ref of ["", "qidian", "qidian/", "../1", "Qi dian/1", "/1", "qidian/1/../x", "qidian/..", "qidian/.", "qidian/1?x=1"]) {
       expect((await scrapeError(source.getBook(ref))).kind).toBe("not_found");
     }
     expect(calls).toHaveLength(0);
+  });
+
+  it.each(["changpei", "shuqi", "new_platform-2"])("平台不限于名单：能读取 %s 的作品", async (platform) => {
+    const { calls, doFetch } = fakeFetch(withSources(() => json(200, { data: { ...book, source: platform, source_book_id: "123" } })));
+    expect((await createDaoSearchSource(KEY, doFetch).getBook(`${platform}/123`)).ref).toBe(`${platform}/123`);
+    expect(calls[0]!.url).toBe(`${DAOSEARCH_BASE}/books/${platform}/123`);
   });
 
   it.each([
