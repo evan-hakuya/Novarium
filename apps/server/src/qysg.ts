@@ -140,7 +140,7 @@ export function qysgHtml(origin: string, token: string, editKey: string) {
     const { bookUrl, durChapterIndex: index, durChapterTitle: title, durChapterPos: pos } = JSON.parse(json);
     if (!String(bookUrl).startsWith(base + "/books/")) return false;
     const key = bookUrl + "#" + index;
-    try { await keepSpot(key, pos, title); } catch {}
+    void keepSpot(key, pos, title).catch(() => {}); // 不等它，写不成也照常上报
     if (key === reported && Date.now() - reportedAt < 60000) return false;
     reported = key;
     reportedAt = Date.now();

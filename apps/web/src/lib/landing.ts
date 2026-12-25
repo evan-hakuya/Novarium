@@ -8,7 +8,7 @@ import { imageLinePath, notePattern } from "@novarium/core";
 const AT = /^(?:c(t?)(\d+)|r([\d.]+)_([\d.]+))-([\s\S]*)$/;
 /** 不知道一页有多少字，或算出来不像一页（拖动进度条跳过很多页）时用的字数。 */
 const PAGE_CHARS = 300;
-const MAX_PAGE_CHARS = 800;
+const MAX_PAGE_CHARS = 1500;
 
 /** 轻悦时光把位置写在 Cookie 里：它打开网页时地址是固定的。只认同一本书的。 */
 export function spotFromCookie(bookId: string, cookie = document.cookie): string | undefined {

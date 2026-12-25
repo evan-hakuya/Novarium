@@ -3315,6 +3315,15 @@ test("a position from a client lands on that paragraph and marks it for a moment
     // 离开这一段后不再标出。
     await client.keyboard.press("Tab");
     await expect(landed).toHaveCount(0);
+    // 点开这一段再搜索同一章：跳到命中处，不回到这一段。
+    await client.goto(url(`c${chars}-${title}`));
+    await landed.click();
+    await expect(landed).toHaveCount(0);
+    const search = client.getByRole("searchbox", { name: "搜索章节标题和正文" });
+    await search.fill("第2章的第40段");
+    await search.press("Enter");
+    await client.getByRole("button", { name: /第2章的第40段/ }).filter({ visible: true }).first().click();
+    await expect(client.locator("[data-highlight]").first()).toBeInViewport();
     // 对不上时停在本章开头。
     await client.goto(url(`c${chars}-别的章`));
     await expect(heading).toBeInViewport();

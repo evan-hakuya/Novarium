@@ -128,7 +128,7 @@ export function createTokenRoutes() {
     return c.json(await bookSourceFor(c, row.token, row));
   });
 
-  // 权限在每次请求时读取，改完立即生效，不用重新导入书源。
+  // 权限在每次请求时读取，改完立即生效；只有阅读里的自定义按钮写在书源里，要重新导入才会出现或消失。
   app.put("/tokens/:id/scopes", async (c) => {
     const { db } = c.get("deps");
     const scopes = parseScopes((await c.req.json().catch(() => null))?.scopes);

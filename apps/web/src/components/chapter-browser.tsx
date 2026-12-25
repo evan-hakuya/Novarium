@@ -892,6 +892,8 @@ function EditableText({
   const start = (index: number) => {
     // 拖选文字后松开鼠标也会触发 click，这时是要选文字，不是修改这一段。
     if (disabled || !document.getSelection()?.isCollapsed) return;
+    // 换成输入框时这一段被卸载，不触发 onBlur，要自己清掉，否则之后的跳转会回到这里。
+    if (isLanded(index)) onLandingSeen?.();
     open.current = index;
     setEditing({ index, draft: lines[index]!.trim() });
   };
@@ -1101,6 +1103,8 @@ function EditableText({
               aria-disabled={disabled || undefined}
               onClick={() => start(i)}
               onKeyDown={(e) => {
+                // 一按键盘就恢复焦点环。
+                if (isLanded(i)) onLandingSeen?.();
                 if (e.target !== e.currentTarget || (e.key !== "Enter" && e.key !== " ")) return;
                 e.preventDefault();
                 start(i);

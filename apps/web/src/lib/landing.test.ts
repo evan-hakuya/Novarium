@@ -44,9 +44,14 @@ describe("轻悦时光：页码比例", () => {
     expect(para(`r0.1_0.1-${TITLE}`)).toBe(null);
   });
 
+  it("平板上一页一千多字也按实际页长算", () => {
+    expect(para(`r0.6_0.6-${TITLE}`)).toBe(null);
+    expect(para(`r0.95_0.6-${TITLE}`)).toBe(7);
+  });
+
   it("不知道一页多长，或长得不像一页时，按 300 字算", () => {
     expect(para(`r0.500000_0.000000-${TITLE}`)).toBe(7);
-    expect(para(`r0.5_0.45-${TITLE}`)).toBe(7);
+    expect(para(`r0.9_0.8-${TITLE}`)).toBe(15);
   });
 });
 
