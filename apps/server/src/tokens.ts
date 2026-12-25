@@ -4,6 +4,7 @@ import type { AppDeps } from "./app";
 import { errorMessages } from "./db/guarded-batch";
 import { accessTokens, readingSpots, TOKEN_SCOPES, type TokenScope } from "./db/schema";
 import { qysgHtml } from "./qysg";
+import { beforeMigration } from "./reading";
 import { createEditKey } from "./token-session";
 import { buildBookSource, IMPORT_BASE } from "./source";
 
@@ -163,7 +164,7 @@ export function createTokenRoutes() {
       .where(eq(accessTokens.id, c.req.param("id")))
       .returning({ id: accessTokens.id });
     if (deleted.length === 0) return c.json({ error: "not_found" }, 404);
-    await db.delete(readingSpots).where(eq(readingSpots.tokenId, deleted[0]!.id));
+    await db.delete(readingSpots).where(eq(readingSpots.tokenId, deleted[0]!.id)).catch(beforeMigration);
     return c.json({ deleted: true });
   });
 

@@ -2,7 +2,7 @@ import { Hono } from "hono";
 import { and, desc, eq, getTableColumns, gt, inArray, lte, sql, type SQL } from "drizzle-orm";
 import type { AppDeps } from "./app";
 import type { BatchQuery } from "./books";
-import { books, bookScrapeSources, bookTags, chapters, oldVersions, readingLog, readingProgress, trashedBooks, versions } from "./db/schema";
+import { books, bookScrapeSources, bookTags, chapters, oldVersions, readingLog, readingProgress, readingSpots, trashedBooks, versions } from "./db/schema";
 import { guardedBatch, StateChangedError } from "./db/guarded-batch";
 import { deleteStaleFiles, serveCover, staleFileEntries } from "./metadata";
 import { beforeMigration, moveReading } from "./reading";
@@ -118,6 +118,7 @@ async function purgeTrashed(deps: Pick<AppDeps, "db" | "batch">, id: string): Pr
     beforeMigration(error); // 阅读记录的表还没建时，整批已回滚：不带它再做一次
     return guardedBatch(deps, isInTrash(id), queries);
   });
+  await db.delete(readingSpots).where(eq(readingSpots.bookId, id)).catch(beforeMigration);
   return [...files];
 }
 

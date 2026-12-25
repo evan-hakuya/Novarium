@@ -43,7 +43,8 @@ export async function openInEditor(c: Context<Env>, next: Next) {
   if (!c.req.header("accept")?.includes("text/html")) return next();
   const { db, ownerPassword } = c.get("deps");
   const bearer = /^Bearer\s+(\S+)$/i.exec(c.req.header("authorization") ?? "")?.[1];
-  const token = (await findActiveToken(db, bearer)) ?? (await findByEditKey(db, c.req.query("k")));
+  const byHeader = await findActiveToken(db, bearer);
+  const token = byHeader ?? (await findByEditKey(db, c.req.query("k")));
   const session = ownerPassword && token && canEdit(token.scopes);
   if (session) {
     setSessionCookie(c, await createTokenSessionValue(ownerPassword, token.id), TOKEN_SESSION_COOKIE);
@@ -53,8 +54,8 @@ export async function openInEditor(c: Context<Env>, next: Next) {
   const book = `/books/${encodeURIComponent(c.req.param("bookId")!)}`;
   // 只能改书籍信息的令牌进不了编辑页，去书详情页。
   if (session && !token.scopes.includes("edit")) return c.redirect(book);
-  // at 是正在读的位置，由编辑页解释（#436）：阅读写在地址里；轻悦时光打开的地址是固定的，用它翻页时报的。
-  const at = c.req.query("at") ?? (session ? await savedSpot(db, token.id, c.req.param("bookId")!) : undefined);
+  // at 是正在读的位置，由编辑页解释（#436）：阅读写在地址里；轻悦时光（用 k 打开）的地址是固定的，用它翻页时报的。
+  const at = c.req.query("at") ?? (session && !byHeader ? await savedSpot(db, token.id, c.req.param("bookId")!) : undefined);
   // 卷条目的 order 就是这一卷第一章的 order。
   return c.redirect(`${book}/reprocess?edit=true&chapter=${Number(c.req.param("order"))}${at ? `&at=${encodeURIComponent(at)}` : ""}`);
 }

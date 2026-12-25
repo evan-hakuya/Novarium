@@ -95,6 +95,8 @@ describe("访问令牌的权限", () => {
     await spot({ at: "r0.1_0.1-第二章" });
     expect((await spot({ at: "r0.2_0.1-第二章 & 三" })).status).toBe(200);
     expect(await at(key)).toBe("r0.2_0.1-第二章 & 三");
+    // 阅读带请求头打开，位置写在地址里；没写就从本章开头看，不用另一个客户端的位置。
+    expect((await open(`/api/source/books/${BOOK}/chapters/1`, token.headers)).headers.get("location")).not.toContain("at=");
     // 没有凭证、别的令牌、别的书都没有位置。
     expect([await at(""), await at(await editKey((await createToken(["edit"])).importUrl)), await at(key, crypto.randomUUID())]).toEqual([null, null, null]);
     for (const body of [null, {}, { at: 1 }, { at: "长".repeat(501) }]) expect((await spot(body)).status).toBe(400);
@@ -104,9 +106,11 @@ describe("访问令牌的权限", () => {
     expect(await app.deps.db.select().from(readingSpots)).toHaveLength(1);
     await app.fetchApi(`/api/admin/tokens/${token.id}`, { method: "DELETE", headers: owner });
     expect(await app.deps.db.select().from(readingSpots)).toHaveLength(0);
-    // 迁移还没执行时照常跳转。
+    // 迁移还没执行时照常跳转，也能删除令牌。
     app.deps.db.run(sql`drop table reading_spots`);
-    expect(await at(await editKey((await createToken(["edit"])).importUrl))).toBeNull();
+    const early = await createToken(["edit"]);
+    expect(await at(await editKey(early.importUrl))).toBeNull();
+    expect((await app.fetchApi(`/api/admin/tokens/${early.id}`, { method: "DELETE", headers: owner })).status).toBe(200);
   });
 
   it("章节地址里的凭证能换会话，地址里不留；篡改、没有编辑类权限或已撤销时不给；只能改书籍信息时去书详情页", async () => {
