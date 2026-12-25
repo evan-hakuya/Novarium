@@ -17,7 +17,8 @@ import { ConfirmDialog } from "@/components/ui/dialog";
 import { countPending, reviewNumbers } from "@/lib/number-review";
 import { markJustImported } from "@/lib/import-notice";
 import { orphanCount } from "@/lib/manual-edits";
-import { locateChapter, volumeChange as describeVolumes, volumeNames } from "@/lib/process";
+import { locateSpot } from "@/lib/landing";
+import { chapterText, locateChapter, volumeChange as describeVolumes, volumeNames } from "@/lib/process";
 import { useAiReview } from "@/lib/use-ai-review";
 import { useProcessPreview } from "@/lib/use-process-preview";
 
@@ -30,7 +31,7 @@ const tocKey = (chapters: readonly { title: string; volume?: string | null }[]) 
 // 重新整理：从原稿按新的整理选项生成新版本，保存后切换为当前版本。
 export function ReprocessPage() {
   const { bookId } = route.useParams();
-  const { edit, chapter } = route.useSearch();
+  const { edit, chapter, at } = route.useSearch();
   const queryClient = useQueryClient();
   const navigate = useNavigate();
   const detail = useQuery({ queryKey: ["books", bookId], queryFn: () => fetchBook(bookId) });
@@ -131,6 +132,13 @@ export function ReprocessPage() {
   const current = detail.data;
   const version = preview?.version;
   const orphans = orphanCount(version);
+  const initialChapter = version && chapter !== undefined ? locateChapter(current.chapters, version.chapters, chapter) : undefined;
+  /** 从阅读客户端过来时正在读的那一段；正文长度和保存的版本不同时位置不可靠，不给（#436）。 */
+  const initialSpot = () => {
+    const [before, now] = [current.chapters[chapter!], version?.chapters[initialChapter!]];
+    if (!before || !now || before.byteLength !== now.byteLength) return null;
+    return locateSpot(chapterText(version!.text, now), now.title, at);
+  };
   const volumeChange = describeVolumes(volumeNames(current.chapters), version ? volumeNames(version.chapters) : []);
   // 摘要行和编辑工具栏共用一个按钮：编辑时滚到哪里都够得着（#249）。
   const saveButton = (
@@ -210,7 +218,8 @@ export function ReprocessPage() {
               disabled={saving || processing}
               editable
               initialEditing={edit}
-              initialChapter={chapter === undefined ? undefined : locateChapter(current.chapters, version.chapters, chapter)}
+              initialChapter={initialChapter}
+              initialSpot={initialSpot}
               onEditingChange={setEditing}
               // 手机上保存在底栏，编辑工具栏里只在宽屏显示。
               saveAction={<span className="max-md:hidden">{saveButton}</span>}

@@ -171,9 +171,11 @@ const reprocessRoute = createRoute({
   path: "/books/$bookId/reprocess",
   component: ReprocessPage,
   // edit：从书详情页的「编辑」或阅读客户端进入，打开时就进入编辑模式。chapter：客户端里正在读的那一章，直接打开它的正文（#425）。
-  validateSearch: (search: Record<string, unknown>): { edit?: boolean; chapter?: number } => ({
+  // at：正在读的位置，格式见 lib/landing.ts（#436）。
+  validateSearch: (search: Record<string, unknown>): { edit?: boolean; chapter?: number; at?: string } => ({
     edit: search.edit === true || search.edit === "1" || undefined,
     chapter: Number.isSafeInteger(search.chapter) && (search.chapter as number) >= 0 ? (search.chapter as number) : undefined,
+    at: typeof search.at === "string" ? search.at : undefined,
   }),
 });
 

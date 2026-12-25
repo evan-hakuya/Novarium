@@ -2,6 +2,7 @@ import { DEFAULT_PROCESS_OPTIONS } from "@novarium/core/validate";
 import { eq, sql } from "drizzle-orm";
 import { beforeEach, describe, expect, it } from "vitest";
 import * as schema from "./db/schema";
+import { NOTE_STYLE_TEXT } from "./notes";
 import { addBook, createTestApp, ORIGIN, ownerCookieHeader } from "./test-app";
 
 const ID = "11111111-1111-4111-8111-111111111111";
@@ -291,6 +292,65 @@ describe("阅读进度", () => {
     expect(toasts).toEqual(["上次读到「第三章」", "上次读到「第三章」"]);
   });
 
+  it("阅读的自定义按钮：带页首位置打开本章的编辑页；没有打开章节时只提示，不上报", async () => {
+    const click = (chapter: { url: string; title: string } | null, pos = 0, style?: string) => {
+      const opened: string[] = [], toasts: string[] = [];
+      const result = new Function("event", "chapter", "book", "java", "source", "cache", `return eval(${JSON.stringify(source.ruleContent.callBackJs)})`)(
+        "clickCustomButton", chapter, { durChapterPos: pos },
+        { startBrowser: (url: string) => opened.push(url), toast: (t: string) => toasts.push(t), post: () => { throw new Error("不应上报"); } },
+        { getLoginInfoMap: () => { if (!style) throw new Error("没有登录信息"); return { get: () => style }; } }, null,
+      );
+      expect(result).toBe(true);
+      return { opened, toasts };
+    };
+    const chapter = { url: `${ORIGIN}/api/source/books/${ID}/chapters/1`, title: "第二章 & 三" };
+    const { opened, toasts } = click(chapter, 1251);
+    expect([opened.length, toasts]).toEqual([1, []]);
+    const url = new URL(opened[0]!);
+    expect(url.origin + url.pathname).toBe(chapter.url);
+    expect(url.searchParams.get("at")).toBe("c1251-第二章 & 三");
+    expect(new URL(click(chapter, 7, NOTE_STYLE_TEXT).opened[0]!).searchParams.get("at")).toBe("ct7-第二章 & 三");
+    expect(new URL(click({ url: `/api/source/books/${ID}/volumes/2`, title: "卷二" }).opened[0]!).pathname).toBe(`/api/source/books/${ID}/volumes/2`);
+    for (const none of [null, { url: "https://other.example/1", title: "" }]) expect(click(none)).toEqual({ opened: [], toasts: ["打开一章后再点，可以修改这一章"] });
+  });
+
+  it("轻悦时光：每次翻页报一次位置；不写 Cookie；报不成时照常上报进度", async () => {
+    const [json] = (await (await app.fetchApi(`${importUrl}/qysg.json`)).json()) as { html: string }[];
+    const html = await (await app.fetchApi(json!.html)).text();
+    const spots: string[] = [];
+    let posts = 0, broken = false;
+    const window: Record<string, any> = {
+      addEventListener: () => {},
+      flutter_inappwebview: {
+        callHandler: async (name: string, ...args: string[]) => {
+          // App 会用自己存的 Cookie 盖掉网页的会话（ADR 0016）。
+          expect(name).not.toMatch(/^cookie\./);
+          if (name !== "http") return null;
+          if (!args[1]!.endsWith("/spot")) return posts++, { statusCode: 200, data: "{}" };
+          if (broken) return new Promise(() => {});
+          expect(args[1]).toBe(`${ORIGIN}/api/source/books/${ID}/spot`);
+          spots.push(JSON.parse(args[2]!).at);
+        },
+      },
+    };
+    new Function("window", /<script>([\s\S]*)<\/script>/.exec(html)![1]!)(window);
+    const turn = (index: number, title: string, pos: number, origin = ORIGIN) =>
+      window.callbackjs("saveRead", JSON.stringify({ bookUrl: `${origin}/api/source/books/${ID}`, durChapterIndex: index, durChapterTitle: title, durChapterPos: pos }));
+    await turn(1, "第一章", 0.1);
+    await turn(1, "第一章", 0.2);
+    // 拖动进度条跳过几页后，一页还按最小的一步算；停在原页（退出时再触发）不改。
+    await turn(1, "第一章", 0.6);
+    await turn(1, "第一章", 0.6);
+    await turn(2, "第二章", 0.5);
+    expect(spots).toEqual(["r0.100000_0.000000-第一章", "r0.200000_0.100000-第一章", "r0.600000_0.100000-第一章", "r0.600000_0.100000-第一章", "r0.500000_0.000000-第二章"]);
+    expect(posts).toBe(2);
+    await turn(1, "第一章", 0.5, "https://other.example");
+    expect(spots).toHaveLength(5);
+    broken = true;
+    expect(await turn(4, "第一章", 0.5)).toBe(false);
+    expect(posts).toBe(3);
+  });
+
   it("轻悦时光的回调：序号含卷条目，同一章只报一次，失败后再报", async () => {
     const [json] = (await (await app.fetchApi(`${importUrl}/qysg.json`)).json()) as { eventListener: boolean; html: string }[];
     expect(json!.eventListener).toBe(true);
@@ -307,7 +367,7 @@ describe("阅读进度", () => {
           if (name === "cache.get") return saved[method] ?? null;
           if (name === "cache.set") return void (saved[method] = url);
           if (name === "showLongToast") return void toasts.push(method);
-          if (name !== "http") return null;
+          if (name !== "http" || url.endsWith("/spot")) return null;
           posts++;
           if (!online) throw new Error("offline");
           firsts.push(JSON.parse(body).first);

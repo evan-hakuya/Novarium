@@ -99,6 +99,7 @@ export function PreviewBrowser({
   editable = false,
   initialEditing = false,
   initialChapter,
+  initialSpot,
   onEditingChange,
   exitFocus,
   saveAction,
@@ -120,6 +121,8 @@ export function PreviewBrowser({
   initialEditing?: boolean;
   /** 打开时直接到这一章的正文（从阅读客户端过来，#425）。 */
   initialChapter?: number;
+  /** initialChapter 里要落到的一段，短暂标出（#436）；没有时停在本章开头。 */
+  initialSpot?: () => { start: number; end: number } | null;
   /** 编辑开关变化时通知调用方，用来收起整理选项（#243）。 */
   onEditingChange?: (editing: boolean) => void;
   /**
@@ -134,6 +137,11 @@ export function PreviewBrowser({
   const can = useCan();
   // 只在打开时用一次：之后重新整理，不再跳回去。
   const [arrival] = useState(initialChapter);
+  // 位置只对打开时的正文有效；离开那一段后不再标出。
+  const [landing, setLanding] = useState(() => {
+    const spot = arrival === undefined ? null : initialSpot?.();
+    return spot ? { ...spot, version } : null;
+  });
   const arriving = useRef(arrival !== undefined);
   const [selected, setSelected] = useState(arrival ?? 0);
   const [reveal, setReveal] = useState(0);
@@ -776,6 +784,8 @@ export function PreviewBrowser({
             key={`${c.order}:${reveal}`}
             text={textOf(c.order)}
             highlight={target?.order === c.order ? target.line : undefined}
+            landing={landing?.version === version && c.order === arrival ? landing : undefined}
+            onLandingSeen={() => setLanding(null)}
             onCompare={!editing && comparable.has(c.order) ? () => openSeam(c.order) : undefined}
             editDisabled={disabled}
             edited={edited}

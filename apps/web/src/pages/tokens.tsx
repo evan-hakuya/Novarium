@@ -241,7 +241,7 @@ export function TokensPage() {
                         <Button size="sm" variant="ghost" disabled={updateScopes.isPending} onClick={() => setEditing(null)}>
                           取消
                         </Button>
-                        <span className="text-xs text-muted-foreground">保存后立即生效，不用重新导入书源。</span>
+                        <span className="text-xs text-muted-foreground">保存后立即生效。阅读（Legado）里的编辑按钮，重新导入书源后才有。</span>
                       </div>
                     </div>
                   )}
