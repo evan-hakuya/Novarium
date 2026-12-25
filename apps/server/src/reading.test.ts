@@ -121,8 +121,8 @@ describe("阅读进度", () => {
     await save(["前言", "第一章", "第二章", "第二卷第一章", "第三章"]);
     expect(await reading()).toMatchObject({ status: "reading", order: 1, title: "第一章" });
     await report({ order: 3, title: "第二卷第一章" });
-    const { previous } = (await (await admin(`/books/${ID}/previous`)).json()) as { previous: { versionId: string } };
-    expect((await admin(`/books/${ID}/previous`, "POST", { versionId: previous.versionId })).status).toBe(200);
+    const { versions } = (await (await admin(`/books/${ID}/previous`)).json()) as { versions: { versionId: string }[] };
+    expect((await admin(`/books/${ID}/previous`, "POST", { versionId: versions[0]!.versionId })).status).toBe(200);
     // 旧版本没有「第二卷第一章」：原来是 5 章中的第 4 章，还是第 4 章
     expect(await reading()).toMatchObject({ status: "reading", order: 3, title: "第三章" });
     await save(["序", "一", "二", "三", "四", "五", "六", "七", "八"]);

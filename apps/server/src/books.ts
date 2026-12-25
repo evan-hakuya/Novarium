@@ -14,7 +14,7 @@ import { books, bookScrapeSources, bookTags, chapters, pendingUploads, readingLo
 import { deleteStaleFiles, getTags, MAX_INTRO_LENGTH, staleFileEntries } from "./metadata";
 import { guardedBatch } from "./db/guarded-batch";
 import { beforeMigration, moveReading, readingFields } from "./reading";
-import { blockedByTrash, dropPrevious, getPrevious, isCurrentVersion, keepAsPrevious } from "./trash";
+import { blockedByTrash, dropOldest, getPrevious, isCurrentVersion, keepAsPrevious } from "./trash";
 import { currentOriginalKey, isUuid, originalKey, replacementOriginalKey, versionTextKey } from "./storage/keys";
 
 /** 单个上传文件（原稿或版本正文）的上限。 */
@@ -293,7 +293,7 @@ export function createBookRoutes() {
   });
 
   // 重新整理：浏览器先 PUT 新版本正文，再提交章节索引。
-  // 新版本的记录、章节索引与当前版本的切换在一个批次中原子完成。被换下的版本与原稿留作上一版（ADR 0013），更早的上一版同批删除。
+  // 新版本的记录、章节索引与当前版本的切换在一个批次中原子完成。被换下的版本与原稿留作旧版本（ADR 0013），超出上限的同批删除。
   // 提交时可以带上新原稿（original.uploadId），在同一批次中替换原稿，用于把重复导入的原稿作为新版本。
   // 被替换的旧文件随后删除，并先登记为待清理文件，删除失败时由定时清理补上。
   // baseVersionId 是整理所用原稿对应的版本：期间换过版本时不保存，否则新正文会配上另一份原稿。带新原稿时不用。
@@ -346,11 +346,11 @@ export function createBookRoutes() {
     const index = body!.chapters as IndexEntry[];
 
     const previous = await getPrevious(db, bookId);
-    // 上一版的原稿这次会被删除，不能再当作新原稿。
-    if (newOriginal && newOriginal.key === previous?.originalKey) return c.json({ error: "invalid_id" }, 400);
-    const dropped = previous ? dropPrevious(db, previous, currentOriginalKey(book)) : { queries: [], files: [] };
+    // 旧版本的原稿不能再当作新原稿：这次可能会被删除。
+    if (newOriginal && previous.some((p) => p.originalKey === newOriginal.key)) return c.json({ error: "invalid_id" }, 400);
+    const dropped = dropOldest(db, previous, currentOriginalKey(book));
     const now = new Date();
-    await guardedBatch(c.get("deps"), isCurrentVersion(bookId, book.currentVersionId), [
+    await guardedBatch(c.get("deps"), sql`${isCurrentVersion(bookId, book.currentVersionId)} and ${dropped.expected}`, [
       db.insert(versions).values({
         id: versionId,
         bookId,

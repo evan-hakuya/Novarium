@@ -1,3 +1,5 @@
+import { readdirSync, readFileSync } from "node:fs";
+import Database from "better-sqlite3";
 import { DEFAULT_PROCESS_OPTIONS } from "@novarium/core/validate";
 import { eq } from "drizzle-orm";
 import { beforeEach, describe, expect, it } from "vitest";
@@ -30,12 +32,12 @@ const files = async () => {
 /** 除书库设置外，各表剩下的行数。 */
 const rowCounts = async () => {
   const { db } = app.deps;
-  const tables = [schema.books, schema.trashedBooks, schema.versions, schema.chapters, schema.bookTags, schema.bookScrapeSources, schema.previousVersions, schema.pendingUploads, schema.readingProgress];
+  const tables = [schema.books, schema.trashedBooks, schema.versions, schema.chapters, schema.bookTags, schema.bookScrapeSources, schema.oldVersions, schema.pendingUploads, schema.readingProgress];
   return Promise.all(tables.map(async (t) => (await db.select().from(t)).length));
 };
 type Detail = { book: Record<string, unknown>; version: { id: string }; chapters: { title: string }[] };
 type Trash = { books: { id: string; title: string; size: number; coverKey: string | null; chapterCount: number; expiresAt: string }[] };
-type Previous = { previous: { versionId: string; chapterCount: number; volumeCount: number; originalName: string; expiresAt: string } | null };
+type Previous = { versions: { versionId: string; chapterCount: number; volumeCount: number; originalName: string; expiresAt: string }[] };
 
 /** 整理出一个新版本；带 original 时同时替换原稿。 */
 async function save(titles: string[], original?: string, volume: string | null = null) {
@@ -64,7 +66,7 @@ describe("回收站", () => {
     await app.deps.db.insert(schema.bookScrapeSources).values({ bookId: ID, source: "tuishujun", ref: "9", url: "", scrapedAt: new Date(5) });
   });
 
-  it("删除后移到回收站，恢复后与原来完全一致，上一版也还在", async () => {
+  it("删除后移到回收站，恢复后与原来完全一致，旧版本也还在", async () => {
     await save(["新第一章"]);
     const before = await json<Detail>(`/books/${ID}`);
     const previous = await json<Previous>(`/books/${ID}/previous`);
@@ -96,7 +98,7 @@ describe("回收站", () => {
     expect(JSON.stringify(explore)).not.toContain("公路");
     for (const path of ["", "/original", "/cover", "/previous", "/chapters/0", `/versions/${version.id}/text`]) {
       const res = await call(`/books/${ID}${path}`);
-      if (path === "/previous") expect(await res.json()).toEqual({ previous: null });
+      if (path === "/previous") expect(await res.json()).toEqual({ versions: [] });
       else expect(res.status).toBe(404);
     }
     // 从备份恢复不能覆盖它
@@ -131,7 +133,7 @@ describe("回收站", () => {
   });
 });
 
-describe("回退到上一版", () => {
+describe("回退版本", () => {
   const rollback = (versionId: string) => call(`/books/${ID}/previous`, "POST", { versionId });
   const read = async () => {
     const { book, chapters } = await json<Detail>(`/books/${ID}`);
@@ -139,35 +141,63 @@ describe("回退到上一版", () => {
   };
 
   it("与当前版本互换，原稿一起换，可以再换回来", async () => {
-    expect(await json(`/books/${ID}/previous`)).toEqual({ previous: null });
+    expect(await json(`/books/${ID}/previous`)).toEqual({ versions: [] });
     const old = { titles: ["第一章", "第二章"], name: "长路.txt", original: "旧原稿" };
     const next = { titles: ["新第一章"], name: "新原稿.txt", original: "新原稿" };
     const oldVersion = (await json<Detail>(`/books/${ID}`)).version.id;
     const newVersion = await save(["新第一章"], "新原稿", "卷一");
     expect(await read()).toEqual(next);
-    expect(await json(`/books/${ID}/previous`)).toMatchObject({ previous: { versionId: oldVersion, chapterCount: 2, volumeCount: 0, originalName: "长路.txt" } });
+    expect(await json(`/books/${ID}/previous`)).toMatchObject({ versions: [{ versionId: oldVersion, chapterCount: 2, volumeCount: 0, originalName: "长路.txt" }] });
 
     expect((await rollback(oldVersion)).status).toBe(200);
     expect(await read()).toEqual(old);
     expect(await (await call(`/books/${ID}/chapters/0`)).json()).toMatchObject({ content: "甲" });
-    expect(await json(`/books/${ID}/previous`)).toMatchObject({ previous: { versionId: newVersion, volumeCount: 1 } });
+    expect(await json(`/books/${ID}/previous`)).toMatchObject({ versions: [{ versionId: newVersion, volumeCount: 1 }] });
     // 重复提交同一次回退不会换回去
     expect((await rollback(oldVersion)).status).toBe(409);
     expect((await rollback(newVersion)).status).toBe(200);
     expect(await read()).toEqual(next);
   });
 
-  it("回退后再整理：只留刚被换下的版本，仍在使用的原稿不删", async () => {
-    const oldVersion = (await json<Detail>(`/books/${ID}`)).version.id;
-    await save(["新第一章"], "新原稿");
-    await rollback(oldVersion);
-    const latest = await save(["再整理"]);
-    expect(await read()).toEqual({ titles: ["再整理"], name: "长路.txt", original: "旧原稿" });
-    expect(await files()).toEqual([`books/${ID}/original`, `books/${ID}/versions/${latest}.txt`, `books/${ID}/versions/${oldVersion}.txt`].sort());
-    expect(await rowCounts()).toEqual([1, 0, 2, 3, 0, 0, 1, 0, 0]);
+  it("最多留 3 个旧版本：先删最先被换下的，还有版本使用的原稿不删（#434）", async () => {
+    const v1 = (await json<Detail>(`/books/${ID}`)).version.id;
+    const v2 = await save(["二"], "新原稿");
+    const v3 = await save(["三"]);
+    const v4 = await save(["四"]);
+    const kept = async () => new Set((await json<Previous>(`/books/${ID}/previous`)).versions.map((v) => v.versionId));
+    expect(await kept()).toEqual(new Set([v1, v2, v3]));
+    // 回退不会挤掉别的旧版本
+    expect((await rollback(v1)).status).toBe(200);
+    expect(await kept()).toEqual(new Set([v2, v3, v4]));
+    // 刚换下的 v1 整理时间最早，但要留下；删掉的 v2 的原稿还有 v3、v4 在用
+    const v5 = await save(["五"]);
+    expect(await kept()).toEqual(new Set([v1, v3, v4]));
+    expect((await files()).filter((k) => k.includes("/versions/"))).toEqual([v1, v3, v4, v5].map((v) => `books/${ID}/versions/${v}.txt`).sort());
+    expect(await read()).toEqual({ titles: ["五"], name: "长路.txt", original: "旧原稿" });
+    expect((await rollback(v2)).status).toBe(409);
+    // 最后一个使用新原稿的版本被删时，新原稿才删
+    expect((await files()).some((k) => k.includes("/originals/"))).toBe(true);
+    await save(["六"]);
+    expect((await files()).some((k) => k.includes("/originals/"))).toBe(true);
+    await save(["七"]);
+    expect((await files()).some((k) => k.includes("/originals/"))).toBe(false);
+    expect(await read()).toEqual({ titles: ["七"], name: "长路.txt", original: "旧原稿" });
+    expect(await rowCounts()).toEqual([1, 0, 4, 5, 0, 0, 3, 0, 0]);
   });
 
-  it("上一版的原稿不能再当作新原稿提交：保存时它会被删除（#424）", async () => {
+  it("最近整理的排在前面；回收站的占用里，共用的原稿只算一次", async () => {
+    const v1 = (await json<Detail>(`/books/${ID}`)).version.id;
+    const v2 = await save(["二"], "新原稿");
+    const v3 = await save(["三"]);
+    await save(["四"], "另一份");
+    for (const [i, id] of [v1, v2, v3].entries()) await app.deps.db.update(schema.versions).set({ createdAt: new Date(i) }).where(eq(schema.versions.id, id));
+    expect((await json<Previous>(`/books/${ID}/previous`)).versions.map((v) => v.versionId)).toEqual([v3, v2, v1]);
+    await call(`/books/${ID}`, "DELETE");
+    // 原稿 9 + 9（v2、v3 共用）+ 6（addBook 记的大小），正文 6 + 3 × 3
+    expect((await json<Trash>("/trash")).books[0]!.size).toBe(39);
+  });
+
+  it("旧版本的原稿不能再当作新原稿提交：保存时它可能被删除（#424）", async () => {
     const oldVersion = (await json<Detail>(`/books/${ID}`)).version.id;
     await save(["新第一章"], "新原稿");
     const uploadId = String((await json<Detail>(`/books/${ID}`)).book.originalKey).split("/").pop()!;
@@ -180,11 +210,12 @@ describe("回退到上一版", () => {
     expect((await read()).original).toBe("旧原稿");
   });
 
-  it("到期后不能回退，清理时只删上一版", async () => {
+  it("到期后不能回退，清理时只删旧版本和共用的旧原稿", async () => {
     const oldVersion = (await json<Detail>(`/books/${ID}`)).version.id;
+    await save(["中间一版"]);
     const latest = await save(["新第一章"], "新原稿");
-    await app.deps.db.update(schema.previousVersions).set({ savedAt: new Date(Date.now() - RETENTION_MS - 2 * HOUR) }).where(eq(schema.previousVersions.bookId, ID));
-    expect(await json(`/books/${ID}/previous`)).toEqual({ previous: null });
+    await app.deps.db.update(schema.oldVersions).set({ savedAt: new Date(Date.now() - RETENTION_MS - 2 * HOUR) }).where(eq(schema.oldVersions.bookId, ID));
+    expect(await json(`/books/${ID}/previous`)).toEqual({ versions: [] });
     expect((await rollback(oldVersion)).status).toBe(409);
     await cleanupExpired(app.deps);
     await cleanupStaleUploads(app.deps);
@@ -193,7 +224,7 @@ describe("回退到上一版", () => {
     expect(await rowCounts()).toEqual([1, 0, 1, 1, 0, 0, 0, 0, 0]);
   });
 
-  it("上一版的正文文件丢失时不切换；所有接口都要登录", async () => {
+  it("旧版本的正文文件丢失时不切换；所有接口都要登录", async () => {
     const oldVersion = (await json<Detail>(`/books/${ID}`)).version.id;
     await save(["新第一章"]);
     await app.deps.storage.delete(`books/${ID}/versions/${oldVersion}.txt`);
@@ -265,7 +296,7 @@ describe("两个请求交错", () => {
     expect((await commit(saving)).status).toBe(409);
     await call(`/trash/${ID}/restore`, "POST");
     expect(await current()).toBe(v1);
-    expect(await json(`/books/${ID}/previous`)).toEqual({ previous: null });
+    expect(await json(`/books/${ID}/previous`)).toEqual({ versions: [] });
     await expectReadable();
   });
 
@@ -301,14 +332,61 @@ describe("两个请求交错", () => {
 
   it("到期清理与保存：刚换下的版本仍可回退", async () => {
     await save(["二"]);
-    await app.deps.db.update(schema.previousVersions).set({ savedAt: new Date(Date.now() - RETENTION_MS - 2 * HOUR) });
+    await app.deps.db.update(schema.oldVersions).set({ savedAt: new Date(Date.now() - RETENTION_MS - 2 * HOUR) });
     const v2 = await current();
     const saving = await draft();
     interrupt(() => commit(saving));
     await cleanupExpired(app.deps);
-    expect(await json(`/books/${ID}/previous`)).toMatchObject({ previous: { versionId: v2 } });
+    expect(await json(`/books/${ID}/previous`)).toMatchObject({ versions: [{ versionId: v2 }] });
     expect((await rollback(v2)).status).toBe(200);
     await expectReadable();
+  });
+
+  it("到期清理期间回退到共用原稿的旧版本：原稿不删（#434）", async () => {
+    const v1 = await current();
+    const v2 = await save(["二"]);
+    const v3 = await save(["三"], "新原稿");
+    await save(["四"]);
+    const expire = (id: string, hours: number) =>
+      app.deps.db.update(schema.oldVersions).set({ savedAt: new Date(Date.now() - RETENTION_MS - hours * HOUR) }).where(eq(schema.oldVersions.versionId, id));
+    await expire(v3, 3);
+    await expire(v1, 2);
+    // 清理先删 v3；这时回退到 v2，它和接着要删的 v1 共用原稿
+    interrupt(() => rollback(v2));
+    for (let i = 0; i < 2; i++) {
+      await cleanupExpired(app.deps);
+      await cleanupStaleUploads(app.deps);
+      expect(await current()).toBe(v2);
+      expect(await (await call(`/books/${ID}/original`)).text()).toBe("旧原稿");
+      await expectReadable();
+    }
+    expect((await files()).some((k) => k.includes(v1))).toBe(false);
+  });
+
+  it("保存期间换走又换回：旧版本的先后变了，不保存", async () => {
+    const v1 = await current();
+    for (const title of ["二", "三"]) await save([title]);
+    const v4 = await save(["四"]);
+    const saving = await draft();
+    interrupt(async () => {
+      expect((await rollback(v1)).status).toBe(200);
+      expect((await rollback(v4)).status).toBe(200);
+    });
+    expect((await commit(saving)).status).toBe(409);
+    expect((await rollback(v1)).status).toBe(200);
+    await expectReadable();
+  });
+
+  it("迁移把已有的旧版本带到新表", () => {
+    const dir = new URL("../migrations/", import.meta.url);
+    const db = new Database(":memory:");
+    for (const file of readdirSync(dir).filter((f) => f.endsWith(".sql")).sort()) {
+      if (file.startsWith("0021")) db.exec("insert into previous_versions values ('b', 'v', 'k', 'n.txt', 6, 123)");
+      db.exec(readFileSync(new URL(file, dir), "utf8"));
+    }
+    expect(db.prepare("select * from old_versions").all()).toEqual([
+      { book_id: "b", version_id: "v", original_key: "k", original_name: "n.txt", original_size: 6, saved_at: 123 },
+    ]);
   });
 
   it("回收站里的 ID 不能用来新建书；到期后备份不再提示它在回收站，恢复时先彻底删除旧的", async () => {
@@ -323,7 +401,7 @@ describe("两个请求交错", () => {
   const commitNew = () => call("/books", "POST", { id: ID, versionId: OTHER, title: "x", originalName: "x.txt", options: DEFAULT_PROCESS_OPTIONS, chapters: [] });
 
   it("迁移还没执行时提示正在升级，不改动书", async () => {
-    app.deps.db.run("drop table previous_versions");
+    app.deps.db.run("drop table old_versions");
     const res = await commit(await draft());
     expect([res.status, await res.json()]).toEqual([503, { error: "upgrading" }]);
     await expectReadable();

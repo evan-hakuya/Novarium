@@ -71,7 +71,7 @@ if (!deps.ownerPassword) {
   console.warn(JSON.stringify({ message: "OWNER_PASSWORD is not set; owner login is disabled" }));
 }
 
-// 启动时清理一次，之后每小时清理一次到期的回收站与上一版、孤立文件，以及过期的刮削缓存。
+// 启动时清理一次，之后每小时清理一次到期的回收站与旧版本、孤立文件，以及过期的刮削缓存。
 const runCleanup = () =>
   Promise.all([
     // 先清理到期的记录，它们的文件随后一起删除。

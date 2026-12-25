@@ -3093,7 +3093,7 @@ test("backs up books to a zip, resumes after a failure, and restores deleted boo
   for (const b of books) await page.request.delete(`/api/admin/books/${b.id}`);
 });
 
-test("rolls back to the previous version and forward again (#398)", async ({ page }) => {
+test("rolls back to an old version and forward again (#398, #434)", async ({ page }) => {
   await login(page);
   await page.goto("/import");
   await page.locator("#file").setInputFiles({
@@ -3118,11 +3118,12 @@ test("rolls back to the previous version and forward again (#398)", async ({ pag
   await page.reload();
   await expect(page.getByText("1 章 · 原稿")).toBeVisible();
 
-  const dialog = page.getByRole("dialog", { name: "回退到上一版？" });
+  const dialog = page.getByRole("dialog", { name: "回退到哪一版？" });
   await open.click();
   await expect(dialog.getByRole("row", { name: "章节" })).toHaveText("章节1 章2 章");
   await expect(dialog.getByRole("row", { name: "分卷" })).toHaveText("分卷1 卷没有");
-  await expect(dialog).toContainText(/上一版保留到 \d{4}-\d\d-\d\d。/);
+  await expect(dialog.getByRole("radio", { name: /2 章 · 保留到 \d\d-\d\d/ })).toBeChecked();
+  await expect(dialog.getByText("最早")).toHaveCount(0);
   await dialog.getByRole("button", { name: "回退版本" }).click();
   await expect(page.getByRole("status").filter({ hasText: "已换到" })).toBeVisible();
   await expect(page.getByText("2 章 · 原稿")).toBeVisible();
@@ -3145,6 +3146,21 @@ test("rolls back to the previous version and forward again (#398)", async ({ pag
   await page.request.post(`/api/admin/books/${id}/previous`, { data: { versionId: version.id } });
   await save.click();
   await expect(page.getByRole("alert")).toContainText("这本书刚在别的页面改过，没有保存");
+
+  // 再保存一个三章的版本，有两个旧版本可选；对比跟着选中的变，回退到较早的一个。
+  const third = crypto.randomUUID();
+  await page.request.put(`/api/admin/books/${id}/versions/${third}/text`, { data: Buffer.from("甲乙丙") });
+  const three = ["一", "二", "三"].map((title, order) => ({ order, title, number: null, byteOffset: order * 3, byteLength: 3 }));
+  expect((await page.request.post(`/api/admin/books/${id}/versions`, { data: { versionId: third, options: version.options, chapters: three } })).status()).toBe(201);
+  await page.goto(`/books/${id}`);
+  await open.click();
+  await expect(dialog.getByRole("radio")).toHaveCount(2);
+  await expect(dialog.getByRole("radio", { name: /最近/ })).toBeChecked();
+  await expect(dialog.getByRole("row", { name: "章节" })).toHaveText("章节3 章1 章");
+  await dialog.getByRole("radio", { name: /最早/ }).check();
+  await expect(dialog.getByRole("row", { name: "章节" })).toHaveText("章节3 章2 章");
+  await dialog.getByRole("button", { name: "回退版本" }).click();
+  await expect(page.getByText("2 章 · 原稿")).toBeVisible();
   await page.request.delete(`/api/admin/books/${id}`);
 });
 
