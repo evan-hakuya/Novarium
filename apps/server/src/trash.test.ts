@@ -1,3 +1,5 @@
+import { readdirSync, readFileSync } from "node:fs";
+import Database from "better-sqlite3";
 import { DEFAULT_PROCESS_OPTIONS } from "@novarium/core/validate";
 import { eq } from "drizzle-orm";
 import { beforeEach, describe, expect, it } from "vitest";
@@ -30,7 +32,7 @@ const files = async () => {
 /** 除书库设置外，各表剩下的行数。 */
 const rowCounts = async () => {
   const { db } = app.deps;
-  const tables = [schema.books, schema.trashedBooks, schema.versions, schema.chapters, schema.bookTags, schema.bookScrapeSources, schema.previousVersions, schema.pendingUploads, schema.readingProgress];
+  const tables = [schema.books, schema.trashedBooks, schema.versions, schema.chapters, schema.bookTags, schema.bookScrapeSources, schema.oldVersions, schema.pendingUploads, schema.readingProgress];
   return Promise.all(tables.map(async (t) => (await db.select().from(t)).length));
 };
 type Detail = { book: Record<string, unknown>; version: { id: string }; chapters: { title: string }[] };
@@ -212,7 +214,7 @@ describe("回退版本", () => {
     const oldVersion = (await json<Detail>(`/books/${ID}`)).version.id;
     await save(["中间一版"]);
     const latest = await save(["新第一章"], "新原稿");
-    await app.deps.db.update(schema.previousVersions).set({ savedAt: new Date(Date.now() - RETENTION_MS - 2 * HOUR) }).where(eq(schema.previousVersions.bookId, ID));
+    await app.deps.db.update(schema.oldVersions).set({ savedAt: new Date(Date.now() - RETENTION_MS - 2 * HOUR) }).where(eq(schema.oldVersions.bookId, ID));
     expect(await json(`/books/${ID}/previous`)).toEqual({ versions: [] });
     expect((await rollback(oldVersion)).status).toBe(409);
     await cleanupExpired(app.deps);
@@ -330,7 +332,7 @@ describe("两个请求交错", () => {
 
   it("到期清理与保存：刚换下的版本仍可回退", async () => {
     await save(["二"]);
-    await app.deps.db.update(schema.previousVersions).set({ savedAt: new Date(Date.now() - RETENTION_MS - 2 * HOUR) });
+    await app.deps.db.update(schema.oldVersions).set({ savedAt: new Date(Date.now() - RETENTION_MS - 2 * HOUR) });
     const v2 = await current();
     const saving = await draft();
     interrupt(() => commit(saving));
@@ -338,6 +340,53 @@ describe("两个请求交错", () => {
     expect(await json(`/books/${ID}/previous`)).toMatchObject({ versions: [{ versionId: v2 }] });
     expect((await rollback(v2)).status).toBe(200);
     await expectReadable();
+  });
+
+  it("到期清理期间回退到共用原稿的旧版本：原稿不删（#434）", async () => {
+    const v1 = await current();
+    const v2 = await save(["二"]);
+    const v3 = await save(["三"], "新原稿");
+    await save(["四"]);
+    const expire = (id: string, hours: number) =>
+      app.deps.db.update(schema.oldVersions).set({ savedAt: new Date(Date.now() - RETENTION_MS - hours * HOUR) }).where(eq(schema.oldVersions.versionId, id));
+    await expire(v3, 3);
+    await expire(v1, 2);
+    // 清理先删 v3；这时回退到 v2，它和接着要删的 v1 共用原稿
+    interrupt(() => rollback(v2));
+    for (let i = 0; i < 2; i++) {
+      await cleanupExpired(app.deps);
+      await cleanupStaleUploads(app.deps);
+      expect(await current()).toBe(v2);
+      expect(await (await call(`/books/${ID}/original`)).text()).toBe("旧原稿");
+      await expectReadable();
+    }
+    expect((await files()).some((k) => k.includes(v1))).toBe(false);
+  });
+
+  it("保存期间换走又换回：旧版本的先后变了，不保存", async () => {
+    const v1 = await current();
+    for (const title of ["二", "三"]) await save([title]);
+    const v4 = await save(["四"]);
+    const saving = await draft();
+    interrupt(async () => {
+      expect((await rollback(v1)).status).toBe(200);
+      expect((await rollback(v4)).status).toBe(200);
+    });
+    expect((await commit(saving)).status).toBe(409);
+    expect((await rollback(v1)).status).toBe(200);
+    await expectReadable();
+  });
+
+  it("迁移把已有的旧版本带到新表", () => {
+    const dir = new URL("../migrations/", import.meta.url);
+    const db = new Database(":memory:");
+    for (const file of readdirSync(dir).filter((f) => f.endsWith(".sql")).sort()) {
+      if (file.startsWith("0021")) db.exec("insert into previous_versions values ('b', 'v', 'k', 'n.txt', 6, 123)");
+      db.exec(readFileSync(new URL(file, dir), "utf8"));
+    }
+    expect(db.prepare("select * from old_versions").all()).toEqual([
+      { book_id: "b", version_id: "v", original_key: "k", original_name: "n.txt", original_size: 6, saved_at: 123 },
+    ]);
   });
 
   it("回收站里的 ID 不能用来新建书；到期后备份不再提示它在回收站，恢复时先彻底删除旧的", async () => {
@@ -352,7 +401,7 @@ describe("两个请求交错", () => {
   const commitNew = () => call("/books", "POST", { id: ID, versionId: OTHER, title: "x", originalName: "x.txt", options: DEFAULT_PROCESS_OPTIONS, chapters: [] });
 
   it("迁移还没执行时提示正在升级，不改动书", async () => {
-    app.deps.db.run("drop table previous_versions");
+    app.deps.db.run("drop table old_versions");
     const res = await commit(await draft());
     expect([res.status, await res.json()]).toEqual([503, { error: "upgrading" }]);
     await expectReadable();

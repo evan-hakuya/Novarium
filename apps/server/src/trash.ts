@@ -2,7 +2,7 @@ import { Hono } from "hono";
 import { and, desc, eq, getTableColumns, gt, inArray, lte, sql, type SQL } from "drizzle-orm";
 import type { AppDeps } from "./app";
 import type { BatchQuery } from "./books";
-import { books, bookScrapeSources, bookTags, chapters, previousVersions, readingLog, readingProgress, trashedBooks, versions } from "./db/schema";
+import { books, bookScrapeSources, bookTags, chapters, oldVersions, readingLog, readingProgress, trashedBooks, versions } from "./db/schema";
 import { guardedBatch, StateChangedError } from "./db/guarded-batch";
 import { deleteStaleFiles, serveCover, staleFileEntries } from "./metadata";
 import { beforeMigration, moveReading } from "./reading";
@@ -25,18 +25,22 @@ const expiresAt = (from: Date) => new Date(from.getTime() + RETENTION_MS);
 
 /** 书的当前版本与原稿，用于找出切换后不再使用的文件。 */
 type BookOriginal = { id: string; currentVersionId: string; originalKey: string | null; originalName: string; originalSize: number };
-type Previous = typeof previousVersions.$inferSelect;
+type Previous = typeof oldVersions.$inferSelect;
 
 /** 书的旧版本，最近被换下的在前。 */
 export const getPrevious = (db: AppDeps["db"], bookId: string) =>
-  db.select().from(previousVersions).where(eq(previousVersions.bookId, bookId)).orderBy(desc(previousVersions.savedAt), sql`rowid desc`);
+  db.select().from(oldVersions).where(eq(oldVersions.bookId, bookId)).orderBy(desc(oldVersions.savedAt), sql`rowid desc`);
 
 /** 用于 guardedBatch：书在书库中，当前版本仍是 versionId。原稿只随版本切换，所以也没有变。 */
 export const isCurrentVersion = (bookId: string, versionId: string): SQL =>
   sql`exists (select 1 from ${books} where ${books.id} = ${bookId} and ${books.currentVersionId} = ${versionId})`;
 const isPrevious = ({ bookId, versionId, savedAt }: Previous): SQL =>
-  sql`exists (select 1 from ${previousVersions} where ${previousVersions.bookId} = ${bookId}
-    and ${previousVersions.versionId} = ${versionId} and ${previousVersions.savedAt} = ${savedAt.getTime()})`;
+  sql`exists (select 1 from ${oldVersions} where ${oldVersions.bookId} = ${bookId}
+    and ${oldVersions.versionId} = ${versionId} and ${oldVersions.savedAt} = ${savedAt.getTime()})`;
+/** 删除旧版本时：书还在书库中，当前版本和其他旧版本都不用它的原稿。 */
+const isOriginalUnused = ({ bookId, versionId, originalKey }: Previous): SQL =>
+  sql`exists (select 1 from ${books} where ${books.id} = ${bookId} and coalesce(${books.originalKey}, 'books/' || ${books.id} || '/original') <> ${originalKey})
+    and not exists (select 1 from ${oldVersions} where ${oldVersions.bookId} = ${bookId} and ${oldVersions.versionId} <> ${versionId} and ${oldVersions.originalKey} = ${originalKey})`;
 const isInTrash = (id: string): SQL => sql`exists (select 1 from ${trashedBooks} where ${trashedBooks.id} = ${id})`;
 
 /**
@@ -53,7 +57,7 @@ export async function blockedByTrash(deps: Pick<AppDeps, "db" | "batch">, id: st
 
 /** 把书的当前版本与原稿记为旧版本。 */
 export function keepAsPrevious(db: AppDeps["db"], book: BookOriginal, savedAt: Date): BatchQuery {
-  return db.insert(previousVersions).values({
+  return db.insert(oldVersions).values({
     bookId: book.id,
     versionId: book.currentVersionId,
     originalKey: currentOriginalKey(book),
@@ -63,22 +67,29 @@ export function keepAsPrevious(db: AppDeps["db"], book: BookOriginal, savedAt: D
   });
 }
 
-/** 删除一个旧版本的全部记录，并给出不再使用的文件。usedOriginals 是当前版本与其余旧版本的原稿，不删。 */
-function dropPrevious(db: AppDeps["db"], previous: Previous, usedOriginals: string[]): { queries: BatchQuery[]; files: string[] } {
+type Drop = { queries: BatchQuery[]; files: string[]; expected: SQL };
+
+/**
+ * 删除一个旧版本的全部记录，并给出不再使用的文件。usedOriginals 是当前版本与其余旧版本的原稿，不删。
+ * expected 要放进 guardedBatch：读取之后可能回退过，原稿又有版本在用。
+ */
+function dropPrevious(db: AppDeps["db"], previous: Previous, usedOriginals: string[]): Drop {
+  const keepOriginal = usedOriginals.includes(previous.originalKey);
   return {
+    expected: keepOriginal ? isPrevious(previous) : sql`${isPrevious(previous)} and ${isOriginalUnused(previous)}`,
     queries: [
-      db.delete(previousVersions).where(and(eq(previousVersions.bookId, previous.bookId), eq(previousVersions.versionId, previous.versionId))),
+      db.delete(oldVersions).where(and(eq(oldVersions.bookId, previous.bookId), eq(oldVersions.versionId, previous.versionId))),
       db.delete(chapters).where(eq(chapters.versionId, previous.versionId)),
       db.delete(versions).where(eq(versions.id, previous.versionId)),
     ],
-    files: [versionTextKey(previous.bookId, previous.versionId), ...(usedOriginals.includes(previous.originalKey) ? [] : [previous.originalKey])],
+    files: [versionTextKey(previous.bookId, previous.versionId), ...(keepOriginal ? [] : [previous.originalKey])],
   };
 }
 
 /** 再换下一个版本就会超出上限时，删除最先变成旧版本的那个。previous 来自 getPrevious，currentKey 是书现在的原稿。 */
-export function dropOldest(db: AppDeps["db"], previous: Previous[], currentKey: string): { queries: BatchQuery[]; files: string[] } {
+export function dropOldest(db: AppDeps["db"], previous: Previous[], currentKey: string): Drop {
   const oldest = previous[MAX_PREVIOUS - 1];
-  if (!oldest) return { queries: [], files: [] };
+  if (!oldest) return { queries: [], files: [], expected: sql`1` };
   return dropPrevious(db, oldest, [currentKey, ...previous.filter((p) => p !== oldest).map((p) => p.originalKey)]);
 }
 
@@ -97,7 +108,7 @@ async function purgeTrashed(deps: Pick<AppDeps, "db" | "batch">, id: string): Pr
     db.delete(trashedBooks).where(eq(trashedBooks.id, id)),
     db.delete(bookTags).where(eq(bookTags.bookId, id)),
     db.delete(bookScrapeSources).where(eq(bookScrapeSources.bookId, id)),
-    db.delete(previousVersions).where(eq(previousVersions.bookId, id)),
+    db.delete(oldVersions).where(eq(oldVersions.bookId, id)),
     db.delete(readingProgress).where(eq(readingProgress.bookId, id)),
     db.delete(chapters).where(inArray(chapters.versionId, versionIds)),
     db.delete(versions).where(eq(versions.bookId, id)),
@@ -118,17 +129,18 @@ export async function cleanupExpired(deps: Pick<AppDeps, "db" | "batch">, now = 
   for (const { id } of trashed) await purgeTrashed(deps, id);
   // 回收站里的书连同旧版本一起保留，到期时由上面清理。
   const old = await db
-    .select({ previous: previousVersions, originalKey: books.originalKey })
-    .from(previousVersions)
-    .innerJoin(books, eq(books.id, previousVersions.bookId))
-    .where(lte(previousVersions.savedAt, before))
+    .select({ previous: oldVersions, originalKey: books.originalKey })
+    .from(oldVersions)
+    .innerJoin(books, eq(books.id, oldVersions.bookId))
+    .where(lte(oldVersions.savedAt, before))
+    .orderBy(oldVersions.savedAt)
     .limit(PURGE_BATCH);
   for (const { previous, originalKey } of old) {
     // 每次重新读取：同一本书的两个旧版本一起到期时，共用的原稿由后删的那个带走。
     const others = (await getPrevious(db, previous.bookId)).filter((p) => p.versionId !== previous.versionId);
-    const { queries, files } = dropPrevious(db, previous, [currentOriginalKey({ id: previous.bookId, originalKey }), ...others.map((p) => p.originalKey)]);
-    // 期间已经被删掉时不用清理。
-    await guardedBatch(deps, isPrevious(previous), [...queries, ...staleFileEntries(db, files)]).catch((error: unknown) => {
+    const { queries, files, expected } = dropPrevious(db, previous, [currentOriginalKey({ id: previous.bookId, originalKey }), ...others.map((p) => p.originalKey)]);
+    // 期间已经被删掉，或原稿又有版本在用：这次不动，下次清理再看。
+    await guardedBatch(deps, expected, [...queries, ...staleFileEntries(db, files)]).catch((error: unknown) => {
       if (!(error instanceof StateChangedError)) throw error;
     });
   }
@@ -176,7 +188,7 @@ export function createTrashRoutes() {
         // 原稿与各版本的正文；封面很小，不算。
         size: sql<number>`${trashedBooks.originalSize}
           + (select sum(v.text_size) from versions v where v.book_id = ${trashedBooks.id})
-          + coalesce((select sum(o.original_size) from (select distinct p.original_key, p.original_size from previous_versions p
+          + coalesce((select sum(o.original_size) from (select distinct p.original_key, p.original_size from old_versions p
               where p.book_id = ${trashedBooks.id}
               and p.original_key <> coalesce(${trashedBooks.originalKey}, 'books/' || ${trashedBooks.id} || '/original')) o), 0)`,
         deletedAt: trashedBooks.deletedAt,
@@ -213,17 +225,17 @@ export function createTrashRoutes() {
     const { db } = c.get("deps");
     const rows = await db
       .select({
-        versionId: previousVersions.versionId,
+        versionId: oldVersions.versionId,
         processedAt: versions.createdAt,
         chapterCount: versions.chapterCount,
         textSize: versions.textSize,
-        originalName: previousVersions.originalName,
-        savedAt: previousVersions.savedAt,
+        originalName: oldVersions.originalName,
+        savedAt: oldVersions.savedAt,
       })
-      .from(previousVersions)
-      .innerJoin(books, eq(books.id, previousVersions.bookId))
-      .innerJoin(versions, eq(versions.id, previousVersions.versionId))
-      .where(and(eq(previousVersions.bookId, c.req.param("bookId")), gt(previousVersions.savedAt, trashCutoff())))
+      .from(oldVersions)
+      .innerJoin(books, eq(books.id, oldVersions.bookId))
+      .innerJoin(versions, eq(versions.id, oldVersions.versionId))
+      .where(and(eq(oldVersions.bookId, c.req.param("bookId")), gt(oldVersions.savedAt, trashCutoff())))
       .orderBy(desc(versions.createdAt));
     const list = rows.map(async ({ savedAt, ...row }) => {
       const volumes = await db.select({ volume: chapters.volume }).from(chapters).where(eq(chapters.versionId, row.versionId)).orderBy(chapters.ord);
@@ -267,7 +279,7 @@ export function createTrashRoutes() {
         })
         .where(eq(books.id, id)),
       ...moveReading(db, id, book.currentVersionId, previous.versionId),
-      db.delete(previousVersions).where(and(eq(previousVersions.bookId, id), eq(previousVersions.versionId, previous.versionId))),
+      db.delete(oldVersions).where(and(eq(oldVersions.bookId, id), eq(oldVersions.versionId, previous.versionId))),
       keepAsPrevious(db, book, now),
     ]);
     return c.json({ versionId: previous.versionId });

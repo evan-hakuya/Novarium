@@ -350,7 +350,7 @@ export function createBookRoutes() {
     if (newOriginal && previous.some((p) => p.originalKey === newOriginal.key)) return c.json({ error: "invalid_id" }, 400);
     const dropped = dropOldest(db, previous, currentOriginalKey(book));
     const now = new Date();
-    await guardedBatch(c.get("deps"), isCurrentVersion(bookId, book.currentVersionId), [
+    await guardedBatch(c.get("deps"), sql`${isCurrentVersion(bookId, book.currentVersionId)} and ${dropped.expected}`, [
       db.insert(versions).values({
         id: versionId,
         bookId,
