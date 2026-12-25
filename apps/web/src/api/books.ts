@@ -244,7 +244,7 @@ export function randomId(): string {
   return `${hex.slice(0, 8)}-${hex.slice(8, 12)}-${hex.slice(12, 16)}-${hex.slice(16, 20)}-${hex.slice(20)}`;
 }
 
-/** 重新整理后保存为新版本：先上传正文，再提交章节索引；服务端随后切换当前版本，旧版本留作上一版。 */
+/** 重新整理后保存为新版本：先上传正文，再提交章节索引；服务端随后切换当前版本，换下的留作旧版本。 */
 export async function saveNewVersion(
   bookId: string,
   draft: { text: Uint8Array; chapters: ChapterDraft[]; options: ProcessOptions },
@@ -338,7 +338,7 @@ const errorText: Record<string, string> = {
   too_many_tags: "每本书最多 20 个标签，这些书会超出：",
   book_changed: "这本书刚在别的页面改过，没有保存。请刷新页面后再试。",
   upgrading: "归藏正在升级，请过一分钟再试。",
-  previous_changed: "上一版已经变化或到期，没有回退。请关闭后重新查看。",
+  previous_changed: "这个旧版本已经变化或到期，没有回退。请关闭后重新选择。",
   invalid_title: "书名不能为空，且不能超过 200 字。",
   invalid_author: "作者不能超过 100 字。",
   invalid_intro: "简介不能超过 5000 字。",

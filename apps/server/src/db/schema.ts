@@ -84,16 +84,16 @@ export const trashedBooks = sqliteTable("trashed_books", {
   deletedAt: integer("deleted_at", { mode: "timestamp_ms" }).notNull(),
 });
 
-// 每本书保留的上一版（ADR 0013）：版本与章节的记录、正文文件都还在，这里记下是哪个版本、当时的原稿，以及从什么时候开始保留。
+// 每本书保留的旧版本（ADR 0013），最多 3 个：版本与章节的记录、正文文件都还在，这里记下是哪个版本、当时的原稿，以及从什么时候开始保留。
 export const previousVersions = sqliteTable("previous_versions", {
-  bookId: text("book_id").primaryKey(),
+  bookId: text("book_id").notNull(),
   versionId: text("version_id").notNull(),
-  /** 生成上一版所用原稿的键名；和当前原稿相同表示没有换过。 */
+  /** 生成这个版本所用原稿的键名；几个版本可以共用一份原稿。 */
   originalKey: text("original_key").notNull(),
   originalName: text("original_name").notNull(),
   originalSize: integer("original_size").notNull(),
   savedAt: integer("saved_at", { mode: "timestamp_ms" }).notNull(),
-});
+}, (t) => [primaryKey({ columns: [t.bookId, t.versionId] })]);
 
 // 阅读进度（ADR 0015）：每本书最后读到的章节，由阅读客户端上报；没有记录就是未读。ord 与 title 对应当前版本。
 export const readingProgress = sqliteTable("reading_progress", {

@@ -5,7 +5,7 @@ import { books, chapters, versions } from "./db/schema";
 import { originalKey, replacementOriginalKey, versionTextKey } from "./storage/keys";
 import { createTestApp, ownerCookieHeader } from "./test-app";
 
-// 重新整理：上传新版本正文，提交章节索引，切换当前版本，旧版本留作上一版（ADR 0013）。
+// 重新整理：上传新版本正文，提交章节索引，切换当前版本，换下的留作旧版本（ADR 0013）。
 
 const encoder = new TextEncoder();
 
@@ -150,7 +150,7 @@ describe("重新整理", () => {
     });
   });
 
-  it("切换到新版本，旧版本留作上一版；再切换一次时删除更早的正文与索引，原稿不变", async () => {
+  it("切换到新版本，换下的留作旧版本；超过 3 个时删除最早的正文与索引，原稿不变", async () => {
     // 早期客户端不提交作者公告，视为不是公告。
     expect((await detail()).chapters.map((c) => c.notice)).toEqual([false, false]);
     const v = await uploadVersion(newChapters);
@@ -166,9 +166,11 @@ describe("重新整理", () => {
     const chapter = await app.fetchApi(`/api/admin/books/${bookId}/chapters/0`, { headers: { cookie } });
     expect(((await chapter.json()) as { content: string }).content).toBe("卷一 全\n正文一。正文二。\n");
 
-    const third = await uploadVersion(newChapters);
-    expect((await post(`/api/admin/books/${bookId}/versions`, { versionId: third.versionId, options: newOptions, chapters: third.chapters })).status).toBe(201);
-    expect(await storage.exists(versionTextKey(bookId, oldVersionId))).toBe(false);
+    for (const kept of [true, true, false]) {
+      const next = await uploadVersion(newChapters);
+      expect((await post(`/api/admin/books/${bookId}/versions`, { versionId: next.versionId, options: newOptions, chapters: next.chapters })).status).toBe(201);
+      expect(await storage.exists(versionTextKey(bookId, oldVersionId))).toBe(kept);
+    }
     expect(await storage.exists(versionTextKey(bookId, v.versionId))).toBe(true);
     expect(await storage.size(originalKey(bookId))).toBe(original.byteLength);
     const leftovers = await db.all<{ n: number }>(
@@ -223,7 +225,7 @@ describe("重新整理", () => {
     expect((await app.fetchApi("/api/admin/books/duplicates?title=测试")).status).toBe(401);
   });
 
-  it("作为新版本导入：替换原稿并切换版本，旧原稿与旧正文留给上一版", async () => {
+  it("作为新版本导入：替换原稿并切换版本，旧原稿与旧正文留给旧版本", async () => {
     const uploadId = crypto.randomUUID();
     const newOriginal = encoder.encode("卷一 全\n正文一。正文二。\n");
     expect((await put(`/api/admin/books/${bookId}/originals/${uploadId}`, newOriginal)).status).toBe(201);
@@ -246,10 +248,12 @@ describe("重新整理", () => {
     const { storage, db } = app.deps;
     expect(await storage.exists(originalKey(bookId))).toBe(true);
     expect(await storage.exists(versionTextKey(bookId, oldVersionId))).toBe(true);
-    // 用新原稿再整理一次：旧原稿不再有版本使用，和更早的正文一起删除。
-    const third = await uploadVersion(newChapters);
-    expect((await post(`/api/admin/books/${bookId}/versions`, { versionId: third.versionId, options: newOptions, chapters: third.chapters })).status).toBe(201);
-    expect(await storage.exists(originalKey(bookId))).toBe(false);
+    // 用新原稿再整理几次：旧原稿不再有版本使用时，和它的正文一起删除。
+    for (const kept of [true, true, false]) {
+      const next = await uploadVersion(newChapters);
+      expect((await post(`/api/admin/books/${bookId}/versions`, { versionId: next.versionId, options: newOptions, chapters: next.chapters })).status).toBe(201);
+      expect(await storage.exists(originalKey(bookId))).toBe(kept);
+    }
     expect(await storage.exists(versionTextKey(bookId, oldVersionId))).toBe(false);
     expect(await storage.exists(replacementOriginalKey(bookId, uploadId))).toBe(true);
     expect((await db.all<{ n: number }>("select count(*) as n from pending_uploads"))[0]!.n).toBe(0);
