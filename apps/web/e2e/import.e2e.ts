@@ -3285,6 +3285,49 @@ test("a token with the edit permission opens the edit page from a client without
   await page.request.delete(`/api/admin/books/${id}`);
 });
 
+test("a position from a client lands on that paragraph and marks it for a moment (#436)", async ({ page, browser, baseURL }) => {
+  await login(page);
+  // 从界面导入：位置只在正文长度和保存的版本相同时有效。
+  await page.goto("/import");
+  const line = (c: number, i: number) => `这是第${c}章的第${i}段，灯还亮着。`;
+  const text = [1, 2, 3].map((c) => [`第${c}章 标题${c}`, ...Array.from({ length: 40 }, (_, i) => `　　${line(c, i + 1)}`)].join("\n")).join("\n");
+  await page.locator("#file").setInputFiles({ name: "落点测试.txt", mimeType: "text/plain", buffer: Buffer.from(text) });
+  await page.getByRole("button", { name: "导入这本书" }).filter({ visible: true }).click({ timeout: 60_000 });
+  await expect(page).toHaveURL(/\/books\/[\w-]{36}/);
+  const id = /books\/([\w-]{36})/.exec(page.url())![1]!;
+  const { chapters } = (await (await page.request.get(`/api/admin/books/${id}`)).json()) as { chapters: { title: string }[] };
+  const order = chapters.findIndex((c) => c.title === "第2章 标题2");
+  const title = chapters[order]!.title;
+  const chars = title.length + 1 + Array.from({ length: 24 }, (_, i) => line(2, i + 1).length + 3).reduce((a, b) => a + b);
+  const url = (at?: string) => `/books/${id}/reprocess?edit=true&chapter=${order}${at ? `&at=${encodeURIComponent(at)}` : ""}`;
+
+  const state = await page.context().storageState();
+  for (const viewport of [{ width: 1280, height: 800 }, { width: 390, height: 780 }]) {
+    const context = await browser.newContext({ baseURL, viewport, storageState: state });
+    const client = await context.newPage();
+    const landed = client.locator("[data-landed]");
+    const heading = client.getByRole("heading", { name: title });
+    await client.goto(url(`c${chars}-${title}`));
+    await expect(landed).toHaveText(line(2, 25));
+    await expect(landed).toBeInViewport();
+    await expect(landed).toBeFocused();
+    await expect(heading).not.toBeInViewport();
+    // 离开这一段后不再标出。
+    await client.keyboard.press("Tab");
+    await expect(landed).toHaveCount(0);
+    // 对不上时停在本章开头。
+    await client.goto(url(`c${chars}-别的章`));
+    await expect(heading).toBeInViewport();
+    await expect(landed).toHaveCount(0);
+    // 轻悦时光：位置在 Cookie 里，40 段中读完 30 段，一页 5 段。
+    await context.addCookies([{ name: "novarium_at", value: encodeURIComponent(`${id}/r0.75_0.125-${title}`), url: baseURL! }]);
+    await client.goto(url());
+    await expect(landed).toHaveText(line(2, 26));
+    await context.close();
+  }
+  await page.request.delete(`/api/admin/books/${id}`);
+});
+
 test("opening a chapter from a client lands on its text, also after login, and saving says how to refresh (#425)", async ({ page, browser, baseURL }) => {
   await login(page);
   const { options } = await (await page.request.get("/api/admin/settings/process-options")).json();

@@ -53,8 +53,10 @@ export async function openInEditor(c: Context<Env>, next: Next) {
   const book = `/books/${encodeURIComponent(c.req.param("bookId")!)}`;
   // 只能改书籍信息的令牌进不了编辑页，去书详情页。
   if (session && !token.scopes.includes("edit")) return c.redirect(book);
+  // at 是正在读的位置，由编辑页解释（#436）。
+  const at = c.req.query("at");
   // 卷条目的 order 就是这一卷第一章的 order。
-  return c.redirect(`${book}/reprocess?edit=true&chapter=${Number(c.req.param("order"))}`);
+  return c.redirect(`${book}/reprocess?edit=true&chapter=${Number(c.req.param("order"))}${at ? `&at=${encodeURIComponent(at)}` : ""}`);
 }
 
 const canEdit = (scopes: TokenScope[]) => scopes.includes("edit") || scopes.includes("metadata");

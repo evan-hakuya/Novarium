@@ -57,6 +57,14 @@ describe("访问令牌的权限", () => {
     expect(await reading()).not.toBeNull();
   });
 
+  it("只有能编辑正文的令牌，书源里才有自定义按钮", async () => {
+    const button = async (scopes: string[]) => {
+      const [source] = (await (await app.fetchApi((await createToken(scopes)).importUrl)).json()) as { customButton: boolean }[];
+      return source!.customButton;
+    };
+    expect([await button(["progress", "metadata"]), await button(["edit"])]).toEqual([false, true]);
+  });
+
   it("章节和卷地址当网页打开时跳到编辑页；取正文不受影响", async () => {
     const { headers } = await createToken(["edit"]);
     for (const kind of ["chapters", "volumes"]) {
@@ -64,6 +72,10 @@ describe("访问令牌的权限", () => {
       expect(res.status).toBe(302);
       expect(res.headers.get("location")).toBe(`/books/${BOOK}/reprocess?edit=true&chapter=1`);
     }
+    // 正在读的位置原样带过去（#436）。
+    const at = "c12-第二章 & 三";
+    const spot = await open(`/api/source/books/${BOOK}/chapters/1?at=${encodeURIComponent(at)}`, headers);
+    expect(new URL(spot.headers.get("location")!, "http://x").searchParams.get("at")).toBe(at);
     const text = await app.fetchApi(`/api/source/books/${BOOK}/chapters/1`, { headers });
     expect(((await text.json()) as { content: string }).content).toContain("乙");
     // 没有凭证也跳转，但不给会话。

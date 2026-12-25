@@ -157,6 +157,17 @@ export function ChapterBrowser({
       item?.focus({ preventScroll: true });
       return;
     }
+    const landed = article.querySelector<HTMLElement>("[data-landed]");
+    if (landed) {
+      // 从阅读客户端过来（#436）：这一段是客户端里一页的开头，放在靠上四分之一处，要改的多半在它下面。
+      if (desktop) {
+        rootRef.current?.scrollIntoView({ block: "start" });
+        listRef.current?.querySelector(`[data-order="${selected}"]`)?.scrollIntoView({ block: "nearest" });
+        article.scrollTop += landed.getBoundingClientRect().top - article.getBoundingClientRect().top - article.clientHeight / 4;
+      } else window.scrollBy(0, landed.getBoundingClientRect().top - innerHeight / 4);
+      landed.focus({ preventScroll: true });
+      return;
+    }
     const mark = article.querySelector<HTMLElement>("[data-highlight]");
     if (mark) {
       const box = article.getBoundingClientRect();
@@ -382,9 +393,14 @@ export function ChapterText({
   onUndo,
   undoToken,
   onCompare,
+  landing,
+  onLandingSeen,
 }: {
   text: string;
   highlight?: string | { start: number; end: number };
+  /** 编辑模式下打开时落到的一段，标黄后淡出（#436）；离开这一段时调用 onLandingSeen。 */
+  landing?: { start: number; end: number };
+  onLandingSeen?: () => void;
   /** 本章有序号异常时，底栏给出「对照前后文」开关（默认关），打开后由调用方显示对照（#329）。 */
   onCompare?: () => void;
   /** 编辑模式下手动改过的段（去掉首尾空白后的文字），一直标出（#268）。 */
@@ -406,7 +422,7 @@ export function ChapterText({
     if (typeof highlight === "string") return locateLine(text, highlight, starts);
     return { ...highlight, page: starts.filter((s) => s <= highlight.start).length - 1 };
   }, [text, highlight, starts]);
-  const [page, setPage] = useState(() => hit?.page ?? 0);
+  const [page, setPage] = useState(() => hit?.page ?? (landing ? starts.filter((s) => s <= landing.start).length - 1 : 0));
   const topRef = useRef<HTMLDivElement>(null);
   // 换章时回到第一页。在渲染中重置，不在 effect 中，否则首次挂载也会把高亮行所在的页改回第一页。
   // 编辑模式下正文变化是刚改过一段，留在这一页。
@@ -492,6 +508,8 @@ export function ChapterText({
           edited={edited}
           onUndo={onUndo}
           undoToken={undoToken}
+          landing={landing}
+          onLandingSeen={onLandingSeen}
         />
         {footer}
       </div>
@@ -687,6 +705,8 @@ function EditableText({
   edited,
   onUndo,
   undoToken,
+  landing,
+  onLandingSeen,
 }: {
   text: string;
   pageStart: number;
@@ -699,6 +719,8 @@ function EditableText({
   edited?: ReadonlySet<string>;
   onUndo?: () => void;
   undoToken?: unknown;
+  landing?: { start: number; end: number };
+  onLandingSeen?: () => void;
 }) {
   const lines = useMemo(() => text.slice(pageStart, pageEnd).split("\n"), [text, pageStart, pageEnd]);
   // 每段在 text 中的起点，用来把高亮位置换算到段内。
@@ -710,6 +732,7 @@ function EditableText({
       return s;
     });
   }, [lines, pageStart]);
+  const isLanded = (i: number) => !!landing && landing.start >= lineStarts[i]! && landing.start <= lineStarts[i]! + lines[i]!.length;
   const imageSource = useContext(ImageSourceContext);
   const withMark = (line: string, i: number) => {
     const s = lineStarts[i]!;
@@ -1083,10 +1106,12 @@ function EditableText({
                 start(i);
               }}
               // shortcut: 按文字认出改过的段，同文字的其他段也会标出；真有误标再按出现次序认。
+              data-landed={isLanded(i) || undefined}
+              onBlur={isLanded(i) ? onLandingSeen : undefined}
               data-edited={edited?.has(line.trim()) || undefined}
               // 读屏也知道改过；不放进名字，名字仍是这一段的文字（#268）。
               aria-description={edited?.has(line.trim()) ? "已修改" : undefined}
-              className="-mx-2 mb-1 block cursor-text rounded-md bg-muted/35 px-2 text-left whitespace-pre-wrap outline-none hover:bg-muted/70 focus-visible:ring-2 focus-visible:ring-ring aria-disabled:cursor-wait data-edited:shadow-[inset_3px_0_0_var(--color-primary)] has-[img]:flow-root [&_img]:max-h-[240px]"
+              className="-mx-2 mb-1 block cursor-text rounded-md bg-muted/35 px-2 text-left whitespace-pre-wrap outline-none hover:bg-muted/70 focus-visible:ring-2 focus-visible:ring-ring aria-disabled:cursor-wait data-landed:animate-landed data-landed:ring-0 data-edited:shadow-[inset_3px_0_0_var(--color-primary)] has-[img]:flow-root [&_img]:max-h-[240px]"
             >
               {disabled && saved?.index === i && saved.pageStart === pageStart ? (
                 <span className="text-muted-foreground">

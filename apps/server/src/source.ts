@@ -9,7 +9,7 @@ import { bookTags, books, chapters, readingProgress, versions } from "./db/schem
 import { readEpubEntry } from "./epub-image";
 import { exploreOptions, exploreQuery, legadoExploreKinds, legadoExploreUrl } from "./explore";
 import { serveCover } from "./metadata";
-import { NOTE_LOGIN_UI, noteContentRule, notesForQysg, notesForSource } from "./notes";
+import { NOTE_LOGIN_UI, noteContentRule, notesForQysg, notesForSource, NOTE_STYLE_TEXT } from "./notes";
 import { recordReading } from "./reading";
 import { currentOriginalKey, isUuid } from "./storage/keys";
 import { publicOrigin } from "./tokens";
@@ -91,8 +91,19 @@ const SET_POSITION = `
  * 打开书就会触发一次，所以用 cache 记下本机上次报的章（和它的目录序号）：还是那一章（或第一次报）时带上 resume，不覆盖别处的进度。
  * 退出时还会再触发，十分钟内同样的提示只弹一次。
  * 章节地址形如 …/books/{书 ID}/chapters/{order}，卷条目是 …/volumes/{order}。
+ *
+ * 点自定义按钮时打开本章的编辑页，带上页首在本章的位置（ADR 0016）：阅读只在这时给出章内位置，翻页不触发回调。
+ * at 的格式见 apps/web/src/lib/landing.ts。
  */
 const progressCallback = (origin: string, token: string) => `(function () {
+  if (String(event) === 'clickCustomButton') {
+    var u = chapter && /\\/books\\/[\\w-]+\\/(chapters|volumes)\\/\\d+/.exec(String(chapter.url)), words = false;
+    if (!u) return java.toast('打开一章后再点，可以修改这一章'), true;
+    try { words = String(source.getLoginInfoMap().get('注脚样式')) === '${NOTE_STYLE_TEXT}'; } catch (e) {}
+    var at = 'c' + (words ? 't' : '') + Number(book.durChapterPos) + '-' + chapter.title;
+    java.startBrowser(${JSON.stringify(origin + SOURCE_BASE)} + u[0] + '?at=' + encodeURIComponent(at), '修改本章');
+    return true;
+  }
   if (String(event) !== 'saveRead') return false;
   try {
     var m = /\\/books\\/([\\w-]+)\\/(chapters|volumes)\\/(\\d+)/.exec(String(chapter.url));
@@ -122,10 +133,13 @@ export function buildBookSource({
   origin,
   token,
   name,
+  editable,
 }: {
   origin: string;
   token: string;
   name: string;
+  /** 令牌能编辑正文：阅读菜单里多一个按钮，打开正在读的那一段（#436）。 */
+  editable: boolean;
 }) {
   const bookListRule = {
     bookList: "$.books[*]",
@@ -176,6 +190,7 @@ export function buildBookSource({
       callBackJs: progressCallback(origin, token),
     },
     eventListener: true,
+    customButton: editable,
     // 「登录」界面只用来选注脚样式（#366）
     loginUi: NOTE_LOGIN_UI,
     loginUrl: "function login() { java.toast('已保存注脚样式，刷新本章后生效') }",

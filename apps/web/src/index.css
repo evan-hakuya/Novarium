@@ -119,6 +119,22 @@
     --sidebar-ring: oklch(0.556 0 0);
 }
 
+/* 从阅读客户端打开编辑页时，落到的一段标黄 2.4 秒再淡出（#436）。 */
+@theme {
+  --animate-landed: landed 4s ease-out;
+  @keyframes landed {
+    from, 60% { background-color: color-mix(in oklab, var(--color-amber-200) var(--landed, 100%), transparent); }
+  }
+}
+.dark {
+  --landed: 45%;
+}
+@media (prefers-reduced-motion: reduce) {
+  [data-landed] {
+    animation-timing-function: step-end;
+  }
+}
+
 @layer base {
   * {
     @apply border-border outline-ring/50;

@@ -123,11 +123,25 @@ export function qysgHtml(origin: string, token: string, editKey: string) {
   // 阅读进度（ADR 0015）：每翻一页、退出和切到后台都会触发，同一章一分钟内只报一次；没报成功时下次再报。
   // cache 记下本机上次报的章：还是那一章（或第一次报）时带上 resume，不覆盖别处的进度。同样的提示每次打开 App 只弹一次。
   let reported = "", reportedAt = 0, told = "";
+  // 正在读的位置写进 Cookie，用 App 自带入口打开本章网页时由编辑页读取（ADR 0016，格式见 apps/web/src/lib/landing.ts）。
+  // App 只给页码比例：页首要再减去一页，一页占多少由前后两次翻页的差得出。点击自定义按钮时的比例是旧的，所以每次翻页都写。
+  let spot = {};
+  const keepSpot = async (key, pos, title) => {
+    if (spot.key !== key) spot = { key, pos, page: 0 };
+    const moved = Math.abs(pos - spot.pos);
+    if (moved > 1e-6) spot.page = Math.min(spot.page || 1, moved);
+    spot.pos = pos;
+    const book = key.split("/books/")[1].split("#")[0];
+    // 不用 cookie.setcookie：它会连旧的会话一起存下，打开网页时盖掉刚换的新会话，会话过期后就要登录。
+    await native("cookie.set", origin, "novarium_at=" + encodeURIComponent(book + "/r" + pos.toFixed(6) + "_" + spot.page.toFixed(6) + "-" + title));
+  };
   window.callbackjs = async (event, json) => {
     if (event !== "saveRead") return false;
-    const { bookUrl, durChapterIndex: index, durChapterTitle: title } = JSON.parse(json);
+    const { bookUrl, durChapterIndex: index, durChapterTitle: title, durChapterPos: pos } = JSON.parse(json);
+    if (!String(bookUrl).startsWith(base + "/books/")) return false;
     const key = bookUrl + "#" + index;
-    if ((key === reported && Date.now() - reportedAt < 60000) || !String(bookUrl).startsWith(base + "/books/")) return false;
+    try { await keepSpot(key, pos, title); } catch {}
+    if (key === reported && Date.now() - reportedAt < 60000) return false;
     reported = key;
     reportedAt = Date.now();
     try {

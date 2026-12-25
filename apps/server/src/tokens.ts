@@ -44,10 +44,10 @@ function parseScopes(value: unknown): TokenScope[] | null {
 }
 
 /** 一个访问令牌的书源：书源 JSON 与网络导入地址。 */
-async function bookSourceFor(c: Context<Env>, token: string, name: string) {
+async function bookSourceFor(c: Context<Env>, token: string, { name, scopes }: { name: string; scopes: TokenScope[] }) {
   const origin = publicOrigin(c);
   return {
-    bookSource: buildBookSource({ origin, token, name }),
+    bookSource: buildBookSource({ origin, token, name, editable: scopes.includes("edit") }),
     importUrl: `${origin}${IMPORT_BASE}/${token}`,
   };
 }
@@ -113,7 +113,7 @@ export function createTokenRoutes() {
     return c.json(
       {
         token: { id: row.id, name, scopes, createdAt: row.createdAt, lastUsedAt: null, revokedAt: null, viewable: true },
-        ...(await bookSourceFor(c, token, name)),
+        ...(await bookSourceFor(c, token, row)),
       },
       201,
     );
@@ -125,7 +125,7 @@ export function createTokenRoutes() {
     if (!row) return c.json({ error: "not_found" }, 404);
     if (row.revokedAt) return c.json({ error: "token_revoked" }, 409);
     if (!row.token) return c.json({ error: "token_not_viewable" }, 409);
-    return c.json(await bookSourceFor(c, row.token, row.name));
+    return c.json(await bookSourceFor(c, row.token, row));
   });
 
   // 权限在每次请求时读取，改完立即生效，不用重新导入书源。
@@ -199,7 +199,7 @@ export function createImportRoutes() {
         html: `${origin}${IMPORT_BASE}/${token}/qysg.html`,
       }]);
     }
-    return c.json([(await bookSourceFor(c, token, row.name)).bookSource]);
+    return c.json([(await bookSourceFor(c, token, row)).bookSource]);
   });
   return app;
 }
