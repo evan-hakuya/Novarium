@@ -17,7 +17,7 @@ import { ConfirmDialog } from "@/components/ui/dialog";
 import { countPending, reviewNumbers } from "@/lib/number-review";
 import { markJustImported } from "@/lib/import-notice";
 import { orphanCount } from "@/lib/manual-edits";
-import { locateSpot, spotFromCookie } from "@/lib/landing";
+import { locateSpot } from "@/lib/landing";
 import { chapterText, locateChapter, volumeChange as describeVolumes, volumeNames } from "@/lib/process";
 import { useAiReview } from "@/lib/use-ai-review";
 import { useProcessPreview } from "@/lib/use-process-preview";
@@ -137,7 +137,7 @@ export function ReprocessPage() {
   const initialSpot = () => {
     const [before, now] = [current.chapters[chapter!], version?.chapters[initialChapter!]];
     if (!before || !now || before.byteLength !== now.byteLength) return null;
-    return locateSpot(chapterText(version!.text, now), now.title, at ?? spotFromCookie(bookId));
+    return locateSpot(chapterText(version!.text, now), now.title, at);
   };
   const volumeChange = describeVolumes(volumeNames(current.chapters), version ? volumeNames(version.chapters) : []);
   // 摘要行和编辑工具栏共用一个按钮：编辑时滚到哪里都够得着（#249）。

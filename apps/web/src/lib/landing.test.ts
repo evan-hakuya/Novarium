@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { locateSpot, spotFromCookie } from "./landing";
+import { locateSpot } from "./landing";
 
 const TITLE = "第一章";
 /** 位置落在哪一段。 */
@@ -53,12 +53,4 @@ describe("轻悦时光：页码比例", () => {
     expect(para(`r0.500000_0.000000-${TITLE}`)).toBe(7);
     expect(para(`r0.9_0.8-${TITLE}`)).toBe(15);
   });
-});
-
-it("Cookie 只认同一本书的，坏的当作没有", () => {
-  const cookie = `a=1; novarium_at=${encodeURIComponent("b1/r0.5_0.1-第一章; 二")}; c=2`;
-  expect(spotFromCookie("b1", cookie)).toBe("r0.5_0.1-第一章; 二");
-  expect(spotFromCookie("b2", cookie)).toBeUndefined();
-  expect(spotFromCookie("b1", "")).toBeUndefined();
-  expect(spotFromCookie("b1", "novarium_at=%E4%")).toBeUndefined();
 });

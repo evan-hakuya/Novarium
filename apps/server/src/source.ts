@@ -5,7 +5,7 @@ import { ZipError } from "@novarium/core/zip";
 import { formatWordCount } from "@novarium/core/word-count";
 import type { AppDeps } from "./app";
 import { readChapter } from "./books";
-import { bookTags, books, chapters, readingProgress, versions } from "./db/schema";
+import { bookTags, books, chapters, readingProgress, readingSpots, versions } from "./db/schema";
 import { readEpubEntry } from "./epub-image";
 import { exploreOptions, exploreQuery, legadoExploreKinds, legadoExploreUrl } from "./explore";
 import { serveCover } from "./metadata";
@@ -389,6 +389,16 @@ export function createSourceRoutes() {
     }
     const recorded = await recordReading(c.get("deps"), bookId, { order, title, resume: body!.resume === true, first: body!.first === true });
     return recorded ? c.json({ ok: true, ...recorded }) : c.json({ error: "not_found" }, 404);
+  });
+
+  // 正在读的位置（ADR 0016）：轻悦时光每翻一页报一次。只有能编辑正文的令牌用得上，其他的照常回应但不写。
+  app.post("/books/:bookId/spot", async (c) => {
+    const at = ((await c.req.json().catch(() => null)) as { at?: unknown } | null)?.at;
+    const bookId = c.req.param("bookId");
+    if (typeof at !== "string" || at.length > 500 || !isUuid(bookId)) return c.json({ error: "invalid_body" }, 400);
+    if (!c.get("scopes").includes("edit")) return c.json({ ok: true });
+    await c.get("deps").db.insert(readingSpots).values({ tokenId: c.get("tokenId"), bookId, at }).onConflictDoUpdate({ target: readingSpots.tokenId, set: { bookId, at } });
+    return c.json({ ok: true });
   });
 
   // 卷条目没有正文。只有不支持 isVolume 的客户端会请求这里。

@@ -3299,7 +3299,7 @@ test("a position from a client lands on that paragraph and marks it for a moment
   const order = chapters.findIndex((c) => c.title === "第2章 标题2");
   const title = chapters[order]!.title;
   const chars = title.length + 1 + Array.from({ length: 24 }, (_, i) => line(2, i + 1).length + 3).reduce((a, b) => a + b);
-  const url = (at?: string) => `/books/${id}/reprocess?edit=true&chapter=${order}${at ? `&at=${encodeURIComponent(at)}` : ""}`;
+  const url = (at: string) => `/books/${id}/reprocess?edit=true&chapter=${order}&at=${encodeURIComponent(at)}`;
 
   const state = await page.context().storageState();
   for (const viewport of [{ width: 1280, height: 800 }, { width: 390, height: 780 }]) {
@@ -3328,9 +3328,8 @@ test("a position from a client lands on that paragraph and marks it for a moment
     await client.goto(url(`c${chars}-别的章`));
     await expect(heading).toBeInViewport();
     await expect(landed).toHaveCount(0);
-    // 轻悦时光：位置在 Cookie 里，40 段中读完 30 段，一页 5 段。
-    await context.addCookies([{ name: "novarium_at", value: encodeURIComponent(`${id}/r0.75_0.125-${title}`), url: baseURL! }]);
-    await client.goto(url());
+    // 轻悦时光：40 段中读完 30 段，一页 5 段。
+    await client.goto(url(`r0.75_0.125-${title}`));
     await expect(landed).toHaveText(line(2, 26));
     await context.close();
   }

@@ -1,9 +1,9 @@
 import type { Context, Next } from "hono";
 import { getCookie } from "hono/cookie";
-import { eq } from "drizzle-orm";
+import { and, eq } from "drizzle-orm";
 import type { AppDeps } from "./app";
 import { createTokenSessionValue, equalBytes, readTokenSession, setSessionCookie, TOKEN_SESSION_COOKIE } from "./auth";
-import { accessTokens, type TokenScope } from "./db/schema";
+import { accessTokens, readingSpots, type TokenScope } from "./db/schema";
 import { findActiveToken, hashToken } from "./tokens";
 
 // 从阅读客户端打开本章网页时，用访问令牌换一个受限会话，直接进入编辑页（ADR 0016）。
@@ -53,11 +53,20 @@ export async function openInEditor(c: Context<Env>, next: Next) {
   const book = `/books/${encodeURIComponent(c.req.param("bookId")!)}`;
   // 只能改书籍信息的令牌进不了编辑页，去书详情页。
   if (session && !token.scopes.includes("edit")) return c.redirect(book);
-  // at 是正在读的位置，由编辑页解释（#436）。
-  const at = c.req.query("at");
+  // at 是正在读的位置，由编辑页解释（#436）：阅读写在地址里；轻悦时光打开的地址是固定的，用它翻页时报的。
+  const at = c.req.query("at") ?? (session ? await savedSpot(db, token.id, c.req.param("bookId")!) : undefined);
   // 卷条目的 order 就是这一卷第一章的 order。
   return c.redirect(`${book}/reprocess?edit=true&chapter=${Number(c.req.param("order"))}${at ? `&at=${encodeURIComponent(at)}` : ""}`);
 }
+
+/** 查不到（包括表还没迁移时）就从本章开头打开。 */
+const savedSpot = async (db: AppDeps["db"], tokenId: string, bookId: string) => {
+  try {
+    return (await db.select().from(readingSpots).where(and(eq(readingSpots.tokenId, tokenId), eq(readingSpots.bookId, bookId))).get())?.at;
+  } catch {
+    return undefined;
+  }
+};
 
 const canEdit = (scopes: TokenScope[]) => scopes.includes("edit") || scopes.includes("metadata");
 

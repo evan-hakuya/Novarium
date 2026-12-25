@@ -2,14 +2,14 @@ import { Hono, type Context, type MiddlewareHandler } from "hono";
 import { desc, eq, sql } from "drizzle-orm";
 import type { AppDeps } from "./app";
 import { errorMessages } from "./db/guarded-batch";
-import { accessTokens, TOKEN_SCOPES, type TokenScope } from "./db/schema";
+import { accessTokens, readingSpots, TOKEN_SCOPES, type TokenScope } from "./db/schema";
 import { qysgHtml } from "./qysg";
 import { createEditKey } from "./token-session";
 import { buildBookSource, IMPORT_BASE } from "./source";
 
 type Env = { Variables: { deps: AppDeps } };
 /** 书源 API 的请求带着访问令牌的权限。 */
-export type SourceEnv = { Variables: { deps: AppDeps; scopes: TokenScope[] } };
+export type SourceEnv = { Variables: { deps: AppDeps; scopes: TokenScope[]; tokenId: string } };
 
 // 访问令牌的明文形如 `nvr_<43 位 base64url>`。
 const TOKEN_PREFIX = "nvr_";
@@ -163,6 +163,7 @@ export function createTokenRoutes() {
       .where(eq(accessTokens.id, c.req.param("id")))
       .returning({ id: accessTokens.id });
     if (deleted.length === 0) return c.json({ error: "not_found" }, 404);
+    await db.delete(readingSpots).where(eq(readingSpots.tokenId, deleted[0]!.id));
     return c.json({ deleted: true });
   });
 
@@ -216,6 +217,7 @@ export function requireAccessToken(): MiddlewareHandler<SourceEnv> {
       await db.update(accessTokens).set({ lastUsedAt: new Date(now) }).where(eq(accessTokens.id, row.id));
     }
     c.set("scopes", row.scopes);
+    c.set("tokenId", row.id);
     await next();
   };
 }

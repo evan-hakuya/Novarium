@@ -115,6 +115,13 @@ export const readingProgress = sqliteTable("reading_progress", {
   readAt: integer("read_at", { mode: "timestamp_ms" }),
 });
 
+// 正在读的位置（ADR 0016）：每个访问令牌只留最近一处，打开编辑页时落到那一段。at 的格式见 apps/web/src/lib/landing.ts。
+export const readingSpots = sqliteTable("reading_spots", {
+  tokenId: text("token_id").primaryKey(),
+  bookId: text("book_id").notNull(),
+  at: text("at").notNull(),
+});
+
 // 阅读记录（ADR 0015）：什么时候翻开过哪一章，每 15 分钟最多一行。quarter 是 Unix 时间除以 15 分钟；算哪一天由所有者的时区决定，读取时再换算（时区与 UTC 的差都是 15 分钟的倍数）。
 export const readingLog = sqliteTable(
   "reading_log",

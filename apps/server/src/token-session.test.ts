@@ -1,5 +1,6 @@
 import { beforeEach, describe, expect, it } from "vitest";
 import { sql } from "drizzle-orm";
+import { readingSpots } from "./db/schema";
 import { addBook, createTestApp, ownerCookieHeader } from "./test-app";
 
 const BOOK = "11111111-1111-4111-8111-111111111111";
@@ -83,6 +84,29 @@ describe("访问令牌的权限", () => {
     expect(anonymous.status).toBe(302);
     expect(anonymous.headers.get("set-cookie")).toBeNull();
     expect((await app.fetchApi(`/api/source/books/${BOOK}/chapters/1`)).status).toBe(401);
+  });
+
+  it("翻页时报的位置，打开同一本书的网页时带上；只对这个令牌有效，删除令牌时一起删", async () => {
+    const token = await createToken(["edit"]);
+    const spot = (body: unknown, headers = token.headers, book = BOOK) => send(`/api/source/books/${book}/spot`, "POST", body, headers);
+    const at = async (key: string, book = BOOK) => new URL((await open(`/api/source/books/${book}/chapters/1${key && `?k=${key}`}`)).headers.get("location")!, "http://x").searchParams.get("at");
+    const key = await editKey(token.importUrl);
+    expect(await at(key)).toBeNull();
+    await spot({ at: "r0.1_0.1-第二章" });
+    expect((await spot({ at: "r0.2_0.1-第二章 & 三" })).status).toBe(200);
+    expect(await at(key)).toBe("r0.2_0.1-第二章 & 三");
+    // 没有凭证、别的令牌、别的书都没有位置。
+    expect([await at(""), await at(await editKey((await createToken(["edit"])).importUrl)), await at(key, crypto.randomUUID())]).toEqual([null, null, null]);
+    for (const body of [null, {}, { at: 1 }, { at: "长".repeat(501) }]) expect((await spot(body)).status).toBe(400);
+    expect((await spot({ at: "r0.1_0.1-x" }, { cookie: "" })).status).toBe(401);
+    const readOnly = await createToken(["progress"]);
+    expect((await spot({ at: "r0.1_0.1-x" }, readOnly.headers)).status).toBe(200);
+    expect(await app.deps.db.select().from(readingSpots)).toHaveLength(1);
+    await app.fetchApi(`/api/admin/tokens/${token.id}`, { method: "DELETE", headers: owner });
+    expect(await app.deps.db.select().from(readingSpots)).toHaveLength(0);
+    // 迁移还没执行时照常跳转。
+    app.deps.db.run(sql`drop table reading_spots`);
+    expect(await at(await editKey((await createToken(["edit"])).importUrl))).toBeNull();
   });
 
   it("章节地址里的凭证能换会话，地址里不留；篡改、没有编辑类权限或已撤销时不给；只能改书籍信息时去书详情页", async () => {

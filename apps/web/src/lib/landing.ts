@@ -10,16 +10,6 @@ const AT = /^(?:c(t?)(\d+)|r([\d.]+)_([\d.]+))-([\s\S]*)$/;
 const PAGE_CHARS = 300;
 const MAX_PAGE_CHARS = 1500;
 
-/** 轻悦时光把位置写在 Cookie 里：它打开网页时地址是固定的。只认同一本书的。 */
-export function spotFromCookie(bookId: string, cookie = document.cookie): string | undefined {
-  try {
-    const value = decodeURIComponent(/(?:^|;\s*)novarium_at=([^;]*)/.exec(cookie)?.[1] ?? "");
-    return value.startsWith(`${bookId}/`) ? value.slice(bookId.length + 1) : undefined;
-  } catch {
-    return undefined;
-  }
-}
-
 /** 位置所在的段在 text 中的起止；章节名对不上、超出正文，或就在第一段（从本章开头看就行）时返回 null。 */
 export function locateSpot(text: string, title: string, at: string | undefined): { start: number; end: number } | null {
   const [, words, chars, done, page, name] = AT.exec(at ?? "") ?? [];

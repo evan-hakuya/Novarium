@@ -314,23 +314,22 @@ describe("阅读进度", () => {
     for (const none of [null, { url: "https://other.example/1", title: "" }]) expect(click(none)).toEqual({ opened: [], toasts: ["打开一章后再点，可以修改这一章"] });
   });
 
-  it("轻悦时光：每次翻页把位置写进 Cookie；写失败不影响上报", async () => {
+  it("轻悦时光：每次翻页报一次位置；不写 Cookie；报不成时照常上报进度", async () => {
     const [json] = (await (await app.fetchApi(`${importUrl}/qysg.json`)).json()) as { html: string }[];
     const html = await (await app.fetchApi(json!.html)).text();
-    const cookies: string[] = [];
+    const spots: string[] = [];
     let posts = 0, broken = false;
     const window: Record<string, any> = {
       addEventListener: () => {},
       flutter_inappwebview: {
         callHandler: async (name: string, ...args: string[]) => {
-          if (name === "http") return posts++, { statusCode: 200, data: "{}" };
-          // cookie.setcookie 会让旧会话盖掉新会话（ADR 0016）。
-          expect(name).not.toBe("cookie.setcookie");
-          if (name !== "cookie.set") return null;
-          if (broken) throw new Error("no cookie");
-          expect(args[0]).toBe(ORIGIN);
-          expect(args[1]).toMatch(/^novarium_at=[^;\s]+$/);
-          cookies.push(decodeURIComponent(args[1]!.slice("novarium_at=".length)));
+          // App 会用自己存的 Cookie 盖掉网页的会话（ADR 0016）。
+          expect(name).not.toMatch(/^cookie\./);
+          if (name !== "http") return null;
+          if (!args[1]!.endsWith("/spot")) return posts++, { statusCode: 200, data: "{}" };
+          if (broken) return new Promise(() => {});
+          expect(args[1]).toBe(`${ORIGIN}/api/source/books/${ID}/spot`);
+          spots.push(JSON.parse(args[2]!).at);
         },
       },
     };
@@ -343,10 +342,10 @@ describe("阅读进度", () => {
     await turn(1, "第一章", 0.6);
     await turn(1, "第一章", 0.6);
     await turn(2, "第二章", 0.5);
-    expect(cookies).toEqual(["r0.100000_0.000000-第一章", "r0.200000_0.100000-第一章", "r0.600000_0.100000-第一章", "r0.600000_0.100000-第一章", "r0.500000_0.000000-第二章"].map((s) => `${ID}/${s}`));
+    expect(spots).toEqual(["r0.100000_0.000000-第一章", "r0.200000_0.100000-第一章", "r0.600000_0.100000-第一章", "r0.600000_0.100000-第一章", "r0.500000_0.000000-第二章"]);
     expect(posts).toBe(2);
     await turn(1, "第一章", 0.5, "https://other.example");
-    expect(cookies).toHaveLength(5);
+    expect(spots).toHaveLength(5);
     broken = true;
     expect(await turn(4, "第一章", 0.5)).toBe(false);
     expect(posts).toBe(3);
@@ -368,7 +367,7 @@ describe("阅读进度", () => {
           if (name === "cache.get") return saved[method] ?? null;
           if (name === "cache.set") return void (saved[method] = url);
           if (name === "showLongToast") return void toasts.push(method);
-          if (name !== "http") return null;
+          if (name !== "http" || url.endsWith("/spot")) return null;
           posts++;
           if (!online) throw new Error("offline");
           firsts.push(JSON.parse(body).first);
