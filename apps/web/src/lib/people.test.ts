@@ -22,11 +22,31 @@ describe("人物名单", () => {
   });
 });
 
+describe("countPeople", () => {
+  it("数过的不再数；移除后不用数，合并后只数合并的那一组", async () => {
+    const asked: string[][][] = [];
+    const count = async (people: string[][]) => {
+      asked.push(people);
+      return people.map(() => [0, 2, 1]);
+    };
+    const first = await countPeople([["甲"], ["乙"]], 3, {}, count);
+    expect(first).toMatchObject({ rows: { 甲: [1, 2, 2, 1], 乙: [1, 2, 2, 1] }, counts: [[0, 2, 1], [0, 2, 1]], changed: true });
+    expect(await countPeople([["乙"]], 3, first.rows, count)).toMatchObject({ rows: { 乙: [1, 2, 2, 1] }, counts: [[0, 2, 1]], changed: false });
+    const merged = await countPeople([["甲", "乙"]], 3, first.rows, count);
+    expect([...merged.firstOf]).toEqual([["甲", 1], ["乙", 1]]);
+    expect(asked).toEqual([[["甲"], ["乙"]], [["甲", "乙"]]]);
+  });
+});
+
+it("重新识别后主名不在结果里，合并的那一行还在", () => {
+  expect(groupPeople({ ...mergeName(people, "甲", "丙"), words: { 甲: "person" } })).toEqual([["丙", "甲"]]);
+});
+
 describe("rankPeople", () => {
   it("只看前 end 章，没出场的不列，多的在前", async () => {
     const groups = [["甲"], ["乙"], ["丙"]];
     const counts = [[1, 0, 0, 9], [0, 2, 3, 0], [0, 0, 0, 5]];
-    const counted = await countPeople(groups, async () => counts);
+    const counted = await countPeople(groups, 4, {}, async () => counts);
     expect(rankPeople(counted, 3)).toEqual([
       { main: "乙", name: "乙", words: ["乙"], counts: [0, 2, 3], total: 5, first: 1, peak: 2 },
       { main: "甲", name: "甲", words: ["甲"], counts: [1, 0, 0], total: 1, first: 0, peak: 0 },
@@ -35,7 +55,7 @@ describe("rankPeople", () => {
   });
 
   it("主名在后面才出现时，先显示已经出现的别名", async () => {
-    const counted = await countPeople([["真名", "化名"]], async (people) => people.map((words) => (words.length > 1 ? [1, 1] : words[0] === "真名" ? [0, 1] : [1, 0])));
+    const counted = await countPeople([["真名", "化名"]], 2, {}, async (people) => people.map((words) => (words.length > 1 ? [1, 1] : words[0] === "真名" ? [0, 1] : [1, 0])));
     expect(rankPeople(counted, 1)[0]).toMatchObject({ main: "真名", name: "化名", words: ["化名"] });
     expect(rankPeople(counted, 2)[0]).toMatchObject({ main: "真名", name: "真名", words: ["真名", "化名"] });
   });

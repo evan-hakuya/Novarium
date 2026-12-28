@@ -115,9 +115,12 @@ describe("回收站", () => {
     await app.deps.db.insert(schema.readingSpots).values([{ tokenId: "a", bookId: ID, at: "x" }, { tokenId: "b", bookId: OTHER, at: "x" }]);
     const data = { words: {}, added: [], removed: [], merged: {} };
     await app.deps.db.insert(schema.bookPeople).values([{ bookId: ID, data }, { bookId: OTHER, data }]);
+    const counts = { versionId: ID, rows: {} };
+    await app.deps.db.insert(schema.bookPeopleCounts).values([{ bookId: ID, data: counts }, { bookId: OTHER, data: counts }]);
     expect((await call(`/trash/${ID}`, "DELETE")).status).toBe(200);
     expect((await app.deps.db.select().from(schema.readingSpots)).map((s) => s.bookId)).toEqual([OTHER]);
     expect((await app.deps.db.select().from(schema.bookPeople)).map((s) => s.bookId)).toEqual([OTHER]);
+    expect((await app.deps.db.select().from(schema.bookPeopleCounts)).map((s) => s.bookId)).toEqual([OTHER]);
     expect(await files()).toEqual(others);
     expect(await rowCounts()).toEqual([1, 0, 1, 1, 0, 0, 0, 0, 0]);
   });

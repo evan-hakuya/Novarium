@@ -13,9 +13,20 @@ export interface BookPeople {
   merged: Record<string, string>;
 }
 
+/** 按一个版本数好的次数：一组名字（用换行连接）→ [章节序号, 次数, …]，只列有出现的章。 */
+export interface PeopleCounts {
+  versionId: string;
+  rows: Record<string, number[]>;
+}
+
+export interface PeopleData {
+  people: BookPeople | null;
+  counts: PeopleCounts | null;
+}
+
 // 不放在 ["books", id] 下面：那个键一失效就会重新读取，名单和书目信息互不影响。
 export const peopleQueryKey = (bookId: string) => ["people", bookId] as const;
-export const fetchPeople = (bookId: string) => request<{ people: BookPeople | null }>(`/api/admin/books/${bookId}/people`).then((r) => r.people);
+export const fetchPeople = (bookId: string) => request<PeopleData>(`/api/admin/books/${bookId}/people`);
 
 const send = <T>(method: string, path: string, body: unknown) =>
   request<T>(path, { method, headers: { "content-type": "application/json" }, body: JSON.stringify(body) });
@@ -23,6 +34,8 @@ const send = <T>(method: string, path: string, body: unknown) =>
 /** base 是改动前的名单；别的页面改过时返回 people_changed，不覆盖。 */
 export const savePeople = (bookId: string, people: BookPeople, base: BookPeople | null) =>
   send<{ people: BookPeople }>("PUT", `/api/admin/books/${bookId}/people`, { people, base }).then((r) => r.people);
+
+export const savePeopleCounts = (bookId: string, counts: PeopleCounts) => send<{ ok: true }>("PUT", `/api/admin/books/${bookId}/people/counts`, counts);
 
 export const classifyNames = (candidates: readonly NameCandidate[]) =>
   send<{ kinds: Record<string, NameKind> }>("POST", "/api/admin/ai/names", {

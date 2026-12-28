@@ -1,5 +1,5 @@
 import { PREFACE_TITLE } from "@novarium/core";
-import { classifyNames, type BookPeople } from "@/api/people";
+import { classifyNames, type BookPeople, type PeopleCounts } from "@/api/people";
 import type { NameCandidate } from "@/lib/names";
 import type { NamesRequest, NamesResponse } from "@/workers/names.worker";
 import { WORKER_STALE } from "@/lib/process";
@@ -38,7 +38,8 @@ export async function classify(candidates: NameCandidate[], batchSize: number | 
 /** 名单里的每个人：主名在前，后面是并进来的别名。 */
 export function groupPeople({ words, added, removed, merged }: BookPeople): string[][] {
   const found = Object.entries(words).flatMap(([word, kind]) => (kind === "person" || kind === "unknown" ? [word] : []));
-  return [...new Set([...found, ...added])].filter((w) => !removed.includes(w) && !Object.hasOwn(merged, w)).map((w) => [w, ...Object.keys(merged).filter((alias) => merged[alias] === w)]);
+  // 主名可能不在重新识别的结果里，并进它的别名还在，要留着这一行。
+  return [...new Set([...found, ...added, ...Object.values(merged)])].filter((w) => !removed.includes(w) && !Object.hasOwn(merged, w)).map((w) => [w, ...Object.keys(merged).filter((alias) => merged[alias] === w)]);
 }
 
 /** 加一个名字；移除过或并进别人的，恢复成单独一行。 */
@@ -73,16 +74,29 @@ export interface Person {
   peak: number;
 }
 
-/** 每个人的次数，以及每个名字第一次出现在哪一章（没有出现时为 -1）。 */
-export async function countPeople(groups: string[][], count: (people: string[][]) => Promise<number[][]>) {
+/**
+ * 每个人在 chapterCount 章里的次数，以及每个名字第一次出现在哪一章（没有出现时为 -1）。
+ * saved 是以前数好的，里面没有的才用 count 去数；changed 表示这次数过，rows 要存下来。
+ */
+export async function countPeople(groups: string[][], chapterCount: number, saved: PeopleCounts["rows"], count: (people: string[][]) => Promise<number[][]>) {
+  const key = (words: string[]) => words.join("\n");
   const aliased = groups.filter((words) => words.length > 1).flat();
-  const all = await count([...groups, ...aliased.map((w) => [w])]);
-  const firstOf = new Map(aliased.map((w, i) => [w, all[groups.length + i]!.findIndex((n) => n > 0)]));
-  return { groups, counts: all.slice(0, groups.length), firstOf };
+  const wanted = new Map([...groups, ...aliased.map((w) => [w])].map((words) => [key(words), words]));
+  const missing = [...wanted].filter(([k]) => !Object.hasOwn(saved, k));
+  const counted = missing.length > 0 ? await count(missing.map(([, words]) => words)) : [];
+  const fresh = new Map(missing.map(([k], i) => [k, counted[i]!.flatMap((n, order) => (n > 0 ? [order, n] : []))]));
+  const rows = Object.fromEntries([...wanted.keys()].map((k) => [k, fresh.get(k) ?? saved[k]!]));
+  const counts = groups.map((words) => {
+    const row = rows[key(words)]!;
+    const all = new Array<number>(chapterCount).fill(0);
+    for (let i = 0; i < row.length; i += 2) all[row[i]!] = row[i + 1]!;
+    return all;
+  });
+  return { groups, counts, firstOf: new Map(aliased.map((w) => [w, rows[w]![0] ?? -1])), rows, changed: missing.length > 0 };
 }
 
 /** 前 end 章里出现过的人，出现多的在前。 */
-export function rankPeople({ groups, counts, firstOf }: Awaited<ReturnType<typeof countPeople>>, end: number): Person[] {
+export function rankPeople({ groups, counts, firstOf }: Pick<Awaited<ReturnType<typeof countPeople>>, "groups" | "counts" | "firstOf">, end: number): Person[] {
   return groups
     .flatMap((words, i) => {
       const own = counts[i]!.slice(0, end);

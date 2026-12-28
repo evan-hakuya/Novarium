@@ -4,8 +4,9 @@ import { AiError } from "./ai";
 import { aiErrorResponse, requireAi } from "./ai-routes";
 import type { AppDeps } from "./app";
 import { bookExists } from "./books";
-import { bookPeople } from "./db/schema";
+import { bookPeople, bookPeopleCounts } from "./db/schema";
 import { beforeMigration } from "./reading";
+import { isUuid } from "./storage/keys";
 
 type Env = { Variables: { deps: AppDeps } };
 
@@ -20,7 +21,7 @@ const CRITERIA = {
 };
 export type NameKind = keyof typeof CRITERIA | "unknown";
 
-/** 一本书的人物名单（ADR 0017）。次数不存，打开时按当前版本的正文统计。 */
+/** 一本书的人物名单（ADR 0017）。各章的次数另存，见 PeopleCounts。 */
 export interface BookPeople {
   /** 找出的词与分类，包括地名等现在不显示的。 */
   words: Record<string, NameKind>;
@@ -30,6 +31,23 @@ export interface BookPeople {
   removed: string[];
   /** 同一个人：别名 → 主名。 */
   merged: Record<string, string>;
+}
+
+/** 按一个版本数好的次数。 */
+export interface PeopleCounts {
+  versionId: string;
+  /** 一组名字（用换行连接）→ 有出现的章节：[序号, 次数, 序号, 次数, …]。 */
+  rows: Record<string, number[]>;
+}
+
+/** D1 一行最多 2 MB。 */
+const MAX_COUNTS_CHARS = 1_500_000;
+
+function parseCounts(value: unknown): PeopleCounts | null {
+  const { versionId, rows } = (value ?? {}) as Record<string, unknown>;
+  if (typeof versionId !== "string" || !isUuid(versionId) || typeof rows !== "object" || rows === null || Array.isArray(rows)) return null;
+  const valid = Object.values(rows).every((row) => Array.isArray(row) && row.length % 2 === 0 && row.every((n) => Number.isSafeInteger(n) && n >= 0));
+  return valid ? { versionId, rows: rows as PeopleCounts["rows"] } : null;
 }
 
 const MAX_WORDS = 1000;
@@ -91,7 +109,20 @@ export function createPeopleRoutes() {
     const { db } = c.get("deps");
     const bookId = c.req.param("bookId");
     if (!(await bookExists(db, bookId))) return c.json({ error: "not_found" }, 404);
-    return c.json({ people: await getPeople(db, bookId) });
+    const [counts] = await db.select({ data: bookPeopleCounts.data }).from(bookPeopleCounts).where(eq(bookPeopleCounts.bookId, bookId)).catch(beforeMigration);
+    return c.json({ people: await getPeople(db, bookId), counts: counts?.data ?? null });
+  });
+
+  // 浏览器数好的次数，下次打开就不用下载正文。只是缓存，后写的覆盖先写的。
+  app.put("/books/:bookId/people/counts", async (c) => {
+    const { db } = c.get("deps");
+    const bookId = c.req.param("bookId");
+    const data = parseCounts(await c.req.json().catch(() => null));
+    if (!data) return c.json({ error: "invalid_body" }, 400);
+    if (JSON.stringify(data).length > MAX_COUNTS_CHARS) return c.json({ error: "too_large" }, 413);
+    if (!(await bookExists(db, bookId))) return c.json({ error: "not_found" }, 404);
+    await db.insert(bookPeopleCounts).values({ bookId, data }).onConflictDoUpdate({ target: bookPeopleCounts.bookId, set: { data } });
+    return c.json({ ok: true });
   });
 
   // 整体替换。base 是改动前的名单（还没识别过时为 null）：与存着的不同，说明别的页面改过，不覆盖。和阅读进度一样，不算修改了这本书。
