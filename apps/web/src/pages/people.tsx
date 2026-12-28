@@ -9,7 +9,7 @@ import { ApiError, describeError, fetchBook, type BookDetail } from "@/api/books
 import { fetchPeople, peopleQueryKey, savePeople, type BookPeople } from "@/api/people";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
-import { addName, binCounts, bodyRanges, CANDIDATES, classify, groupPeople, mergeName, rankPeople, removeName, scanNames, type Person } from "@/lib/people";
+import { addName, binCounts, bodyRanges, CANDIDATES, classify, countPeople, groupPeople, mergeName, rankPeople, removeName, scanNames, type Person } from "@/lib/people";
 import { WORKER_STALE } from "@/lib/process";
 import { cn } from "@/lib/utils";
 
@@ -81,7 +81,7 @@ function People({ data: { book, version, chapters, reading }, people }: { data: 
   const groups = useMemo(() => people && groupPeople(people), [people]);
   const counted = useQuery({
     queryKey: ["name-counts", version.id, groups],
-    queryFn: async () => ({ groups: groups!, counts: (await scan({ people: groups! })).counts }),
+    queryFn: () => countPeople(groups!, async (people) => (await scan({ people })).counts),
     enabled: !!groups,
     staleTime: Infinity,
     // 改名单后先显示原来的，统计完再换。
@@ -90,49 +90,75 @@ function People({ data: { book, version, chapters, reading }, people }: { data: 
 
   const readTo = reading?.status === "reading" ? Math.min(reading.order + 1, chapters.length) : null;
   const end = readTo !== null && !search.whole ? readTo : chapters.length;
-  const ranked = useMemo(() => counted.data && rankPeople(counted.data.groups, counted.data.counts, end), [counted.data, end]);
+  const ranked = useMemo(() => counted.data && rankPeople(counted.data, end), [counted.data, end]);
 
   const [message, setMessage] = useState("");
   const [adding, setAdding] = useState(false);
   const [word, setWord] = useState("");
-  const save = useMutation({
-    mutationFn: (change: { next: BookPeople; done: string }) => savePeople(book.id, change.next),
-    onMutate: () => setMessage(""),
-    onSuccess: (saved, { done }) => {
+  const addButton = useRef<HTMLButtonElement>(null);
+  async function store(next: BookPeople) {
+    try {
+      const saved = await savePeople(book.id, next, people);
+      // 保存前发出的读取会带回旧名单，不能让它盖掉刚保存的。
+      await queryClient.cancelQueries({ queryKey: peopleQueryKey(book.id) });
       queryClient.setQueryData(peopleQueryKey(book.id), saved);
-      setMessage(done);
+    } catch (error) {
+      // 别的页面改过名单：读回最新的，由所有者再做一次。
+      void queryClient.invalidateQueries({ queryKey: peopleQueryKey(book.id) });
+      throw error;
+    }
+  }
+  const save = useMutation({
+    mutationFn: (change: { next: BookPeople; done: string }) => store(change.next),
+    onMutate: () => {
+      setMessage("");
+      add.reset();
     },
+    onSuccess: (_, { done }) => setMessage(done),
   });
+  // 改完名单那一行可能不在了，焦点移到「加名字」。
+  const edit = (next: BookPeople, done: string) => save.mutate({ next, done }, { onSuccess: () => addButton.current?.focus() });
   const add = useMutation({
     mutationFn: async (name: string) => {
-      if (groups!.some(([main]) => main === name)) return `「${name}」已经在名单里。`;
-      const counts = (await scan({ people: [[name]] })).counts[0]!;
-      const first = counts.findIndex((n) => n > 0);
-      if (first < 0) return `书里没有「${name}」。`;
-      queryClient.setQueryData(peopleQueryKey(book.id), await savePeople(book.id, addName(people!, name)));
-      setWord("");
-      setAdding(false);
-      if (first >= end) return `已加上「${name}」，读到的部分里还没有出现。`;
-      setSearch({ name, at: undefined });
-      return `已加上「${name}」。`;
+      if (ranked?.some((p) => p.main === name)) return { text: `「${name}」已经在名单里。`, added: false };
+      const first = (await scan({ people: [[name]] })).counts[0]!.findIndex((n) => n > 0);
+      // 只看读过的部分时，不说后面有没有这个人；都先记下，读到了自然列出。
+      const seen = first >= 0 && first < end;
+      if (!seen && end === chapters.length) return { text: `书里没有「${name}」。`, added: false };
+      await store(addName(people!, name));
+      return { text: seen ? `已加上「${name}」。` : `读到的部分里没有「${name}」，出现后会列出。`, added: seen };
     },
-    onMutate: () => setMessage(""),
-    onSuccess: setMessage,
+    onMutate: () => {
+      setMessage("");
+      save.reset();
+    },
+    onSuccess: ({ text }) => setMessage(text),
   });
+  // 离开页面后不执行，不会把人带回来。
+  const submit = (name: string) =>
+    add.mutate(name, {
+      onSuccess: ({ added }) => {
+        if (!added) return;
+        setWord("");
+        setAdding(false);
+        setSearch({ name, at: undefined });
+        addButton.current?.focus();
+      },
+    });
   const busy = save.isPending || add.isPending;
   const error = save.error ?? add.error;
 
   if (!people || !groups) return <Start identify={async (batchSize) => {
     const { candidates } = await scan({ limit: CANDIDATES });
     const words = await classify(candidates, batchSize);
-    queryClient.setQueryData(peopleQueryKey(book.id), await savePeople(book.id, { words, added: [], removed: [], merged: {} }));
+    await store({ words, added: [], removed: [], merged: {} });
   }} />;
 
   return (
     <>
       <div className="flex flex-wrap items-center justify-between gap-2">
         <Title>{ranked && <span className="ml-3 text-base font-normal text-muted-foreground tabular-nums">{ranked.length} 个</span>}</Title>
-        <Button size="sm" variant="outline" className="pointer-coarse:h-11" aria-expanded={adding} onClick={() => setAdding(!adding)}>
+        <Button ref={addButton} size="sm" variant="outline" className="pointer-coarse:h-11" aria-expanded={adding} onClick={() => setAdding(!adding)}>
           <PlusIcon aria-hidden />
           加名字
         </Button>
@@ -142,7 +168,7 @@ function People({ data: { book, version, chapters, reading }, people }: { data: 
           className="flex gap-2"
           onSubmit={(e) => {
             e.preventDefault();
-            if (word.trim() && !busy) add.mutate(word.trim());
+            if (word.trim() && !busy) submit(word.trim());
           }}
         >
           <Input autoFocus aria-label="名字或别的词" placeholder="名字或别的词" maxLength={30} value={word} onChange={(e) => setWord(e.target.value)} className="max-w-64 pointer-coarse:h-11" />
@@ -162,7 +188,11 @@ function People({ data: { book, version, chapters, reading }, people }: { data: 
         </p>
       )}
       {counted.isError ? (
-        <Failure error={counted.error} busy={counted.isFetching} onRetry={() => void counted.refetch()} />
+        <Failure error={counted.error} busy={counted.isFetching} onRetry={() => {
+          // 书可能在别处换了版本，正文要按新版本读。
+          void queryClient.invalidateQueries({ queryKey: ["books", book.id] });
+          void counted.refetch();
+        }} />
       ) : !ranked ? (
         <Loading>正在统计…</Loading>
       ) : ranked.length === 0 ? (
@@ -178,10 +208,11 @@ function People({ data: { book, version, chapters, reading }, people }: { data: 
           menu={(p) => (
             <PersonMenu
               name={p.name}
-              others={ranked.filter((x) => x !== p).map((x) => x.name)}
-              disabled={busy}
-              onMerge={(main) => save.mutate({ next: mergeName(people, p.name, main), done: `已把「${p.name}」并入「${main}」。要分开，用「加名字」再加一次「${p.name}」。` })}
-              onRemove={() => save.mutate({ next: removeName(people, p.name), done: `已移除「${p.name}」。` })}
+              others={ranked.filter((x) => x !== p)}
+              // 统计完之前列出的还是改动前的行，不能接着改。
+              disabled={busy || counted.isPlaceholderData}
+              onMerge={(to) => edit(mergeName(people, p.main, to.main), `已把「${p.name}」并入「${to.name}」。要分开，用「加名字」再加一次「${p.name}」。`)}
+              onRemove={() => edit(removeName(people, p.main), `已移除「${p.name}」。`)}
             />
           )}
         />
@@ -207,11 +238,11 @@ function Start({ identify }: { identify: (batchSize: number | null) => Promise<v
             </p>
           )}
         </div>
-        <Button size="sm" className="pointer-coarse:h-11" disabled={run.isPending || ai.isPending} onClick={() => run.mutate()}>
+        <Button size="sm" className="pointer-coarse:h-11" disabled={run.isPending || !ai.data} onClick={() => run.mutate()}>
           {run.isPending ? "正在识别…" : run.isError ? "重试" : "识别人物"}
         </Button>
         {run.isError && <p role="alert" className="basis-full text-sm text-destructive">没有识别成功：{describe(run.error)}</p>}
-        {ai.isError && <p role="alert" className="basis-full text-sm text-destructive">没有读到 AI 设置，将只按规则找。</p>}
+        {ai.isError && !ai.data && <Failure error={ai.error} busy={ai.isFetching} onRetry={() => void ai.refetch()} />}
       </div>
     </>
   );
@@ -220,7 +251,7 @@ function Start({ identify }: { identify: (batchSize: number | null) => Promise<v
 const MENU_ITEM = "cursor-default rounded-md px-2 py-1.5 text-sm outline-none data-highlighted:bg-accent pointer-coarse:py-3";
 const MENU = "z-50 rounded-lg border bg-popover p-1 text-popover-foreground shadow-md";
 
-function PersonMenu({ name, others, disabled, onMerge, onRemove }: { name: string; others: string[]; disabled: boolean; onMerge: (main: string) => void; onRemove: () => void }) {
+function PersonMenu({ name, others, disabled, onMerge, onRemove }: { name: string; others: Person[]; disabled: boolean; onMerge: (to: Person) => void; onRemove: () => void }) {
   return (
     <DropdownMenu.Root>
       <DropdownMenu.Trigger asChild>
@@ -236,8 +267,8 @@ function PersonMenu({ name, others, disabled, onMerge, onRemove }: { name: strin
               <DropdownMenu.Portal>
                 <DropdownMenu.SubContent className={cn(MENU, "max-h-64 overflow-y-auto")}>
                   {others.map((other) => (
-                    <DropdownMenu.Item key={other} className={MENU_ITEM} onSelect={() => onMerge(other)}>
-                      {other}
+                    <DropdownMenu.Item key={other.main} className={MENU_ITEM} onSelect={() => onMerge(other)}>
+                      {other.name}
                     </DropdownMenu.Item>
                   ))}
                 </DropdownMenu.SubContent>
@@ -285,7 +316,7 @@ function Tracks({
   menu: (p: Person) => ReactNode;
 }) {
   const [ref, width] = useWidth();
-  const active = people.find((p) => p.name === search.name);
+  const active = people.find((p) => search.name !== undefined && p.words.includes(search.name));
   // 展开的行总是列出来：刚加上的名字可能排在很后面。
   const shown = people.filter((p, i) => search.all || i < SHOWN || p === active);
   // 看完章节返回时，回到刚才展开的那一行。
@@ -310,7 +341,7 @@ function Tracks({
             const index = at === null ? -1 : bins.findIndex((b) => at >= b.from && at < b.to);
             const pick = (i: number) => setSearch({ name: p.name, at: bins[Math.min(bins.length - 1, Math.max(0, i))]!.peak });
             return (
-              <li key={p.name} ref={on ? activeRow : undefined}>
+              <li key={p.main} ref={on ? activeRow : undefined}>
                 <div className={cn(row, "-mx-2 rounded-lg px-2", on && "bg-muted/40")}>
                   <button
                     type="button"
@@ -331,10 +362,10 @@ function Tracks({
                     aria-valuenow={Math.max(0, index) + 1}
                     aria-valuetext={at === null ? "未选中" : `${chapters[at]!.title}，${p.counts[at]} 次`}
                     onKeyDown={(e: KeyboardEvent) => {
-                      const step = { ArrowRight: 1, ArrowUp: 1, ArrowLeft: -1, ArrowDown: -1 }[e.key];
-                      if (!step) return;
+                      const to = { ArrowRight: index + 1, ArrowUp: index + 1, ArrowLeft: index - 1, ArrowDown: index - 1, Home: 0, End: bins.length - 1 }[e.key];
+                      if (to === undefined || e.altKey || e.ctrlKey || e.metaKey) return;
                       e.preventDefault();
-                      pick(index + step);
+                      pick(to);
                     }}
                     onClick={(e: MouseEvent) => {
                       const box = e.currentTarget.getBoundingClientRect();

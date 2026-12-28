@@ -336,6 +336,7 @@ const errorText: Record<string, string> = {
   library_changed: "选中的书里有的刚被移走或放回。列表已经更新，请核对后再试。",
   progress_changed: "有书刚有了新的阅读进度。列表已经更新，请重新点「标为未读」。",
   too_many_tags: "每本书最多 20 个标签，这些书会超出：",
+  people_changed: "名单刚在别的页面改过，已重新读取，请再做一次。",
   book_changed: "这本书刚在别的页面改过，没有保存。请刷新页面后再试。",
   upgrading: "归藏正在升级，请过一分钟再试。",
   previous_changed: "这个旧版本已经变化或到期，没有回退。请关闭后重新选择。",

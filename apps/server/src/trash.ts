@@ -5,7 +5,7 @@ import type { BatchQuery } from "./books";
 import { bookPeople, books, bookScrapeSources, bookTags, chapters, oldVersions, readingLog, readingProgress, readingSpots, trashedBooks, versions } from "./db/schema";
 import { guardedBatch, StateChangedError } from "./db/guarded-batch";
 import { deleteStaleFiles, serveCover, staleFileEntries } from "./metadata";
-import { beforeMigration, moveReading } from "./reading";
+import { batchBeforeMigration, beforeMigration, moveReading } from "./reading";
 import { currentOriginalKey, isUuid, versionTextKey } from "./storage/keys";
 
 type Env = { Variables: { deps: AppDeps } };
@@ -114,12 +114,11 @@ async function purgeTrashed(deps: Pick<AppDeps, "db" | "batch">, id: string): Pr
     db.delete(versions).where(eq(versions.bookId, id)),
     ...staleFileEntries(db, [...files]),
   ];
-  await guardedBatch(deps, isInTrash(id), [...queries, db.delete(readingLog).where(eq(readingLog.bookId, id))]).catch((error: unknown) => {
-    beforeMigration(error); // 阅读记录的表还没建时，整批已回滚：不带它再做一次
-    return guardedBatch(deps, isInTrash(id), queries);
+  await batchBeforeMigration((all) => guardedBatch(deps, isInTrash(id), all), queries, {
+    reading_log: db.delete(readingLog).where(eq(readingLog.bookId, id)),
+    book_people: db.delete(bookPeople).where(eq(bookPeople.bookId, id)),
   });
   await db.delete(readingSpots).where(eq(readingSpots.bookId, id)).catch(beforeMigration);
-  await db.delete(bookPeople).where(eq(bookPeople.bookId, id)).catch(beforeMigration);
   return [...files];
 }
 

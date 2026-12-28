@@ -3323,6 +3323,11 @@ test("the people page finds names, tracks them by chapter and opens the marked c
     await expect(row("沈砚秋")).toContainText("20 次");
     await expect(name("洛维安")).toHaveCount(0);
     await expect(page.getByText("只统计到你读到的第 10 章", { exact: false })).toBeVisible();
+    // 名单里有、但还没读到的人，也不透露。
+    await page.getByRole("button", { name: "加名字" }).click();
+    await page.getByRole("textbox", { name: "名字或别的词" }).fill("洛维安");
+    await page.getByRole("button", { name: "加上" }).click();
+    await expect(page.getByRole("status")).toHaveText("读到的部分里没有「洛维安」，出现后会列出。");
     await page.getByRole("button", { name: "显示全书" }).click();
     await name("洛维安").click();
     expect(await page.evaluate(() => document.documentElement.scrollWidth - innerWidth)).toBe(0);
@@ -3334,7 +3339,7 @@ test("the people page finds names, tracks them by chapter and opens the marked c
 
   await test.step("with AI, only words classified as people are listed; a failure can be retried", async () => {
     await page.request.put(`/api/admin/books/${id}/reading`, { data: { status: "unread" } });
-    await page.route(`**/api/admin/books/${id}/people`, (route) => (route.request().method() === "GET" ? route.fulfill({ json: { people: null } }) : route.continue()));
+    await page.route(`**/api/admin/books/${id}/people`, (route) => (route.request().method() === "GET" ? route.fulfill({ json: { people: null } }) : route.fulfill({ json: { people: route.request().postDataJSON().people } })));
     await page.route("**/api/admin/settings/ai", (route) =>
       route.fulfill({ json: { configured: true, enabled: true, mode: null, gateway: true, metadata: false, lines: { service: "vercel", model: "m", batchSize: 128 } } }),
     );

@@ -60,8 +60,11 @@ export const mergeName = (people: BookPeople, word: string, main: string): BookP
 });
 
 export interface Person {
+  /** 名单里的主名，编辑名单时用它。 */
+  main: string;
+  /** 显示的名字：主名还没出现过时用别名，不剧透。 */
   name: string;
-  /** 全部名字，主名在前。 */
+  /** 出现过的名字，主名在前。 */
   words: string[];
   counts: number[];
   total: number;
@@ -70,14 +73,23 @@ export interface Person {
   peak: number;
 }
 
+/** 每个人的次数，以及每个名字第一次出现在哪一章（没有出现时为 -1）。 */
+export async function countPeople(groups: string[][], count: (people: string[][]) => Promise<number[][]>) {
+  const aliased = groups.filter((words) => words.length > 1).flat();
+  const all = await count([...groups, ...aliased.map((w) => [w])]);
+  const firstOf = new Map(aliased.map((w, i) => [w, all[groups.length + i]!.findIndex((n) => n > 0)]));
+  return { groups, counts: all.slice(0, groups.length), firstOf };
+}
+
 /** 前 end 章里出现过的人，出现多的在前。 */
-export function rankPeople(groups: readonly string[][], counts: readonly number[][], end: number): Person[] {
+export function rankPeople({ groups, counts, firstOf }: Awaited<ReturnType<typeof countPeople>>, end: number): Person[] {
   return groups
     .flatMap((words, i) => {
       const own = counts[i]!.slice(0, end);
       const first = own.findIndex((n) => n > 0);
       if (first < 0) return [];
-      return [{ name: words[0]!, words, counts: own, total: own.reduce((a, b) => a + b, 0), first, peak: own.indexOf(Math.max(...own)) }];
+      const seen = words.length > 1 ? words.filter((w) => firstOf.get(w)! >= 0 && firstOf.get(w)! < end) : words;
+      return [{ main: words[0]!, name: seen[0]!, words: seen, counts: own, total: own.reduce((a, b) => a + b, 0), first, peak: own.indexOf(Math.max(...own)) }];
     })
     .sort((a, b) => b.total - a.total);
 }

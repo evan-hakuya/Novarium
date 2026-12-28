@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import type { BookPeople } from "@/api/people";
-import { addName, binCounts, bodyRanges, classify, groupPeople, mergeName, rankPeople, removeName } from "./people";
+import { addName, binCounts, bodyRanges, classify, countPeople, groupPeople, mergeName, rankPeople, removeName } from "./people";
 
 const people: BookPeople = { words: { 甲: "person", 乙: "unknown", 长安: "place", 丙: "person" }, added: [], removed: [], merged: {} };
 
@@ -23,14 +23,21 @@ describe("人物名单", () => {
 });
 
 describe("rankPeople", () => {
-  it("只看前 end 章，没出场的不列，多的在前", () => {
+  it("只看前 end 章，没出场的不列，多的在前", async () => {
     const groups = [["甲"], ["乙"], ["丙"]];
     const counts = [[1, 0, 0, 9], [0, 2, 3, 0], [0, 0, 0, 5]];
-    expect(rankPeople(groups, counts, 3)).toEqual([
-      { name: "乙", words: ["乙"], counts: [0, 2, 3], total: 5, first: 1, peak: 2 },
-      { name: "甲", words: ["甲"], counts: [1, 0, 0], total: 1, first: 0, peak: 0 },
+    const counted = await countPeople(groups, async () => counts);
+    expect(rankPeople(counted, 3)).toEqual([
+      { main: "乙", name: "乙", words: ["乙"], counts: [0, 2, 3], total: 5, first: 1, peak: 2 },
+      { main: "甲", name: "甲", words: ["甲"], counts: [1, 0, 0], total: 1, first: 0, peak: 0 },
     ]);
-    expect(rankPeople(groups, counts, 4)[0]!.name).toBe("甲");
+    expect(rankPeople(counted, 4)[0]!.name).toBe("甲");
+  });
+
+  it("主名在后面才出现时，先显示已经出现的别名", async () => {
+    const counted = await countPeople([["真名", "化名"]], async (people) => people.map((words) => (words.length > 1 ? [1, 1] : words[0] === "真名" ? [0, 1] : [1, 0])));
+    expect(rankPeople(counted, 1)[0]).toMatchObject({ main: "真名", name: "化名", words: ["化名"] });
+    expect(rankPeople(counted, 2)[0]).toMatchObject({ main: "真名", name: "真名", words: ["真名", "化名"] });
   });
 });
 

@@ -20,17 +20,22 @@ describe("人物名单", () => {
     const app = createTestApp();
     await addBook(app.deps, ID, "长路", "", [["第一章", "正文"]]);
     expect(await (await send(app, "GET", `/books/${ID}/people`)).json()).toEqual({ people: null });
-    expect((await send(app, "PUT", `/books/${ID}/people`, PEOPLE)).status).toBe(200);
+    const put = async (people: unknown, base: unknown) => (await send(app, "PUT", `/books/${ID}/people`, { people, base })).status;
+    expect(await put(PEOPLE, null)).toBe(200);
     const next = { ...PEOPLE, added: [] };
-    await send(app, "PUT", `/books/${ID}/people`, next);
+    expect(await put(next, PEOPLE)).toBe(200);
+    // 别的页面还拿着旧名单，或还停在「识别人物」：不覆盖。
+    expect(await put(PEOPLE, PEOPLE)).toBe(409);
+    expect(await put(PEOPLE, null)).toBe(409);
     expect(await (await send(app, "GET", `/books/${ID}/people`)).json()).toEqual({ people: next });
   });
 
   it("书不存在返回 404，内容无效返回 400", async () => {
     const app = createTestApp();
     expect((await send(app, "GET", `/books/${ID}/people`)).status).toBe(404);
-    expect((await send(app, "PUT", `/books/${ID}/people`, PEOPLE)).status).toBe(404);
-    expect((await send(app, "PUT", `/books/${ID}/people`, { words: {} })).status).toBe(400);
+    expect((await send(app, "PUT", `/books/${ID}/people`, { people: PEOPLE, base: null })).status).toBe(404);
+    expect((await send(app, "PUT", `/books/${ID}/people`, { people: { words: {} }, base: null })).status).toBe(400);
+    expect((await send(app, "PUT", `/books/${ID}/people`, { people: PEOPLE })).status).toBe(400);
   });
 
   it("主名不能又是别名，分类与长度要有效", () => {
@@ -49,7 +54,7 @@ describe("人物名单", () => {
     app.deps.db.run(sql`drop table book_people`);
     expect(await (await send(app, "GET", `/books/${ID}/people`)).json()).toEqual({ people: null });
     expect(await (await send(app, "GET", `/books/${ID}?log=1`)).json()).toMatchObject({ people: null });
-    expect(await (await send(app, "PUT", `/books/${ID}/people`, PEOPLE)).json()).toEqual({ error: "upgrading" });
+    expect(await (await send(app, "PUT", `/books/${ID}/people`, { people: PEOPLE, base: null })).json()).toEqual({ error: "upgrading" });
   });
 });
 
@@ -70,6 +75,11 @@ describe("给候选词分类", () => {
     const res = await send(app, "POST", "/ai/names", { candidates: [candidate("甲"), candidate("乙"), candidate("丙")] });
     expect(await res.json()).toEqual({ kinds: { 甲: "person" } });
     expect(instructions).toContain("判断「甲」在这本小说里是什么。例句一：例句一；例句二：例句二");
+  });
+
+  it("一题都没答上算失败", async () => {
+    const app = await withGateway(() => ({ answers: {} }));
+    expect((await send(app, "POST", "/ai/names", { candidates: [candidate("甲")] })).status).toBe(502);
   });
 
   it("拒绝空的、超过一批的与过长的请求；没配置、没开启与失败时返回原因", async () => {

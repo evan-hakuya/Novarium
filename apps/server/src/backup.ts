@@ -18,7 +18,7 @@ import {
 import type { Released, ScrapeSnapshot, ScrapeSourceId } from "./scrape";
 import { SOURCE_IDS } from "./scrape-routes";
 import { parsePeople } from "./people";
-import { beforeMigration, QUARTER_MS } from "./reading";
+import { batchBeforeMigration, QUARTER_MS } from "./reading";
 import { blockedByTrash, trashCutoff } from "./trash";
 import { coverKey, isUuid, replacementOriginalKey, versionTextKey } from "./storage/keys";
 
@@ -158,11 +158,10 @@ export function createBackupRoutes() {
       .insert(readingLog)
       .select(sql`select ${id}, j.value ->> 0, j.value ->> 1, j.value ->> 2, j.value ->> 3 from json_each(${JSON.stringify(log)}) j where true`)
       .onConflictDoNothing();
-    await batch(log.length > 0 ? [...queries, addLog] : queries).catch((error: unknown) => {
-      beforeMigration(error); // 阅读记录的表还没建时，整批已回滚：不带它再做一次
-      return batch(queries);
+    await batchBeforeMigration((all) => batch(all as typeof queries), queries, {
+      reading_log: log.length > 0 ? addLog : undefined,
+      book_people: people ? db.insert(bookPeople).values({ bookId: id, data: people }) : undefined,
     });
-    if (people) await db.insert(bookPeople).values({ bookId: id, data: people }).onConflictDoNothing().catch(beforeMigration);
     return c.json({ id }, 201);
   });
 

@@ -1,5 +1,5 @@
 import { Hono } from "hono";
-import { eq } from "drizzle-orm";
+import { and, eq } from "drizzle-orm";
 import { AiError } from "./ai";
 import { aiErrorResponse, requireAi } from "./ai-routes";
 import type { AppDeps } from "./app";
@@ -94,14 +94,20 @@ export function createPeopleRoutes() {
     return c.json({ people: await getPeople(db, bookId) });
   });
 
-  // 整体替换。和阅读进度一样，不算修改了这本书。
+  // 整体替换。base 是改动前的名单（还没识别过时为 null）：与存着的不同，说明别的页面改过，不覆盖。和阅读进度一样，不算修改了这本书。
   app.put("/books/:bookId/people", async (c) => {
     const { db } = c.get("deps");
     const bookId = c.req.param("bookId");
-    const data = parsePeople(await c.req.json().catch(() => null));
-    if (!data) return c.json({ error: "invalid_body" }, 400);
+    const body = (await c.req.json().catch(() => null)) as { people?: unknown; base?: unknown } | null;
+    const data = parsePeople(body?.people);
+    const base = body?.base === null ? null : parsePeople(body?.base);
+    if (!data || (!base && body?.base !== null)) return c.json({ error: "invalid_body" }, 400);
     if (!(await bookExists(db, bookId))) return c.json({ error: "not_found" }, 404);
-    await db.insert(bookPeople).values({ bookId, data }).onConflictDoUpdate({ target: bookPeople.bookId, set: { data } });
+    // 名单总是由 parsePeople 按固定的顺序写成 JSON，可以直接比较。
+    const saved = base
+      ? await db.update(bookPeople).set({ data }).where(and(eq(bookPeople.bookId, bookId), eq(bookPeople.data, base))).returning({ id: bookPeople.bookId })
+      : await db.insert(bookPeople).values({ bookId, data }).onConflictDoNothing().returning({ id: bookPeople.bookId });
+    if (saved.length === 0) return c.json({ error: "people_changed" }, 409);
     return c.json({ people: data });
   });
 
@@ -122,6 +128,8 @@ export function createPeopleRoutes() {
         const kind = result.answers![`Q${i}`]?.choice;
         return typeof kind === "string" && Object.hasOwn(CRITERIA, kind) ? [[word, kind]] : [];
       });
+      // 一题都没答上时不当作「没有人物」，免得存下空名单。
+      if (kinds.length === 0) throw new AiError("unavailable", "no usable answers");
       return c.json({ kinds: Object.fromEntries(kinds) as Record<string, NameKind> });
     } catch (error) {
       return aiErrorResponse(c, error);

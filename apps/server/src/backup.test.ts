@@ -98,13 +98,16 @@ describe("备份与恢复", () => {
     expect((await readRecord(target)).readingLog).toEqual([good]);
   });
 
-  it("阅读记录的迁移还没执行时，照常恢复其余内容", async () => {
+  it.each([[["reading_log"], 0, PEOPLE], [["book_people"], 2, null], [["reading_log", "book_people"], 0, null]] as const)("%s 的迁移还没执行时，照常恢复其余内容", async (tables, log, people) => {
     await fullBook();
     const target = createTestApp();
     const body = await upload(app, target);
-    await target.deps.db.run(sql`drop table reading_log`);
+    for (const table of tables) await target.deps.db.run(sql.raw(`drop table ${table}`));
     expect((await call(target, "/books/restore", { method: "POST", json: body })).status).toBe(201);
-    expect((await readRecord(target)).chapters).toHaveLength(3);
+    const restored = await readRecord(target);
+    expect(restored.chapters).toHaveLength(3);
+    expect(restored.readingLog).toHaveLength(log);
+    expect(restored.people).toEqual(people);
   });
 
   it("已在书库中的书不能覆盖", async () => {

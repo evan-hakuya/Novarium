@@ -20,8 +20,9 @@ export const fetchPeople = (bookId: string) => request<{ people: BookPeople | nu
 const send = <T>(method: string, path: string, body: unknown) =>
   request<T>(path, { method, headers: { "content-type": "application/json" }, body: JSON.stringify(body) });
 
-export const savePeople = (bookId: string, people: BookPeople) =>
-  send<{ people: BookPeople }>("PUT", `/api/admin/books/${bookId}/people`, people).then((r) => r.people);
+/** base 是改动前的名单；别的页面改过时返回 people_changed，不覆盖。 */
+export const savePeople = (bookId: string, people: BookPeople, base: BookPeople | null) =>
+  send<{ people: BookPeople }>("PUT", `/api/admin/books/${bookId}/people`, { people, base }).then((r) => r.people);
 
 export const classifyNames = (candidates: readonly NameCandidate[]) =>
   send<{ kinds: Record<string, NameKind> }>("POST", "/api/admin/ai/names", {
