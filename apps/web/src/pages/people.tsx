@@ -218,6 +218,7 @@ function People({ data: { book, version, chapters, reading }, people }: { data: 
       )}
       <p role="status" className={cn("text-sm text-muted-foreground", !message && "sr-only")}>{message}</p>
       {error && <p role="alert" className="text-sm text-destructive">没有保存成功：{describe(error)}</p>}
+      {ai.isError && !ai.data && <Failure error={ai.error} busy={ai.isFetching} onRetry={() => void ai.refetch()} />}
       {again.error && <p role="alert" className="text-sm text-destructive">没有识别成功：{describe(again.error)}</p>}
       {readTo !== null && (
         <p className="flex flex-wrap items-center gap-x-2 text-sm text-muted-foreground">

@@ -4,7 +4,7 @@ import { AiError } from "./ai";
 import { aiErrorResponse, requireAi } from "./ai-routes";
 import type { AppDeps } from "./app";
 import { bookExists } from "./books";
-import { bookPeople, bookPeopleCounts } from "./db/schema";
+import { bookPeople, bookPeopleCounts, books } from "./db/schema";
 import { beforeMigration } from "./reading";
 import { isUuid } from "./storage/keys";
 
@@ -120,7 +120,10 @@ export function createPeopleRoutes() {
     const data = parseCounts(await c.req.json().catch(() => null));
     if (!data) return c.json({ error: "invalid_body" }, 400);
     if (JSON.stringify(data).length > MAX_COUNTS_CHARS) return c.json({ error: "too_large" }, 413);
-    if (!(await bookExists(db, bookId))) return c.json({ error: "not_found" }, 404);
+    const book = await db.select({ versionId: books.currentVersionId }).from(books).where(eq(books.id, bookId)).get();
+    if (!book) return c.json({ error: "not_found" }, 404);
+    // 页面还拿着旧版本的正文：不让它盖掉新版本的次数。
+    if (book.versionId !== data.versionId) return c.json({ error: "book_changed" }, 409);
     await db.insert(bookPeopleCounts).values({ bookId, data }).onConflictDoUpdate({ target: bookPeopleCounts.bookId, set: { data } });
     return c.json({ ok: true });
   });

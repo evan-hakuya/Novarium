@@ -50,11 +50,15 @@ describe("人物名单", () => {
 
   it("次数存下后读回，再存就覆盖；无效与过大的不收", async () => {
     const app = createTestApp();
-    const counts = { versionId: ID, rows: { "甲\n阿甲": [0, 2, 5, 1], 乙: [] } };
+    let counts = { versionId: ID, rows: { "甲\n阿甲": [0, 2, 5, 1], 乙: [] } };
     const put = async (body: unknown) => (await send(app, "PUT", `/books/${ID}/people/counts`, body)).status;
     expect(await put(counts)).toBe(404);
     await addBook(app.deps, ID, "长路", "", [["第一章", "正文"]]);
-    expect(await put({ versionId: ID, rows: {} })).toBe(200);
+    // 不是当前版本的不收。
+    expect(await put(counts)).toBe(409);
+    const { version } = (await (await send(app, "GET", `/books/${ID}`)).json()) as { version: { id: string } };
+    counts = { ...counts, versionId: version.id };
+    expect(await put({ ...counts, rows: {} })).toBe(200);
     expect(await put(counts)).toBe(200);
     expect(await (await send(app, "GET", `/books/${ID}/people`)).json()).toEqual({ people: null, counts });
     for (const bad of [null, { versionId: "x", rows: {} }, { versionId: ID, rows: [] }, { versionId: ID, rows: { 甲: [1] } }, { versionId: ID, rows: { 甲: [0, -1] } }]) expect(await put(bad)).toBe(400);
