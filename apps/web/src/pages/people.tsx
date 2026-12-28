@@ -1,12 +1,12 @@
 import { useEffect, useMemo, useRef, useState, type KeyboardEvent, type MouseEvent, type ReactNode } from "react";
 import { DropdownMenu } from "radix-ui";
-import { ArrowLeftIcon, EllipsisIcon, PlusIcon } from "lucide-react";
-import { keepPreviousData, useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
+import { ArrowLeftIcon, EllipsisIcon, PlusIcon, RefreshCwIcon } from "lucide-react";
+import { keepPreviousData, useMutation, useQuery, useQueryClient, type UseQueryResult } from "@tanstack/react-query";
 import { getRouteApi, Link } from "@tanstack/react-router";
-import { aiFailureReason, aiStatusQueryKey, fetchAiStatus } from "@/api/ai";
+import { aiFailureReason, aiStatusQueryKey, fetchAiStatus, type AiStatus } from "@/api/ai";
 import { fetchVersionText } from "@/api/backup";
 import { ApiError, describeError, fetchBook, type BookDetail } from "@/api/books";
-import { fetchPeople, peopleQueryKey, savePeople, type BookPeople } from "@/api/people";
+import { fetchPeople, peopleQueryKey, savePeople, savePeopleCounts, type BookPeople, type PeopleData } from "@/api/people";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { addName, binCounts, bodyRanges, CANDIDATES, classify, countPeople, groupPeople, mergeName, rankPeople, removeName, scanNames, type Person } from "@/lib/people";
@@ -42,8 +42,8 @@ export function PeoplePage() {
         <ArrowLeftIcon aria-hidden className="size-4 shrink-0" />
         <span className="truncate">{detail.data?.book.title ?? "书籍详情"}</span>
       </Link>
-      {detail.data && people.data !== undefined ? (
-        <People key={bookId} data={detail.data} people={people.data} />
+      {detail.data && people.data ? (
+        <People key={bookId} data={detail.data} people={people.data.people} />
       ) : (
         <>
           <Title />
@@ -70,7 +70,7 @@ function People({ data: { book, version, chapters, reading }, people }: { data: 
   const search = route.useSearch();
   const navigate = route.useNavigate();
   const setSearch = (next: Partial<typeof search>) => void navigate({ search: (old) => ({ ...old, ...next }), replace: true, resetScroll: false });
-  // shortcut: 每次打开都重新下载并统计整本正文（最长的样本约 14 MB），慢到有感觉时再把次数按版本存起来。
+  // 整本正文（最长的样本约 14 MB）只在要找名字、要数没数过的名字时才下载。
   const text = {
     queryKey: ["version-text", book.id, version.id],
     queryFn: ({ signal }: { signal: AbortSignal }) => fetchVersionText(book.id, version.id, signal),
@@ -81,7 +81,18 @@ function People({ data: { book, version, chapters, reading }, people }: { data: 
   const groups = useMemo(() => people && groupPeople(people), [people]);
   const counted = useQuery({
     queryKey: ["name-counts", version.id, groups],
-    queryFn: () => countPeople(groups!, async (people) => (await scan({ people })).counts),
+    queryFn: async () => {
+      const key = peopleQueryKey(book.id);
+      const saved = queryClient.getQueryData<PeopleData>(key)?.counts;
+      const result = await countPeople(groups!, chapters.length, saved?.versionId === version.id ? saved.rows : {}, async (people) => (await scan({ people })).counts);
+      if (result.changed) {
+        const counts = { versionId: version.id, rows: result.rows };
+        queryClient.setQueryData<PeopleData>(key, (old) => old && { ...old, counts });
+        // 没存上只是下次再数一遍，不打扰所有者。
+        savePeopleCounts(book.id, counts).catch((error: unknown) => console.warn("人物次数没有存上", error));
+      }
+      return result;
+    },
     enabled: !!groups,
     staleTime: Infinity,
     // 改名单后先显示原来的，统计完再换。
@@ -101,7 +112,7 @@ function People({ data: { book, version, chapters, reading }, people }: { data: 
       const saved = await savePeople(book.id, next, people);
       // 保存前发出的读取会带回旧名单，不能让它盖掉刚保存的。
       await queryClient.cancelQueries({ queryKey: peopleQueryKey(book.id) });
-      queryClient.setQueryData(peopleQueryKey(book.id), saved);
+      queryClient.setQueryData<PeopleData>(peopleQueryKey(book.id), (old) => ({ counts: old?.counts ?? null, people: saved }));
     } catch (error) {
       // 别的页面改过名单：读回最新的，由所有者再做一次。
       void queryClient.invalidateQueries({ queryKey: peopleQueryKey(book.id) });
@@ -113,6 +124,7 @@ function People({ data: { book, version, chapters, reading }, people }: { data: 
     onMutate: () => {
       setMessage("");
       add.reset();
+      again.reset();
     },
     onSuccess: (_, { done }) => setMessage(done),
   });
@@ -131,6 +143,7 @@ function People({ data: { book, version, chapters, reading }, people }: { data: 
     onMutate: () => {
       setMessage("");
       save.reset();
+      again.reset();
     },
     onSuccess: ({ text }) => setMessage(text),
   });
@@ -145,26 +158,49 @@ function People({ data: { book, version, chapters, reading }, people }: { data: 
         addButton.current?.focus();
       },
     });
-  const busy = save.isPending || add.isPending;
-  const error = save.error ?? add.error;
-
-  if (!people || !groups) return <Start identify={async (batchSize) => {
+  const ai = useQuery({ queryKey: aiStatusQueryKey, queryFn: fetchAiStatus, staleTime: 60_000 });
+  const lines = ai.data?.enabled ? ai.data.lines : null;
+  /** 找出名字并存下，所有者改过的保留。返回有没有找到词。 */
+  async function identify(): Promise<boolean> {
     const { candidates } = await scan({ limit: CANDIDATES });
-    const words = await classify(candidates, batchSize);
+    const words = await classify(candidates, lines?.batchSize ?? null);
     // 一个词都没有时不保存，换成更长的版本后还能再识别。
     if (Object.keys(words).length === 0) return false;
-    await store({ words, added: [], removed: [], merged: {} });
+    await store({ added: [], removed: [], merged: {}, ...people, words });
     return true;
-  }} />;
+  }
+  const again = useMutation({
+    mutationFn: async () => {
+      // 没有 AI 时会混进普通词，不拿它换掉用 AI 识别的名单。
+      if (!lines && Object.values(people!.words).some((kind) => kind !== "unknown")) return "这份名单是用 AI 识别的。请先在设置里开启 AI 功能，再重新识别。";
+      return (await identify()) ? "已重新识别。你加的、移除的和合并的名字没有变。" : "没有找到人物，名单没有变。";
+    },
+    onMutate: () => {
+      setMessage("");
+      save.reset();
+      add.reset();
+    },
+    onSuccess: setMessage,
+  });
+  const busy = save.isPending || add.isPending || again.isPending;
+  const error = save.error ?? add.error;
+
+  if (!people || !groups) return <Start ai={ai} identify={identify} />;
 
   return (
     <>
       <div className="flex flex-wrap items-center justify-between gap-2">
         <Title>{ranked && <span className="ml-3 text-base font-normal text-muted-foreground tabular-nums">{ranked.length} 个</span>}</Title>
-        <Button ref={addButton} size="sm" variant="outline" className="pointer-coarse:h-11" aria-expanded={adding} onClick={() => setAdding(!adding)}>
-          <PlusIcon aria-hidden />
-          加名字
-        </Button>
+        <div className="flex gap-2">
+          <Button size="sm" variant="outline" className="pointer-coarse:h-11" disabled={busy || !ai.data} onClick={() => again.mutate()}>
+            <RefreshCwIcon aria-hidden />
+            {again.isPending ? "正在识别…" : "重新识别"}
+          </Button>
+          <Button ref={addButton} size="sm" variant="outline" className="pointer-coarse:h-11" aria-expanded={adding} onClick={() => setAdding(!adding)}>
+            <PlusIcon aria-hidden />
+            加名字
+          </Button>
+        </div>
       </div>
       {adding && (
         <form
@@ -182,6 +218,8 @@ function People({ data: { book, version, chapters, reading }, people }: { data: 
       )}
       <p role="status" className={cn("text-sm text-muted-foreground", !message && "sr-only")}>{message}</p>
       {error && <p role="alert" className="text-sm text-destructive">没有保存成功：{describe(error)}</p>}
+      {ai.isError && !ai.data && <Failure error={ai.error} busy={ai.isFetching} onRetry={() => void ai.refetch()} />}
+      {again.error && <p role="alert" className="text-sm text-destructive">没有识别成功：{describe(again.error)}</p>}
       {readTo !== null && (
         <p className="flex flex-wrap items-center gap-x-2 text-sm text-muted-foreground">
           {search.whole ? "正在显示全书，可能剧透。" : `只统计到你读到的第 ${readTo} 章，避免剧透。`}
@@ -224,11 +262,10 @@ function People({ data: { book, version, chapters, reading }, people }: { data: 
   );
 }
 
-/** 还没识别过。 */
-function Start({ identify }: { /** 返回有没有找到词。 */ identify: (batchSize: number | null) => Promise<boolean> }) {
-  const ai = useQuery({ queryKey: aiStatusQueryKey, queryFn: fetchAiStatus, staleTime: 60_000 });
+/** 还没识别过。identify 返回有没有找到词。 */
+function Start({ ai, identify }: { ai: UseQueryResult<AiStatus>; identify: () => Promise<boolean> }) {
   const lines = ai.data?.enabled ? ai.data.lines : null;
-  const run = useMutation({ mutationFn: () => identify(lines?.batchSize ?? null) });
+  const run = useMutation({ mutationFn: identify });
   return (
     <>
       <Title />

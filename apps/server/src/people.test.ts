@@ -19,7 +19,7 @@ describe("人物名单", () => {
   it("没有识别过时为 null；保存后读回，再存整体替换", async () => {
     const app = createTestApp();
     await addBook(app.deps, ID, "长路", "", [["第一章", "正文"]]);
-    expect(await (await send(app, "GET", `/books/${ID}/people`)).json()).toEqual({ people: null });
+    expect(await (await send(app, "GET", `/books/${ID}/people`)).json()).toEqual({ people: null, counts: null });
     const put = async (people: unknown, base: unknown) => (await send(app, "PUT", `/books/${ID}/people`, { people, base })).status;
     expect(await put(PEOPLE, null)).toBe(200);
     const next = { ...PEOPLE, added: [] };
@@ -27,7 +27,7 @@ describe("人物名单", () => {
     // 别的页面还拿着旧名单，或还停在「识别人物」：不覆盖。
     expect(await put(PEOPLE, PEOPLE)).toBe(409);
     expect(await put(PEOPLE, null)).toBe(409);
-    expect(await (await send(app, "GET", `/books/${ID}/people`)).json()).toEqual({ people: next });
+    expect(await (await send(app, "GET", `/books/${ID}/people`)).json()).toEqual({ people: next, counts: null });
   });
 
   it("书不存在返回 404，内容无效返回 400", async () => {
@@ -48,11 +48,30 @@ describe("人物名单", () => {
     expect(parsePeople(null)).toBeNull();
   });
 
+  it("次数存下后读回，再存就覆盖；无效与过大的不收", async () => {
+    const app = createTestApp();
+    let counts = { versionId: ID, rows: { "甲\n阿甲": [0, 2, 5, 1], 乙: [] } };
+    const put = async (body: unknown) => (await send(app, "PUT", `/books/${ID}/people/counts`, body)).status;
+    expect(await put(counts)).toBe(404);
+    await addBook(app.deps, ID, "长路", "", [["第一章", "正文"]]);
+    // 不是当前版本的不收。
+    expect(await put(counts)).toBe(409);
+    const { version } = (await (await send(app, "GET", `/books/${ID}`)).json()) as { version: { id: string } };
+    counts = { ...counts, versionId: version.id };
+    expect(await put({ ...counts, rows: {} })).toBe(200);
+    expect(await put(counts)).toBe(200);
+    expect(await (await send(app, "GET", `/books/${ID}/people`)).json()).toEqual({ people: null, counts });
+    for (const bad of [null, { versionId: "x", rows: {} }, { versionId: ID, rows: [] }, { versionId: ID, rows: { 甲: [1] } }, { versionId: ID, rows: { 甲: [0, -1] } }]) expect(await put(bad)).toBe(400);
+    expect(await put({ versionId: ID, rows: { 甲: Array(800_000).fill(1) } })).toBe(413);
+    app.deps.db.run(sql`drop table book_people_counts`);
+    expect(await (await send(app, "GET", `/books/${ID}/people`)).json()).toEqual({ people: null, counts: null });
+  });
+
   it("迁移之前按没有识别过处理，保存时提示正在升级", async () => {
     const app = createTestApp();
     await addBook(app.deps, ID, "长路", "", [["第一章", "正文"]]);
     app.deps.db.run(sql`drop table book_people`);
-    expect(await (await send(app, "GET", `/books/${ID}/people`)).json()).toEqual({ people: null });
+    expect(await (await send(app, "GET", `/books/${ID}/people`)).json()).toEqual({ people: null, counts: null });
     expect(await (await send(app, "GET", `/books/${ID}?log=1`)).json()).toMatchObject({ people: null });
     expect(await (await send(app, "PUT", `/books/${ID}/people`, { people: PEOPLE, base: null })).json()).toEqual({ error: "upgrading" });
   });

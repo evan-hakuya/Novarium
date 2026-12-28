@@ -2,7 +2,7 @@ import { Hono } from "hono";
 import { and, desc, eq, getTableColumns, gt, inArray, lte, sql, type SQL } from "drizzle-orm";
 import type { AppDeps } from "./app";
 import type { BatchQuery } from "./books";
-import { bookPeople, books, bookScrapeSources, bookTags, chapters, oldVersions, readingLog, readingProgress, readingSpots, trashedBooks, versions } from "./db/schema";
+import { bookPeople, bookPeopleCounts, books, bookScrapeSources, bookTags, chapters, oldVersions, readingLog, readingProgress, readingSpots, trashedBooks, versions } from "./db/schema";
 import { guardedBatch, StateChangedError } from "./db/guarded-batch";
 import { deleteStaleFiles, serveCover, staleFileEntries } from "./metadata";
 import { batchBeforeMigration, beforeMigration, moveReading } from "./reading";
@@ -117,6 +117,7 @@ async function purgeTrashed(deps: Pick<AppDeps, "db" | "batch">, id: string): Pr
   await batchBeforeMigration((all) => guardedBatch(deps, isInTrash(id), all), queries, {
     reading_log: db.delete(readingLog).where(eq(readingLog.bookId, id)),
     book_people: db.delete(bookPeople).where(eq(bookPeople.bookId, id)),
+    book_people_counts: db.delete(bookPeopleCounts).where(eq(bookPeopleCounts.bookId, id)),
   });
   await db.delete(readingSpots).where(eq(readingSpots.bookId, id)).catch(beforeMigration);
   return [...files];

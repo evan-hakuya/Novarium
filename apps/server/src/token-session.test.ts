@@ -141,7 +141,7 @@ describe("访问令牌的权限", () => {
     const metadata = [["GET", "/settings/scrape"], ["PATCH", `/books/${BOOK}`], ["PUT", `/books/${BOOK}/cover`], ["DELETE", `/books/${BOOK}/cover`], ["POST", `/books/${BOOK}/scrape`], ["GET", "/scrape/search"], ["GET", "/scrape/search/status"], ["GET", "/scrape/books"]] as const;
     const never = [
       ["GET", "/books"], ["GET", "/books/duplicates"], ["POST", "/books"], ["POST", "/books/batch"], ["POST", "/books/restore"], ["DELETE", `/books/${BOOK}`],
-      ["PUT", `/books/${BOOK}/original`], ["PUT", `/books/${BOOK}/originals/${id}`], ["PUT", `/books/${BOOK}/reading`], ["GET", `/books/${BOOK}/people`], ["PUT", `/books/${BOOK}/people`], ["POST", "/ai/names"], ["GET", `/books/${BOOK}/text`], ["GET", `/books/${BOOK}/previous`], ["POST", `/books/${BOOK}/previous`],
+      ["PUT", `/books/${BOOK}/original`], ["PUT", `/books/${BOOK}/originals/${id}`], ["PUT", `/books/${BOOK}/reading`], ["GET", `/books/${BOOK}/people`], ["PUT", `/books/${BOOK}/people`], ["PUT", `/books/${BOOK}/people/counts`], ["POST", "/ai/names"], ["GET", `/books/${BOOK}/text`], ["GET", `/books/${BOOK}/previous`], ["POST", `/books/${BOOK}/previous`],
       ["GET", "/trash"], ["DELETE", `/trash/${BOOK}`], ["GET", "/backup"], ["PUT", "/backup"], ["GET", "/tokens"], ["POST", "/tokens"], ["GET", "/stats"], ["GET", "/usage"],
       ["PUT", "/settings/ai"], ["POST", "/settings/ai/check"], ["PUT", "/settings/scrape"], ["DELETE", "/settings/scrape"], ["PUT", "/settings/process-options"], ["POST", "/ai/metadata"],
     ] as const;

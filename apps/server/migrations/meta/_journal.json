@@ -169,6 +169,13 @@
       "when": 1798447887048,
       "tag": "0023_book_people",
       "breakpoints": true
+    },
+    {
+      "idx": 24,
+      "version": "6",
+      "when": 1798449683973,
+      "tag": "0024_book_people_counts",
+      "breakpoints": true
     }
   ]
 }

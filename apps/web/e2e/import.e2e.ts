@@ -3328,6 +3328,37 @@ test("the people page finds names, tracks them by chapter and opens the marked c
     await expect(row("沈砚秋")).toContainText("120 次");
   });
 
+  await test.step("another visit and removing a name do not download the text; finding names again keeps the owner's edits (#440)", async () => {
+    let downloads = 0;
+    const count = (request: import("@playwright/test").Request) => void (request.url().endsWith("/text") && downloads++);
+    const saved = async () => (await (await page.request.get(`/api/admin/books/${id}/people`)).json()) as { people: { merged: object; removed: string[] }; counts: { rows: object } };
+    await expect.poll(async () => Object.keys((await saved()).counts.rows)).toContain("沈砚秋");
+    page.on("request", count);
+    await page.reload();
+    await expect(row("洛维安")).toContainText("200 次");
+    await more("沈砚秋");
+    await page.getByRole("menuitem", { name: "移除" }).click();
+    await expect(name("沈砚秋")).toHaveCount(0);
+    expect(downloads).toBe(0);
+    await page.getByRole("button", { name: "重新识别" }).click();
+    await expect(page.getByRole("status")).toHaveText("已重新识别。你加的、移除的和合并的名字没有变。");
+    expect(downloads).toBe(1);
+    await expect(name("沈砚秋")).toHaveCount(0);
+    await expect(row("洛维安")).toContainText("200 次");
+    page.off("request", count);
+    // 换版本后重数一次。
+    const next = crypto.randomUUID();
+    await page.request.put(`/api/admin/books/${id}/versions/${next}/text`, { data: Buffer.from(bodies.join("")) });
+    const half = chapters.map((c, i) => (i < 50 ? c : { ...c, byteLength: 0 }));
+    expect((await page.request.post(`/api/admin/books/${id}/versions`, { data: { versionId: next, options, chapters: half } })).ok()).toBe(true);
+    await page.reload();
+    await expect(row("洛维安")).toContainText("140 次");
+    await page.getByRole("button", { name: "加名字" }).click();
+    await page.getByRole("textbox", { name: "名字或别的词" }).fill("沈砚秋");
+    await page.getByRole("button", { name: "加上" }).click();
+    await expect(row("沈砚秋")).toContainText("100 次");
+  });
+
   await test.step("a book being read counts only the chapters read so far", async () => {
     const created = await (await page.request.post("/api/admin/tokens", { data: { name: "人物测试" } })).json();
     await page.request.post(`/api/source/books/${id}/progress`, { headers: JSON.parse(created.bookSource.header), data: { order: 9, title: "第10章 标题" } });
