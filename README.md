@@ -12,6 +12,7 @@
 - 一个部署实例只服务一个所有者。
 - 整理在浏览器中完成：自动识别编码、清洗正文、按章节与卷分章，并检查章节序号。
 - 整理后的书可以下载成 TXT 或 EPUB，给其他阅读器用。
+- 人物页列出一本书的主要人物，画出他们在哪些章出场。
 - 阅读客户端用访问令牌读取书库，可以搜索、浏览发现页、读目录和正文；读到哪一章会记在书库里。
 
 ## 导入书源
@@ -83,6 +84,7 @@ Docker 部署也可以直接备份 `./data` 目录。
 - Cloudflare 部署：`wrangler.jsonc` 已包含 `ai` 绑定，不需要额外配置。
 - Docker 部署：在 `.env` 中设置 `WORKERS_AI_ACCOUNT_ID`（Cloudflare 账户 ID）与 `WORKERS_AI_TOKEN`（有 Workers AI 权限的 API 令牌）。不设置时后台不显示 AI 功能。
 - 章节复核也可以改用 Vercel AI Gateway（Liquid d1.3 Ultra）：Cloudflare 部署执行 `npx wrangler secret put AI_GATEWAY_API_KEY`，Docker 部署在 `.env` 中设置 `AI_GATEWAY_API_KEY`。元数据识别仍用 Workers AI。
+- 人物页的「识别人物」也用章节复核的服务商，会发送最多 256 个词和各两处例句。没有开启 AI 时只按规则找。
 
 设置页的「测试连接」会发出一道很小的测试题，确认配置可用。
 

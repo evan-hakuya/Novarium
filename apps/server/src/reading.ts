@@ -26,6 +26,17 @@ export function beforeMigration(error: unknown): [] {
   throw error;
 }
 
+/** 整批执行；optional 里的表还没建时，整批已回滚，去掉那一条再做一次。 */
+export async function batchBeforeMigration(run: (queries: BatchQuery[]) => Promise<void>, queries: BatchQuery[], optional: Partial<Record<string, BatchQuery>>): Promise<void> {
+  try {
+    await run([...queries, ...Object.values(optional).filter((q) => q !== undefined)]);
+  } catch (error) {
+    const table = /no such table: (?:main\.)?(\w+)/.exec(errorMessages(error))?.[1];
+    if (!table || !optional[table]) throw error;
+    await batchBeforeMigration(run, queries, { ...optional, [table]: undefined });
+  }
+}
+
 /** 最后一个正文章节，不含作者公告；全是作者公告时取最后一章。 */
 async function lastBodyChapter(db: AppDeps["db"], versionId: string) {
   return db

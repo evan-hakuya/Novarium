@@ -3230,6 +3230,148 @@ test("reading progress reported by a client shows in the library and on the book
   await page.request.delete(`/api/admin/tokens/${created.token.id}`);
 });
 
+test("the people page finds names, tracks them by chapter and opens the marked chapter (#438)", async ({ page }) => {
+  await login(page);
+  const { options } = await (await page.request.get("/api/admin/settings/process-options")).json();
+  const verbs = ["推开门", "收起伞", "翻开书", "放下杯子", "看见一只猫", "听见雨声", "想起旧事", "沿着河边散步", "点亮灯", "合上窗"];
+  const line = (name: string, i: number) => `　　${name}${verbs[i % 10]}。\n　　夜里很安静。\n　　${name}说道：“${verbs[(i * 3) % 10]}。”`;
+  // 沈砚秋每章都在；洛维安从第 21 章起；格雷只跟在洛维安后面，或在第 41 章起单独出现。
+  const bodies = Array.from({ length: 60 }, (_, i) =>
+    [...Array(40).fill("　　雨下了很久，街上没有行人。"), line("沈砚秋", i), ...(i >= 20 ? [line("洛维安·格雷", i), line("洛维安", i + 3)] : []), ...(i >= 40 ? [line("格雷", i + 5)] : [])].join("\n"),
+  );
+  const [id, versionId] = [crypto.randomUUID(), crypto.randomUUID()];
+  await page.request.put(`/api/admin/books/${id}/original`, { data: Buffer.from("原稿") });
+  await page.request.put(`/api/admin/books/${id}/versions/${versionId}/text`, { data: Buffer.from(bodies.join("")) });
+  let byteOffset = 0;
+  const chapters = bodies.map((body, order) => {
+    const byteLength = Buffer.byteLength(body);
+    byteOffset += byteLength;
+    return { order, title: `第${order + 1}章 标题`, number: order + 1, byteOffset: byteOffset - byteLength, byteLength };
+  });
+  expect((await page.request.post("/api/admin/books", { data: { id, versionId, title: "人物测试", originalName: "a.txt", options, chapters } })).status()).toBe(201);
+
+  await test.step("a text without candidates stores nothing and can be tried again", async () => {
+    const [shortId, shortVersion] = [crypto.randomUUID(), crypto.randomUUID()];
+    await page.request.put(`/api/admin/books/${shortId}/original`, { data: Buffer.from("原稿") });
+    await page.request.put(`/api/admin/books/${shortId}/versions/${shortVersion}/text`, { data: Buffer.from("正文") });
+    const only = [{ order: 0, title: "第1章 标题", number: 1, byteOffset: 0, byteLength: 6 }];
+    await page.request.post("/api/admin/books", { data: { id: shortId, versionId: shortVersion, title: "短文", originalName: "a.txt", options, chapters: only } });
+    await page.goto(`/books/${shortId}/people`);
+    await page.getByRole("button", { name: "识别人物" }).click();
+    await expect(page.getByText("没有找到人物，正文可能太短。")).toBeVisible();
+    await expect(page.getByRole("button", { name: "识别人物" })).toBeEnabled();
+    await page.request.delete(`/api/admin/books/${shortId}`);
+  });
+
+  await page.goto(`/books/${id}`);
+  await page.getByRole("link", { name: "人物", exact: true }).click();
+  await expect(page.getByText("没有开启 AI，只按规则找", { exact: false })).toBeVisible();
+  await page.getByRole("button", { name: "识别人物" }).click();
+  const name = (n: string) => page.getByRole("button", { name: new RegExp(`^${n}`) }).and(page.locator("[aria-expanded]:not([aria-haspopup])"));
+  const row = (n: string) => page.getByRole("listitem").filter({ has: name(n) });
+  await expect(row("沈砚秋")).toContainText("120 次");
+  await expect(row("洛维安")).toContainText("160 次");
+
+  await test.step("a name opens its details and a bar selects a chapter", async () => {
+    await name("洛维安").click();
+    await expect(row("洛维安").getByText("首次出场")).toBeVisible();
+    const slider = page.getByRole("slider", { name: "洛维安的出场位置" });
+    await slider.click({ position: { x: 2, y: 10 } });
+    await expect(slider).toHaveAttribute("aria-valuetext", "第1章 标题，0 次");
+    await slider.press("ArrowRight");
+    await expect(slider).toHaveAttribute("aria-valuetext", "第2章 标题，0 次");
+  });
+
+  await test.step("a chapter link marks the first occurrence; going back keeps the row open", async () => {
+    await row("洛维安").getByRole("link", { name: "第21章 标题" }).first().click();
+    const mark = page.locator("article mark[data-highlight]");
+    await expect(mark).toHaveText("洛维安");
+    await expect(mark).toBeInViewport();
+    await expect(page.locator("article h2")).toHaveText("第21章 标题");
+    // 停在章节这里而不是页面顶部，列表也滚到这一章。
+    await expect.poll(() => page.evaluate(() => document.querySelector("article")!.getBoundingClientRect().top)).toBeLessThan(200);
+    await expect(page.getByRole("button", { name: "第21章 标题" })).toBeInViewport();
+    await page.getByRole("button", { name: "第20章 标题" }).click();
+    await expect(mark).toHaveCount(0);
+    await page.goBack();
+    await expect(name("洛维安")).toHaveAttribute("aria-expanded", "true");
+    await expect(page.getByRole("slider", { name: "洛维安的出场位置" })).toHaveAttribute("aria-valuetext", "第2章 标题，0 次");
+  });
+
+  const more = async (n: string) => page.getByRole("button", { name: `${n}的更多操作` }).click();
+  await test.step("merging counts A·B once; adding the name again splits it; the list survives a reload", async () => {
+    if (!(await name("格雷").count())) {
+      await page.getByRole("button", { name: "加名字" }).click();
+      await page.getByRole("textbox", { name: "名字或别的词" }).fill("格雷");
+      await page.getByRole("button", { name: "加上" }).click();
+    }
+    await expect(row("格雷")).toContainText("120 次");
+    await more("格雷");
+    await page.getByRole("menuitem", { name: "是同一个人，合并到…" }).press("ArrowRight");
+    await page.getByRole("menuitem", { name: "洛维安", exact: true }).click();
+    await expect(name("格雷")).toHaveCount(0);
+    // 洛维安·格雷 80 次，洛维安 80 次，格雷 40 次。
+    await expect(row("洛维安")).toContainText("200 次");
+    await more("沈砚秋");
+    await page.getByRole("menuitem", { name: "移除" }).click();
+    await expect(page.getByRole("status")).toHaveText("已移除「沈砚秋」。");
+    await page.reload();
+    await expect(row("洛维安")).toContainText("200 次");
+    await expect(name("沈砚秋")).toHaveCount(0);
+    await page.getByRole("button", { name: "加名字" }).click();
+    const input = page.getByRole("textbox", { name: "名字或别的词" });
+    await input.fill("不存在");
+    await input.press("Enter");
+    await expect(page.getByRole("status")).toHaveText("书里没有「不存在」。");
+    await input.fill("沈砚秋");
+    await input.press("Enter");
+    await expect(row("沈砚秋")).toContainText("120 次");
+  });
+
+  await test.step("a book being read counts only the chapters read so far", async () => {
+    const created = await (await page.request.post("/api/admin/tokens", { data: { name: "人物测试" } })).json();
+    await page.request.post(`/api/source/books/${id}/progress`, { headers: JSON.parse(created.bookSource.header), data: { order: 9, title: "第10章 标题" } });
+    await page.setViewportSize({ width: 390, height: 844 });
+    await page.goto(`/books/${id}/people`);
+    await expect(row("沈砚秋")).toContainText("20 次");
+    await expect(name("洛维安")).toHaveCount(0);
+    await expect(page.getByText("只统计到你读到的第 10 章", { exact: false })).toBeVisible();
+    // 名单里有、但还没读到的人，也不透露。
+    await page.getByRole("button", { name: "加名字" }).click();
+    await page.getByRole("textbox", { name: "名字或别的词" }).fill("洛维安");
+    await page.getByRole("button", { name: "加上" }).click();
+    await expect(page.getByRole("status")).toHaveText("读到的部分里没有「洛维安」，出现后会列出。");
+    await page.getByRole("button", { name: "显示全书" }).click();
+    await name("洛维安").click();
+    expect(await page.evaluate(() => document.documentElement.scrollWidth - innerWidth)).toBe(0);
+    // 手机上直接打开正文，不停在章节列表。
+    await row("洛维安").getByRole("link", { name: "第21章 标题" }).first().click();
+    await expect(page.locator("article mark[data-highlight]")).toBeInViewport();
+    await page.request.delete(`/api/admin/tokens/${created.token.id}`);
+  });
+
+  await test.step("with AI, only words classified as people are listed; a failure can be retried", async () => {
+    await page.request.put(`/api/admin/books/${id}/reading`, { data: { status: "unread" } });
+    await page.route(`**/api/admin/books/${id}/people`, (route) => (route.request().method() === "GET" ? route.fulfill({ json: { people: null } }) : route.fulfill({ json: { people: route.request().postDataJSON().people } })));
+    await page.route("**/api/admin/settings/ai", (route) =>
+      route.fulfill({ json: { configured: true, enabled: true, mode: null, gateway: true, metadata: false, lines: { service: "vercel", model: "m", batchSize: 128 } } }),
+    );
+    let calls = 0;
+    await page.route("**/api/admin/ai/names", (route) =>
+      ++calls === 1 ? route.fulfill({ status: 502, json: { error: "ai_unavailable", kind: "busy" } }) : route.fulfill({ json: { kinds: { 沈砚秋: "person", 洛维安: "place" } } }),
+    );
+    await page.goto(`/books/${id}/people`);
+    await expect(page.getByText("发给 Vercel AI Gateway", { exact: false })).toBeVisible();
+    await page.getByRole("button", { name: "识别人物" }).click();
+    await expect(page.getByRole("alert")).toHaveText("没有识别成功：AI 服务繁忙或限流。");
+    await page.getByRole("button", { name: "重试" }).click();
+    await expect(name("沈砚秋")).toBeVisible();
+    await expect(name("洛维安")).toHaveCount(0);
+  });
+
+  await page.request.delete(`/api/admin/books/${id}`);
+});
+
 test("a token with the edit permission opens the edit page from a client without the password (#424)", async ({ page, browser, baseURL }) => {
   await login(page);
   const { options } = await (await page.request.get("/api/admin/settings/process-options")).json();

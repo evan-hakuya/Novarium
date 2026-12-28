@@ -23,6 +23,7 @@ import { BookPage } from "./pages/book";
 import { BooksPage } from "./pages/books";
 import { ImportPage } from "./pages/import";
 import { LoginPage } from "./pages/login";
+import { PeoplePage } from "./pages/people";
 import { ReprocessPage } from "./pages/reprocess";
 import { SettingsPage } from "./pages/settings";
 import { StatsPage } from "./pages/stats";
@@ -146,6 +147,9 @@ function OwnerLayout() {
   );
 }
 
+/** 地址里的章节序号；无效时不要。 */
+const order = (value: unknown) => (Number.isSafeInteger(value) && (value as number) >= 0 ? (value as number) : undefined);
+
 const booksRoute = createRoute({
   getParentRoute: () => ownerRoute,
   path: "/",
@@ -164,6 +168,24 @@ const bookRoute = createRoute({
   getParentRoute: () => ownerRoute,
   path: "/books/$bookId",
   component: BookPage,
+  // 从人物页来：打开 chapter 这一章，标出 mark 中最先出现的名字（ADR 0017）。
+  validateSearch: (search: Record<string, unknown>): { chapter?: number; mark?: string[] } => ({
+    chapter: order(search.chapter),
+    mark: Array.isArray(search.mark) && search.mark.length > 0 && search.mark.every((w) => typeof w === "string" && w) ? search.mark : undefined,
+  }),
+});
+
+const peopleRoute = createRoute({
+  getParentRoute: () => ownerRoute,
+  path: "/books/$bookId/people",
+  component: PeoplePage,
+  // 展开的行、选中的章节等放在地址里：看完章节返回时还在。name 用 JSON 解析，纯数字的名字会变成数字，要转回来。
+  validateSearch: (search: Record<string, unknown>): { name?: string; at?: number; all?: true; whole?: true } => ({
+    name: search.name === undefined ? undefined : String(search.name),
+    at: order(search.at),
+    all: search.all === true || undefined,
+    whole: search.whole === true || undefined,
+  }),
 });
 
 const reprocessRoute = createRoute({
@@ -174,7 +196,7 @@ const reprocessRoute = createRoute({
   // at：正在读的位置，格式见 lib/landing.ts（#436）。
   validateSearch: (search: Record<string, unknown>): { edit?: boolean; chapter?: number; at?: string } => ({
     edit: search.edit === true || search.edit === "1" || undefined,
-    chapter: Number.isSafeInteger(search.chapter) && (search.chapter as number) >= 0 ? (search.chapter as number) : undefined,
+    chapter: order(search.chapter),
     at: typeof search.at === "string" ? search.at : undefined,
   }),
 });
@@ -207,7 +229,7 @@ export function createAppRouter(queryClient: QueryClient) {
   return createRouter({
     routeTree: rootRoute.addChildren([
       loginRoute,
-      ownerRoute.addChildren([booksRoute, importRoute, bookRoute, reprocessRoute, statsRoute, tokensRoute, settingsRoute, trashRoute]),
+      ownerRoute.addChildren([booksRoute, importRoute, bookRoute, peopleRoute, reprocessRoute, statsRoute, tokensRoute, settingsRoute, trashRoute]),
     ]),
     context: { queryClient },
   });

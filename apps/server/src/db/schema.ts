@@ -1,6 +1,7 @@
 import { sqliteTable, text, integer, primaryKey, index } from "drizzle-orm/sqlite-core";
 import type { Released, ScrapeSnapshot, ScrapeSourceId } from "../scrape";
 import type { BookHealth } from "../books";
+import type { BookPeople } from "../people";
 
 /** 访问令牌的权限：progress 记录阅读进度，edit 编辑正文，metadata 编辑书籍信息。 */
 export const TOKEN_SCOPES = ["progress", "edit", "metadata"] as const;
@@ -120,6 +121,12 @@ export const readingSpots = sqliteTable("reading_spots", {
   tokenId: text("token_id").primaryKey(),
   bookId: text("book_id").notNull(),
   at: text("at").notNull(),
+});
+
+// 人物名单（ADR 0017），每本书一行；没有记录就是还没识别过。
+export const bookPeople = sqliteTable("book_people", {
+  bookId: text("book_id").primaryKey(),
+  data: text("data", { mode: "json" }).$type<BookPeople>().notNull(),
 });
 
 // 阅读记录（ADR 0015）：什么时候翻开过哪一章，每 15 分钟最多一行。quarter 是 Unix 时间除以 15 分钟；算哪一天由所有者的时区决定，读取时再换算（时区与 UTC 的差都是 15 分钟的倍数）。

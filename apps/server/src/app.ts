@@ -22,6 +22,7 @@ import type { Db } from "./db";
 import { checkLoginBlock, clearLoginFailures, recordLoginFailure } from "./login-limit";
 import { createTrashRoutes } from "./trash";
 import { createMetadataRoutes } from "./metadata";
+import { createPeopleRoutes } from "./people";
 import { createReadingRoutes } from "./reading";
 import { createStatsRoutes } from "./stats";
 import { createLibraryBatchRoutes } from "./library-batch";
@@ -122,6 +123,7 @@ export function createApi(getDeps: (c: { env: unknown }) => AppDeps) {
   api.route("/admin", createMetadataRoutes());
   api.route("/admin", createTrashRoutes());
   api.route("/admin", createReadingRoutes());
+  api.route("/admin", createPeopleRoutes());
   api.route("/admin", createLibraryBatchRoutes());
   api.route("/admin", createStatsRoutes());
   api.route("/admin", createTokenRoutes());

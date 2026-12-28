@@ -1,0 +1,157 @@
+// 人物（ADR 0017）：从整本正文里找出可能是人名的词。只用统计，不联网；普通词混在里面，由 AI 或分词词典再筛。
+
+export interface NameCandidate {
+  word: string;
+  count: number;
+  /** 两处例句，给 AI 判断用。 */
+  examples: [string, string];
+  /** 分词词典认识这个词：多半是普通词，也有恰好同形的名字。 */
+  known: boolean;
+}
+
+/** 含有这些字，或以这些字开头、结尾的，几乎都是半截句子。「当」常是名字的最后一个字，只管开头。 */
+const FUNCTION =
+  /[的了着是我你他她它们这那不没就也都很吗呢吧啊呀嘛哦过说道问把被让给什么怎]|^第|^[一二三四五六七八九十两几][个位只名]|^[在和与又再却但而若如当从对向为有要会能可还只将并已到上下来去个地得之所以及于]|[在与又再却但而若如从对向为有要会能可还只将并已到来去个地得以及于]$/;
+const MAX_LENGTH = 6;
+const EXAMPLE_CHARS = 14;
+/** 「洛维安·格雷」中间的点；有的文稿写成句点。 */
+const DOTS = "·•‧・.．";
+/** 名字后面常接的动作。 */
+const ACTION = /^(?:(?:低声|轻声|沉声|冷声|微微|连忙|立刻|缓缓|轻轻)?(?:说|问|笑|答|喊|叹|道[：:，,。])|点了?点?头|摇了?摇?头|皱了?皱?眉|看着|看了|望着|沉默|愣了|抬起|转过|走到|站在|坐在)/;
+
+const isHan = (code: number) => code >= 0x4e00 && code <= 0x9fff;
+
+let segmenter: Intl.Segmenter | null | undefined;
+/** 分词词典是否把它当作一个词。浏览器没有分词器时都算不认识。 */
+function isKnownWord(word: string): boolean {
+  segmenter ??= typeof Intl.Segmenter === "function" ? new Intl.Segmenter("zh", { granularity: "word" }) : null;
+  return !!segmenter && [...segmenter.segment(word)].length === 1;
+}
+
+interface Found {
+  word: string;
+  count: number;
+  /** 前面不是汉字的次数：句首或引号后。 */
+  starts: number;
+  /** 前面或后面是名字中间的点的次数。 */
+  dotted: number;
+  /** 后面接「说」「点头」等动作的次数。 */
+  acts: number;
+  /** 相邻汉字的次数。 */
+  left: Map<string, number>;
+  right: Map<string, number>;
+}
+
+/** 相邻字有多杂：固定搭配里的半截词总跟着同一个字。标点每次都算不同的邻居，词在标点处本来就断开了。 */
+function variety(neighbours: Map<string, number>, total: number): number {
+  let sum = 0;
+  let han = 0;
+  for (const n of neighbours.values()) {
+    han += n;
+    sum -= (n / total) * Math.log2(n / total);
+  }
+  return sum + ((total - han) / total) * Math.log2(total);
+}
+
+/** 出现够多次的 2～6 字词。长词只从两个常见的短词拼出来，内存不随正文长度爆开。 */
+function frequentWords(text: string, min: number): Map<string, number>[] {
+  const levels: Map<string, number>[] = [];
+  for (let n = 1; n <= MAX_LENGTH; n++) {
+    const shorter = levels.at(-1);
+    const counts = new Map<string, number>();
+    for (let i = 0, run = 0; i < text.length; i++) {
+      run = isHan(text.charCodeAt(i)) ? run + 1 : 0;
+      if (run < n) continue;
+      const word = text.slice(i - n + 1, i + 1);
+      if (shorter && !(shorter.has(word.slice(0, -1)) && shorter.has(word.slice(1)))) continue;
+      counts.set(word, (counts.get(word) ?? 0) + 1);
+    }
+    for (const [word, count] of counts) if (count < min) counts.delete(word);
+    levels.push(counts);
+  }
+  return levels;
+}
+
+/** 找出最像人名的 limit 个词，最像的在前。 */
+export function findNameCandidates(text: string, limit: number): NameCandidate[] {
+  const total = text.length;
+  const levels = frequentWords(text, Math.max(5, total / 45_000));
+  const count = (word: string) => levels[word.length - 1]!.get(word) ?? 1;
+
+  const found = new Map<string, Found>();
+  for (const words of levels.slice(1)) {
+    for (const [word, n] of words) {
+      if (FUNCTION.test(word)) continue;
+      // 凝固度：各部分凑在一起的次数比随机相遇多多少倍。
+      let bond = Infinity;
+      for (let k = 1; k < word.length; k++) bond = Math.min(bond, (n * total) / (count(word.slice(0, k)) * count(word.slice(k))));
+      if (bond > 20) found.set(word, { word, count: n, starts: 0, dotted: 0, acts: 0, left: new Map(), right: new Map() });
+    }
+  }
+  const add = (map: Map<string, number>, key: string) => map.set(key, (map.get(key) ?? 0) + 1);
+  for (let i = 0; i < total; i++) {
+    if (!isHan(text.charCodeAt(i))) continue;
+    for (let n = 2; n <= MAX_LENGTH; n++) {
+      const f = found.get(text.slice(i, i + n));
+      if (!f) continue;
+      const before = text[i - 1] ?? "";
+      const after = text[i + n] ?? "";
+      if (before && isHan(before.charCodeAt(0))) add(f.left, before);
+      else f.starts++;
+      if (after && isHan(after.charCodeAt(0))) add(f.right, after);
+      if ((before && DOTS.includes(before) && isHan(text.charCodeAt(i - 2))) || (after && DOTS.includes(after) && isHan(text.charCodeAt(i + n + 1)))) f.dotted++;
+      if (ACTION.test(text.slice(i + n, i + n + 6))) f.acts++;
+    }
+  }
+
+  const kept = [...found.values()].filter((f) => Math.min(variety(f.left, f.count), variety(f.right, f.count)) > 2.5);
+  const byWord = new Map(kept.map((f) => [f.word, f]));
+  const dropped = new Set<string>();
+  for (const f of kept) {
+    for (let a = 0; a < f.word.length; a++) {
+      for (let b = a + 2; b <= f.word.length; b++) {
+        const part = b - a < f.word.length ? byWord.get(f.word.slice(a, b)) : undefined;
+        if (!part) continue;
+        // 大半次都出现在更长的词里：半截词。反过来，短的常见得多：长的是「看到洛维安」这样拼上去的。
+        if (f.count > part.count * 0.6) dropped.add(part.word);
+        else if (part.count > f.count * 4) dropped.add(f.word);
+      }
+    }
+  }
+  /** 常在句首、名字的点旁边，后面常接动作的更像人名。词典认识的词只看后两项：「虽然」也常在句首。 */
+  const score = (f: Found, known: boolean) => {
+    const acting = Math.min(1, (f.acts / f.count) * 10);
+    return (f.starts * Math.sqrt(f.starts / f.count) + f.dotted * 3) * (known ? acting * acting * 0.5 : 0.2 + acting);
+  };
+  return kept
+    .filter((f) => !dropped.has(f.word))
+    .map((f) => {
+      const known = isKnownWord(f.word);
+      return { f, known, score: score(f, known) };
+    })
+    .sort((a, b) => b.score - a.score)
+    .slice(0, limit)
+    .map(({ f, known }) => ({ word: f.word, count: f.count, known, examples: [example(text, f.word, 0.3), example(text, f.word, 0.7)] }));
+}
+
+/** 全书 at 处（0～1）之后第一次出现的上下文；后面没有时从头找。 */
+function example(text: string, word: string, at: number): string {
+  const from = text.indexOf(word, Math.floor(text.length * at));
+  const i = from < 0 ? text.indexOf(word) : from;
+  return text.slice(Math.max(0, i - EXAMPLE_CHARS), i + word.length + EXAMPLE_CHARS).replace(/\s+/g, " ");
+}
+
+const escape = (word: string) => word.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
+/** 匹配同一个人的任何一个名字。长的在前；「洛维安·格雷」的两部分都是他的名字时只算一次。 */
+export function namePattern(words: readonly string[]): RegExp {
+  const any = `(?:${[...words].sort((a, b) => b.length - a.length).map(escape).join("|")})`;
+  return new RegExp(`${any}(?:[${DOTS}]${any})*`, "g");
+}
+
+/** 每个人（一组名字）在每章出现几次。 */
+export function countNames(chapters: readonly string[], people: readonly (readonly string[])[]): number[][] {
+  return people.map((words) => {
+    const pattern = namePattern(words);
+    return chapters.map((text) => text.match(pattern)?.length ?? 0);
+  });
+}

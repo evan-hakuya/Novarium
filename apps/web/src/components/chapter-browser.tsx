@@ -128,6 +128,13 @@ export function ChapterBrowser({
     articleRef.current?.scrollTo({ top: 0 });
   }, [selected]);
 
+  // 打开页面就在某一章时（从人物页或阅读客户端来），列表也滚到这一章。只滚列表，不滚页面。
+  useEffect(() => {
+    const list = listRef.current;
+    const item = list?.querySelector(`[data-order="${shown.current.selected}"]`);
+    if (list && item) list.scrollTop += item.getBoundingClientRect().top - list.getBoundingClientRect().top - list.clientHeight / 2;
+  }, []);
+
   // 窄屏切换栏后，把页面滚到正文开头，或滚回列表中的当前章。
   useEffect(() => {
     if (shown.current.reading === reading) return;
