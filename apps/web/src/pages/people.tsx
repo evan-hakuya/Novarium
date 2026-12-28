@@ -120,7 +120,7 @@ function People({ data: { book, version, chapters, reading }, people }: { data: 
   const edit = (next: BookPeople, done: string) => save.mutate({ next, done }, { onSuccess: () => addButton.current?.focus() });
   const add = useMutation({
     mutationFn: async (name: string) => {
-      if (ranked?.some((p) => p.main === name)) return { text: `「${name}」已经在名单里。`, added: false };
+      if (ranked?.some((p) => p.main === name && p.words.includes(name))) return { text: `「${name}」已经在名单里。`, added: false };
       const first = (await scan({ people: [[name]] })).counts[0]!.findIndex((n) => n > 0);
       // 只看读过的部分时，不说后面有没有这个人；都先记下，读到了自然列出。
       const seen = first >= 0 && first < end;
@@ -151,7 +151,10 @@ function People({ data: { book, version, chapters, reading }, people }: { data: 
   if (!people || !groups) return <Start identify={async (batchSize) => {
     const { candidates } = await scan({ limit: CANDIDATES });
     const words = await classify(candidates, batchSize);
+    // 一个词都没有时不保存，换成更长的版本后还能再识别。
+    if (Object.keys(words).length === 0) return false;
     await store({ words, added: [], removed: [], merged: {} });
+    return true;
   }} />;
 
   return (
@@ -222,7 +225,7 @@ function People({ data: { book, version, chapters, reading }, people }: { data: 
 }
 
 /** 还没识别过。 */
-function Start({ identify }: { identify: (batchSize: number | null) => Promise<void> }) {
+function Start({ identify }: { /** 返回有没有找到词。 */ identify: (batchSize: number | null) => Promise<boolean> }) {
   const ai = useQuery({ queryKey: aiStatusQueryKey, queryFn: fetchAiStatus, staleTime: 60_000 });
   const lines = ai.data?.enabled ? ai.data.lines : null;
   const run = useMutation({ mutationFn: () => identify(lines?.batchSize ?? null) });
@@ -241,6 +244,7 @@ function Start({ identify }: { identify: (batchSize: number | null) => Promise<v
         <Button size="sm" className="pointer-coarse:h-11" disabled={run.isPending || !ai.data} onClick={() => run.mutate()}>
           {run.isPending ? "正在识别…" : run.isError ? "重试" : "识别人物"}
         </Button>
+        {run.data === false && <p role="status" className="basis-full text-sm text-muted-foreground">没有找到人物，正文可能太短。</p>}
         {run.isError && <p role="alert" className="basis-full text-sm text-destructive">没有识别成功：{describe(run.error)}</p>}
         {ai.isError && !ai.data && <Failure error={ai.error} busy={ai.isFetching} onRetry={() => void ai.refetch()} />}
       </div>

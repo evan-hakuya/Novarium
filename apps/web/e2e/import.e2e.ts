@@ -3250,6 +3250,19 @@ test("the people page finds names, tracks them by chapter and opens the marked c
   });
   expect((await page.request.post("/api/admin/books", { data: { id, versionId, title: "人物测试", originalName: "a.txt", options, chapters } })).status()).toBe(201);
 
+  await test.step("a text without candidates stores nothing and can be tried again", async () => {
+    const [shortId, shortVersion] = [crypto.randomUUID(), crypto.randomUUID()];
+    await page.request.put(`/api/admin/books/${shortId}/original`, { data: Buffer.from("原稿") });
+    await page.request.put(`/api/admin/books/${shortId}/versions/${shortVersion}/text`, { data: Buffer.from("正文") });
+    const only = [{ order: 0, title: "第1章 标题", number: 1, byteOffset: 0, byteLength: 6 }];
+    await page.request.post("/api/admin/books", { data: { id: shortId, versionId: shortVersion, title: "短文", originalName: "a.txt", options, chapters: only } });
+    await page.goto(`/books/${shortId}/people`);
+    await page.getByRole("button", { name: "识别人物" }).click();
+    await expect(page.getByText("没有找到人物，正文可能太短。")).toBeVisible();
+    await expect(page.getByRole("button", { name: "识别人物" })).toBeEnabled();
+    await page.request.delete(`/api/admin/books/${shortId}`);
+  });
+
   await page.goto(`/books/${id}`);
   await page.getByRole("link", { name: "人物", exact: true }).click();
   await expect(page.getByText("没有开启 AI，只按规则找", { exact: false })).toBeVisible();
