@@ -1,0 +1,49 @@
+import { describe, expect, it } from "vitest";
+import { countNames, findNameCandidates, namePattern } from "./names";
+
+/** 合成的正文：两个名字反复出现在不同的上下文里，混着常见的普通词。 */
+const verbs = ["推开门", "收起伞", "翻开书", "放下杯子", "看见一只猫", "听见雨声", "想起旧事", "沿着河边散步", "点亮灯", "合上窗"];
+const text = Array.from({ length: 200 }, (_, i) => {
+  const verb = verbs[i % 10];
+  return `　　沈砚秋${verb}。${i % 3 ? "“" : ""}洛维安${verbs[(i * 7) % 10]}，虽然${verb}。\n　　沈砚秋说道：“${verbs[(i * 3) % 10]}。”洛维安·格雷${verbs[(i * 9) % 10]}。`;
+}).join("\n");
+
+describe("findNameCandidates", () => {
+  const found = findNameCandidates(text, 10);
+
+  it("人名排在前面，旁边总是标点或点号的名字也找得到", () => {
+    expect(found.slice(0, 2).map((c) => c.word).sort()).toEqual(["沈砚秋", "洛维安"].sort());
+    const words = findNameCandidates(text, 100).map((c) => c.word);
+    // 只在「洛维安·格雷」里出现。
+    expect(words).toContain("格雷");
+    // 名字的半截和拼上动词的都不要。
+    expect(words.filter((w) => w !== "洛维安" && /洛|维|砚/.test(w) && w !== "沈砚秋")).toEqual([]);
+  });
+
+  it("给出次数与两处例句，不超过上限", () => {
+    const name = found.find((c) => c.word === "沈砚秋")!;
+    expect(name.count).toBe(400);
+    for (const e of name.examples) expect(e).toContain("沈砚秋");
+    expect(name.examples.every((e) => e.length <= 40 && !e.includes("\n"))).toBe(true);
+    expect(findNameCandidates(text, 1)).toHaveLength(1);
+  });
+
+  it("普通词标为词典认识；太短的正文没有候选", () => {
+    expect(findNameCandidates(text, 100).find((c) => c.word === "虽然")?.known ?? true).toBe(true);
+    expect(findNameCandidates("他推开门。", 10)).toEqual([]);
+    expect(findNameCandidates("", 10)).toEqual([]);
+  });
+});
+
+describe("countNames", () => {
+  it("按章统计；同一个人的几个名字连写时只算一次", () => {
+    const chapters = ["洛维安·格雷来了。格雷坐下。", "没有人。", "洛维安和格雷。"];
+    expect(countNames(chapters, [["洛维安", "格雷"], ["格雷"]])).toEqual([[2, 0, 2], [2, 0, 1]]);
+  });
+
+  it("长名字包含短名字时只算一次；名字里的符号按原样匹配", () => {
+    expect(countNames(["老格雷走了，格雷。"], [["格雷", "老格雷"]])).toEqual([[2]]);
+    expect(countNames(["A.B 与 AxB"], [["A.B"]])).toEqual([[1]]);
+    expect("甲乙".match(namePattern(["乙"]))).toHaveLength(1);
+  });
+});

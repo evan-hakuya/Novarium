@@ -1,0 +1,132 @@
+import { Hono } from "hono";
+import { eq } from "drizzle-orm";
+import { AiError } from "./ai";
+import { aiErrorResponse, requireAi } from "./ai-routes";
+import type { AppDeps } from "./app";
+import { bookExists } from "./books";
+import { bookPeople } from "./db/schema";
+import { beforeMigration } from "./reading";
+
+type Env = { Variables: { deps: AppDeps } };
+
+/** 词的分类。unknown：没有配置 AI，只用规则找出。 */
+const CRITERIA = {
+  person: "某个人物的名字、昵称或固定绰号，包括带头衔的人名",
+  title: "可以指很多人的泛称、职称或称呼，不是某个人的名字",
+  place: "地点或建筑的名字",
+  group: "组织、国家、种族或势力的名字",
+  item: "物品、能力或功法的名字",
+  other: "不是名称：动作、神态、副词、连词，或截断的半截词",
+};
+export type NameKind = keyof typeof CRITERIA | "unknown";
+
+/** 一本书的人物名单（ADR 0017）。次数不存，打开时按当前版本的正文统计。 */
+export interface BookPeople {
+  /** 找出的词与分类，包括地名等现在不显示的。 */
+  words: Record<string, NameKind>;
+  /** 所有者加的名字。 */
+  added: string[];
+  /** 所有者移除的名字。 */
+  removed: string[];
+  /** 同一个人：别名 → 主名。 */
+  merged: Record<string, string>;
+}
+
+const MAX_WORDS = 1000;
+const MAX_WORD_CHARS = 30;
+const MAX_EXAMPLE_CHARS = 80;
+
+/** 校验人物名单；无效时返回 null。备份恢复也用它。 */
+export function parsePeople(value: unknown): BookPeople | null {
+  if (typeof value !== "object" || value === null) return null;
+  const { words, added, removed, merged } = value as Record<string, unknown>;
+  const isWord = (w: unknown): w is string => typeof w === "string" && !!w.trim() && w.length <= MAX_WORD_CHARS;
+  const isList = (v: unknown): v is string[] => Array.isArray(v) && v.length <= MAX_WORDS && v.every(isWord);
+  const entries = (v: unknown) => (typeof v === "object" && v !== null && !Array.isArray(v) ? Object.entries(v) : null);
+  const kinds = entries(words);
+  const aliases = entries(merged);
+  if (!kinds || kinds.length > MAX_WORDS || !kinds.every(([w, kind]) => isWord(w) && (kind === "unknown" || Object.hasOwn(CRITERIA, kind as string)))) return null;
+  if (!isList(added) || !isList(removed)) return null;
+  const names = new Set(aliases?.map(([alias]) => alias));
+  // 主名不能又是别人的别名，否则这个人哪一行都不显示。
+  if (!aliases || aliases.length > MAX_WORDS || !aliases.every(([alias, main]) => isWord(alias) && isWord(main) && !names.has(main))) return null;
+  return { words: Object.fromEntries(kinds), added, removed, merged: Object.fromEntries(aliases) } as BookPeople;
+}
+
+export const getPeople = async (db: AppDeps["db"], bookId: string): Promise<BookPeople | null> =>
+  (await db.select({ data: bookPeople.data }).from(bookPeople).where(eq(bookPeople.bookId, bookId)).catch(beforeMigration))[0]?.data ?? null;
+
+interface Candidate {
+  word: string;
+  examples: [string, string];
+}
+
+function parseCandidates(value: unknown, max: number): Candidate[] | null {
+  if (!Array.isArray(value) || value.length === 0 || value.length > max) return null;
+  const ok = (s: unknown, length: number) => typeof s === "string" && !!s.trim() && s.length <= length;
+  const valid = (value as (Partial<Candidate> | null)[]).every(
+    (q) => q && ok(q.word, MAX_WORD_CHARS) && Array.isArray(q.examples) && q.examples.length === 2 && q.examples.every((e) => ok(e, MAX_EXAMPLE_CHARS)),
+  );
+  return valid ? (value as Candidate[]) : null;
+}
+
+/** 每题一个词、两处例句（实测见 docs/agents/workers-ai.md）。 */
+const buildInput = (candidates: readonly Candidate[]) => ({
+  state: "下面的词是用规则从一本中文网络小说里找出的候选人名，其中混有普通词语。请结合例句判断每个词。",
+  questions: Object.fromEntries(
+    candidates.map(({ word, examples }, i) => [
+      `Q${i}`,
+      { type: "choice", instructions: `判断「${word}」在这本小说里是什么。例句一：${examples[0]}；例句二：${examples[1]}`, criteria: CRITERIA },
+    ]),
+  ),
+});
+
+type Answers = { answers?: Record<string, { choice?: unknown } | undefined> };
+
+// 人物（ADR 0017）。挂在 /api/admin 下，受限会话不能用。
+export function createPeopleRoutes() {
+  const app = new Hono<Env>();
+
+  app.get("/books/:bookId/people", async (c) => {
+    const { db } = c.get("deps");
+    const bookId = c.req.param("bookId");
+    if (!(await bookExists(db, bookId))) return c.json({ error: "not_found" }, 404);
+    return c.json({ people: await getPeople(db, bookId) });
+  });
+
+  // 整体替换。和阅读进度一样，不算修改了这本书。
+  app.put("/books/:bookId/people", async (c) => {
+    const { db } = c.get("deps");
+    const bookId = c.req.param("bookId");
+    const data = parsePeople(await c.req.json().catch(() => null));
+    if (!data) return c.json({ error: "invalid_body" }, 400);
+    if (!(await bookExists(db, bookId))) return c.json({ error: "not_found" }, 404);
+    await db.insert(bookPeople).values({ bookId, data }).onConflictDoUpdate({ target: bookPeople.bookId, set: { data } });
+    return c.json({ people: data });
+  });
+
+  // 给一批候选词分类，用章节复核的服务。没有回答的词不返回。
+  app.post("/ai/names", async (c) => {
+    const body = (await c.req.json().catch(() => null)) as { candidates?: unknown } | null;
+    const deps = c.get("deps");
+    const allowed = await requireAi(c, "lines");
+    if (allowed instanceof Response) return allowed;
+    const { service, model, batchSize } = allowed.lines!;
+    const candidates = parseCandidates(body?.candidates, batchSize);
+    if (!candidates) return c.json({ error: "invalid_body" }, 400);
+    try {
+      const input = buildInput(candidates);
+      const result = service === "vercel" ? await deps.gateway!.run<Answers>(model, input) : await deps.ai!.run<Answers>("clef-2", input);
+      if (!result?.answers) throw new AiError("unavailable", "unexpected decision response");
+      const kinds = candidates.flatMap(({ word }, i) => {
+        const kind = result.answers![`Q${i}`]?.choice;
+        return typeof kind === "string" && Object.hasOwn(CRITERIA, kind) ? [[word, kind]] : [];
+      });
+      return c.json({ kinds: Object.fromEntries(kinds) as Record<string, NameKind> });
+    } catch (error) {
+      return aiErrorResponse(c, error);
+    }
+  });
+
+  return app;
+}

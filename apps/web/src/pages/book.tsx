@@ -1,5 +1,5 @@
 import { useEffect, useId, useMemo, useRef, useState } from "react";
-import { ArrowLeftIcon } from "lucide-react";
+import { ArrowLeftIcon, UsersIcon } from "lucide-react";
 import { useMutation, useQuery } from "@tanstack/react-query";
 import { getRouteApi, Link } from "@tanstack/react-router";
 import type { ProcessOptions } from "@novarium/core";
@@ -26,6 +26,7 @@ import { Button, buttonVariants } from "@/components/ui/button";
 import { createEpub } from "@/lib/epub-export";
 import { ImageSourceContext, serverImageSource } from "@/lib/epub-images";
 import { clearJustImported, peekJustImported } from "@/lib/import-notice";
+import { namePattern } from "@/lib/names";
 import { isAdvisory, itemKind, pendingOrders, reviewNumbers, type ReviewKind } from "@/lib/number-review";
 import { saveFile } from "@/lib/save-file";
 import { useCan } from "@/lib/use-can";
@@ -61,9 +62,17 @@ export function BookPage() {
 
 function BookDetail({ bookId, data }: { bookId: string; data: BookDetailData }) {
   const { book, version, chapters } = data;
-  const [selected, setSelected] = useState(0);
+  const search = route.useSearch();
+  const [selected, setSelected] = useState(search.chapter ?? 0);
+  /** 从人物页来时要标出的名字；换到别的章就不再标。 */
+  const [mark, setMark] = useState(search.chapter === undefined ? undefined : search.mark);
   const [reveal, setReveal] = useState(0);
   const [scraping, setScraping] = useState(false);
+  // 从人物页来时直接到章节这里，不停在页面顶部。
+  const browserRef = useRef<HTMLDivElement>(null);
+  useEffect(() => {
+    if (search.chapter !== undefined) browserRef.current?.scrollIntoView({ block: "start" });
+  }, [search.chapter]);
   const can = useCan();
   const epub = useEpubExport(bookId);
   const [importedNotice, setImportedNotice] = useState(() => peekJustImported(bookId));
@@ -149,6 +158,16 @@ function BookDetail({ bookId, data }: { bookId: string; data: BookDetailData }) 
             <OptionsSummary options={version.options} />
           </div>
         }
+        links={
+          can("owner") && (
+            <Button size="sm" variant="outline" className="w-fit pointer-coarse:h-11" asChild>
+              <Link to="/books/$bookId/people" params={{ bookId }}>
+                <UsersIcon aria-hidden />
+                人物
+              </Link>
+            </Button>
+          )
+        }
         extraActions={
           <>
             {can("owner") && <DownloadMenu bookId={bookId} originalName={book.originalName} epub={epub} />}
@@ -178,23 +197,29 @@ function BookDetail({ bookId, data }: { bookId: string; data: BookDetailData }) 
         empty={empty}
         chapterTitle={(order) => chapters[order]?.title ?? `#${order}`}
         onJump={(order) => {
+          setMark(undefined);
           setSelected(order);
           setReveal((n) => n + 1);
         }}
       />
-      <ChapterBrowser
-        chapters={chapters}
-        selected={Math.min(selected, chapters.length - 1)}
-        onSelect={setSelected}
-        noted={noted}
-        revealKey={reveal}
-        revealTarget="list"
-        renderContent={(c) => (
-          <ImageSourceContext.Provider value={images}>
-            <RemoteChapter bookId={bookId} order={c.order} />
-          </ImageSourceContext.Provider>
-        )}
-      />
+      <div ref={browserRef} className="scroll-mt-4">
+        <ChapterBrowser
+          chapters={chapters}
+          selected={Math.min(selected, chapters.length - 1)}
+          onSelect={(order) => {
+            setMark(undefined);
+            setSelected(order);
+          }}
+          noted={noted}
+          revealKey={reveal}
+          revealTarget={mark ? "content" : "list"}
+          renderContent={(c) => (
+            <ImageSourceContext.Provider value={images}>
+              <RemoteChapter bookId={bookId} order={c.order} mark={mark} onMarked={() => setReveal((n) => n + 1)} />
+            </ImageSourceContext.Provider>
+          )}
+        />
+      </div>
     </div>
   );
 }
@@ -283,12 +308,21 @@ function DownloadMenu({ bookId, originalName, epub }: { bookId: string; original
   );
 }
 
-function RemoteChapter({ bookId, order }: { bookId: string; order: number }) {
+function RemoteChapter({ bookId, order, mark, onMarked }: { bookId: string; order: number; mark?: string[]; onMarked: () => void }) {
   const chapter = useQuery({
     queryKey: ["books", bookId, "chapters", order],
     queryFn: () => fetchChapter(bookId, order),
     staleTime: Infinity,
   });
+  const text = chapter.data?.content;
+  const highlight = useMemo(() => {
+    const m = mark && text ? namePattern(mark).exec(text) : null;
+    return m ? { start: m.index, end: m.index + m[0].length } : undefined;
+  }, [text, mark]);
+  // 正文读到后才能滚到名字那里；没有找到时停在本章开头。
+  useEffect(() => {
+    if (mark && text !== undefined) onMarked();
+  }, [text, mark]);
   if (chapter.isPending) return <p className="text-sm text-muted-foreground">加载中</p>;
   if (chapter.isError) {
     return (
@@ -300,7 +334,7 @@ function RemoteChapter({ bookId, order }: { bookId: string; order: number }) {
       </div>
     );
   }
-  return <ChapterText text={chapter.data.content} />;
+  return <ChapterText key={mark ? "marked" : "plain"} text={chapter.data.content} highlight={highlight} />;
 }
 
 /** 当前版本中还没忽略的缺号、重复编号、序号笔误与空章节：只供参考，逐条列出并可跳到对应章节。 */

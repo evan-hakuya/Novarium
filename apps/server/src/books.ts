@@ -13,6 +13,7 @@ import { assembleText, toDownloadText } from "./assemble-text";
 import { books, bookScrapeSources, bookTags, chapters, pendingUploads, readingLog, readingProgress, versions } from "./db/schema";
 import { deleteStaleFiles, getTags, MAX_INTRO_LENGTH, staleFileEntries } from "./metadata";
 import { guardedBatch } from "./db/guarded-batch";
+import { getPeople } from "./people";
 import { beforeMigration, moveReading, readingFields } from "./reading";
 import { blockedByTrash, dropOldest, getPrevious, isCurrentVersion, keepAsPrevious } from "./trash";
 import { currentOriginalKey, isUuid, originalKey, replacementOriginalKey, versionTextKey } from "./storage/keys";
@@ -241,13 +242,14 @@ export function createBookRoutes() {
       .where(eq(bookScrapeSources.bookId, bookId));
     const restricted = c.get("restricted");
     const [reading = null] = restricted ? [] : await db.select(readingFields).from(readingProgress).where(eq(readingProgress.bookId, bookId)).catch(beforeMigration);
-    // 阅读记录可能很长，只在备份时带上。
+    // 阅读记录可能很长，只在备份时带上；人物名单另有接口，这里也只供备份。
     const log = !restricted && c.req.query("log") === "1" && {
       readingLog: await db
         .select({ quarter: readingLog.quarter, order: readingLog.ord, title: readingLog.title, finished: readingLog.finished })
         .from(readingLog)
         .where(eq(readingLog.bookId, bookId))
         .catch(beforeMigration),
+      people: await getPeople(db, bookId),
     };
     return c.json({ book: { ...row.book, tags: await getTags(db, bookId), scrapes }, version, chapters: list, reading, ...log });
   });

@@ -10,6 +10,7 @@ const OTHER = "22222222-2222-4222-8222-222222222222";
 const UPLOAD = "33333333-3333-4333-8333-333333333333";
 const VERSION = "44444444-4444-4444-8444-444444444444";
 const PNG = new Uint8Array([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a, 1, 2, 3, 4, 5]);
+const PEOPLE = { words: { 甲: "person" as const, 长安: "place" as const }, added: ["乙"], removed: [], merged: { 阿甲: "甲" } };
 type App = ReturnType<typeof createTestApp>;
 
 let cookie: string;
@@ -44,12 +45,13 @@ async function fullBook() {
   await app.deps.db.insert(schema.bookScrapeSources).values({ bookId: ID, source: "tuishujun", ref: "9", url: "", scrapedAt: at });
   await app.deps.db.insert(schema.readingProgress).values({ bookId: ID, status: "reading", ord: 2, title: "第二章", readAt: at });
   await app.deps.db.insert(schema.readingLog).values([{ bookId: ID, quarter: 1_900_000, ord: 0, title: "第一章" }, { bookId: ID, quarter: 1_900_001, ord: 2, title: "第二章", finished: true }]);
+  await app.deps.db.insert(schema.bookPeople).values({ bookId: ID, data: PEOPLE });
   await app.deps.storage.put(`books/${ID}/original`, new TextEncoder().encode("原稿内容"));
   expect((await call(app, `/books/${ID}/cover`, { method: "PUT", bytes: PNG })).status).toBe(201);
   await app.deps.db.update(schema.books).set({ updatedAt: at });
 }
 
-const readRecord = async (from: App, id = ID) => (await (await call(from, `/books/${id}?log=1`)).json()) as { readingLog: unknown[]; book: Record<string, unknown>; version: { id: string }; chapters: unknown[] };
+const readRecord = async (from: App, id = ID) => (await (await call(from, `/books/${id}?log=1`)).json()) as { readingLog: unknown[]; people: unknown; book: Record<string, unknown>; version: { id: string }; chapters: unknown[] };
 /** 把一本书的文件传到另一个书库，返回可以提交的内容。 */
 async function upload(from: App, to: App) {
   const record = await readRecord(from);
@@ -73,6 +75,7 @@ describe("备份与恢复", () => {
     expect(comparable(restored)).toEqual({ ...comparable(body.record), book: { ...comparable(body.record).book, originalSize: 12 } });
     expect(restored.book.coverType).toBe("image/png");
     expect(restored.version.id).toBe(VERSION);
+    expect(restored.people).toEqual(PEOPLE);
     expect(restored.readingLog).toEqual([{ quarter: 1_900_000, order: 0, title: "第一章", finished: false }, { quarter: 1_900_001, order: 2, title: "第二章", finished: true }]);
     const read = async (from: App, path: string) => {
       const res = await call(from, `/books/${ID}${path}`);

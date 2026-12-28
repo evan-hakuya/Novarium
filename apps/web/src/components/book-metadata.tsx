@@ -106,12 +106,15 @@ export function BookMetadataPanel({
   scrapeOpen,
   onScrapeOpenChange,
   header,
+  links,
   extraActions,
 }: {
   book: Book;
   scrapeOpen: boolean;
   onScrapeOpenChange: (open: boolean) => void;
   header?: ReactNode;
+  /** 资料来源下面、编辑类按钮上面的一行，通往这本书的其他页面。 */
+  links?: ReactNode;
   extraActions?: ReactNode;
 }) {
   const queryClient = useQueryClient();
@@ -351,6 +354,7 @@ export function BookMetadataPanel({
                 （{new Date(Math.max(...book.scrapes.map((s) => Date.parse(s.scrapedAt)))).toLocaleDateString("zh-CN")} 刮削）
               </p>
             )}
+            {links}
             <div className="flex flex-wrap gap-2">
               {can("metadata") && (
                 <Button

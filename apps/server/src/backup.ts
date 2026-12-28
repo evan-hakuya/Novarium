@@ -4,7 +4,7 @@ import { sniffImageType } from "@novarium/core/image-line";
 import { DEFAULT_PROCESS_OPTIONS, parseProcessOptions, validateChapterIndex } from "@novarium/core/validate";
 import type { AppDeps } from "./app";
 import { bookExists, bookHealth, insertChapters, storeUpload, type BatchQuery, type IndexEntry } from "./books";
-import { books, bookScrapeSources, bookTags, pendingUploads, readingLog, readingProgress, settings, trashedBooks, versions } from "./db/schema";
+import { bookPeople, books, bookScrapeSources, bookTags, pendingUploads, readingLog, readingProgress, settings, trashedBooks, versions } from "./db/schema";
 import {
   MAX_AUTHOR_LENGTH,
   MAX_COVER_BYTES,
@@ -17,6 +17,7 @@ import {
 } from "./metadata";
 import type { Released, ScrapeSnapshot, ScrapeSourceId } from "./scrape";
 import { SOURCE_IDS } from "./scrape-routes";
+import { parsePeople } from "./people";
 import { beforeMigration, QUARTER_MS } from "./reading";
 import { blockedByTrash, trashCutoff } from "./trash";
 import { coverKey, isUuid, replacementOriginalKey, versionTextKey } from "./storage/keys";
@@ -99,7 +100,7 @@ export function createBackupRoutes() {
     const body = (await c.req.json().catch(() => null)) as { record?: unknown; versionId?: unknown; originalUploadId?: unknown; coverUploadId?: unknown } | null;
     const parsed = parseRecord(body?.record);
     if (typeof parsed === "string") return c.json({ error: "invalid_backup", details: [parsed] }, 400);
-    const { book, version, chapters: rawChapters, tags, scrapes, reading, log } = parsed;
+    const { book, version, chapters: rawChapters, tags, scrapes, reading, log, people } = parsed;
     const id = book.id;
     const { versionId, originalUploadId, coverUploadId } = body!;
     const validId = (v: unknown): v is string => typeof v === "string" && isUuid(v);
@@ -161,6 +162,7 @@ export function createBackupRoutes() {
       beforeMigration(error); // 阅读记录的表还没建时，整批已回滚：不带它再做一次
       return batch(queries);
     });
+    if (people) await db.insert(bookPeople).values({ bookId: id, data: people }).onConflictDoNothing().catch(beforeMigration);
     return c.json({ id }, 201);
   });
 
@@ -263,6 +265,8 @@ function parseRecord(value: unknown) {
           readAt: r.readAt === null ? null : date(r, "readAt"),
         };
       }),
+      // 人物名单：无效时丢弃，可以重新识别；早期的备份没有。
+      people: parsePeople(record.people),
       // 阅读记录：无效的行丢弃；早期的备份没有。
       log: (Array.isArray(record.readingLog) ? record.readingLog : []).flatMap((e) =>
         soft(() => {

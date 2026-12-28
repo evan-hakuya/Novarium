@@ -1,0 +1,87 @@
+import { beforeEach, describe, expect, it } from "vitest";
+import { sql } from "drizzle-orm";
+import { AiError, type GatewayClient } from "./ai";
+import { parsePeople } from "./people";
+import { addBook, createTestApp, ownerCookieHeader } from "./test-app";
+
+const ID = "11111111-1111-4111-8111-111111111111";
+const PEOPLE = { words: { 甲: "person", 长安: "place" }, added: ["乙"], removed: ["丙"], merged: { 阿甲: "甲" } };
+type App = ReturnType<typeof createTestApp>;
+
+let cookie: string;
+beforeEach(async () => {
+  cookie = await ownerCookieHeader();
+});
+const send = (app: App, method: string, path: string, body?: unknown) =>
+  app.fetchApi(`/api/admin${path}`, { method, headers: { cookie, "content-type": "application/json" }, body: body === undefined ? undefined : JSON.stringify(body) });
+
+describe("人物名单", () => {
+  it("没有识别过时为 null；保存后读回，再存整体替换", async () => {
+    const app = createTestApp();
+    await addBook(app.deps, ID, "长路", "", [["第一章", "正文"]]);
+    expect(await (await send(app, "GET", `/books/${ID}/people`)).json()).toEqual({ people: null });
+    expect((await send(app, "PUT", `/books/${ID}/people`, PEOPLE)).status).toBe(200);
+    const next = { ...PEOPLE, added: [] };
+    await send(app, "PUT", `/books/${ID}/people`, next);
+    expect(await (await send(app, "GET", `/books/${ID}/people`)).json()).toEqual({ people: next });
+  });
+
+  it("书不存在返回 404，内容无效返回 400", async () => {
+    const app = createTestApp();
+    expect((await send(app, "GET", `/books/${ID}/people`)).status).toBe(404);
+    expect((await send(app, "PUT", `/books/${ID}/people`, PEOPLE)).status).toBe(404);
+    expect((await send(app, "PUT", `/books/${ID}/people`, { words: {} })).status).toBe(400);
+  });
+
+  it("主名不能又是别名，分类与长度要有效", () => {
+    expect(parsePeople(PEOPLE)).toEqual(PEOPLE);
+    expect(parsePeople({ ...PEOPLE, merged: { 甲: "乙", 乙: "丁" } })).toBeNull();
+    expect(parsePeople({ ...PEOPLE, words: { 甲: "robot" } })).toBeNull();
+    expect(parsePeople({ ...PEOPLE, words: { 甲: "toString" } })).toBeNull();
+    expect(parsePeople({ ...PEOPLE, added: ["长".repeat(31)] })).toBeNull();
+    expect(parsePeople({ ...PEOPLE, removed: [" "] })).toBeNull();
+    expect(parsePeople(null)).toBeNull();
+  });
+
+  it("迁移之前按没有识别过处理，保存时提示正在升级", async () => {
+    const app = createTestApp();
+    await addBook(app.deps, ID, "长路", "", [["第一章", "正文"]]);
+    app.deps.db.run(sql`drop table book_people`);
+    expect(await (await send(app, "GET", `/books/${ID}/people`)).json()).toEqual({ people: null });
+    expect(await (await send(app, "GET", `/books/${ID}?log=1`)).json()).toMatchObject({ people: null });
+    expect(await (await send(app, "PUT", `/books/${ID}/people`, PEOPLE)).json()).toEqual({ error: "upgrading" });
+  });
+});
+
+describe("给候选词分类", () => {
+  const candidate = (word: string) => ({ word, examples: ["例句一", "例句二"] });
+  const withGateway = async (run: (input: Record<string, unknown>) => unknown) => {
+    const app = createTestApp({ gateway: { run: async (_model, input) => run(input) as never } satisfies GatewayClient });
+    await send(app, "PUT", "/settings/ai", { enabled: true });
+    return app;
+  };
+
+  it("按词返回分类，丢弃没有回答或不在选项中的", async () => {
+    let instructions = "";
+    const app = await withGateway((input) => {
+      instructions = (input.questions as Record<string, { instructions: string }>).Q0!.instructions;
+      return { answers: { Q0: { choice: "person" }, Q1: { choice: "toString" } } };
+    });
+    const res = await send(app, "POST", "/ai/names", { candidates: [candidate("甲"), candidate("乙"), candidate("丙")] });
+    expect(await res.json()).toEqual({ kinds: { 甲: "person" } });
+    expect(instructions).toContain("判断「甲」在这本小说里是什么。例句一：例句一；例句二：例句二");
+  });
+
+  it("拒绝空的、超过一批的与过长的请求；没配置、没开启与失败时返回原因", async () => {
+    const app = await withGateway(() => {
+      throw new AiError("busy", "rate limit", 12);
+    });
+    expect((await send(app, "POST", "/ai/names", { candidates: [] })).status).toBe(400);
+    expect((await send(app, "POST", "/ai/names", { candidates: Array.from({ length: 129 }, () => candidate("甲")) })).status).toBe(400);
+    expect((await send(app, "POST", "/ai/names", { candidates: [{ word: "甲", examples: ["长".repeat(81), "乙"] }] })).status).toBe(400);
+    expect(await (await send(app, "POST", "/ai/names", { candidates: [candidate("甲")] })).json()).toEqual({ error: "ai_unavailable", kind: "busy", retryAfterSeconds: 12 });
+    await send(app, "PUT", "/settings/ai", { enabled: false });
+    expect((await send(app, "POST", "/ai/names", { candidates: [candidate("甲")] })).status).toBe(409);
+    expect((await send(createTestApp(), "POST", "/ai/names", { candidates: [candidate("甲")] })).status).toBe(503);
+  });
+});

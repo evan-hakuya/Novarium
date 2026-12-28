@@ -36,6 +36,9 @@ async function fetchBytes(path: string, signal: AbortSignal, type = ""): Promise
   return new Uint8Array(await res.arrayBuffer());
 }
 
+/** 一个版本的整份正文。换过版本后读旧版本会失败。 */
+export const fetchVersionText = (id: string, versionId: string, signal: AbortSignal) => fetchBytes(`/api/admin/books/${id}/versions/${versionId}/text`, signal);
+
 export interface BookFiles {
   record: BookDetail;
   original: Uint8Array;
@@ -60,7 +63,7 @@ export async function fetchBookFiles(id: string, signal: AbortSignal): Promise<B
       })
     : null;
   // 正文最后读：期间保存了新版本的话，读取失败，不会混入新旧两版。
-  const text = await fetchBytes(`${base}/versions/${record.version.id}/text`, signal);
+  const text = await fetchVersionText(id, record.version.id, signal);
   if (original.length !== record.book.originalSize || text.length !== record.version.textSize || cover?.length === 0) throw new ApiError(500, "file_damaged");
   return { record, original, text, cover };
 }

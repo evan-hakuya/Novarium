@@ -1,0 +1,99 @@
+import { PREFACE_TITLE } from "@novarium/core";
+import { classifyNames, type BookPeople } from "@/api/people";
+import type { NameCandidate } from "@/lib/names";
+import type { NamesRequest, NamesResponse } from "@/workers/names.worker";
+import { WORKER_STALE } from "@/lib/process";
+
+/** 送给 AI 的候选词数。128 个会漏掉主要人物（实测见 docs/agents/workers-ai.md）。 */
+export const CANDIDATES = 256;
+/** 没有 AI 时直接采用的词数：越靠后混进的普通词越多。 */
+const WITHOUT_AI = 40;
+
+/** 各章正文的位置。作者公告与正文前的「前言」（书名、简介等）里出现的名字不算出场，按空章处理。 */
+export const bodyRanges = (chapters: readonly { title: string; notice: boolean; byteOffset: number; byteLength: number }[]) =>
+  chapters.map(({ title, notice, byteOffset, byteLength }, i) => ({
+    byteOffset,
+    byteLength: notice || (i === 0 && title === PREFACE_TITLE && chapters.length > 1) ? 0 : byteLength,
+  }));
+
+/** 在新的 Worker 里扫一遍正文，完成后结束它。正文留给调用方，发送的是副本。 */
+export function scanNames(text: Uint8Array, request: Omit<NamesRequest, "text">): Promise<NamesResponse> {
+  const worker = new Worker(new URL("../workers/names.worker.ts", import.meta.url), { type: "module" });
+  return new Promise<NamesResponse>((resolve, reject) => {
+    worker.onmessage = (e: MessageEvent<NamesResponse>) => resolve(e.data);
+    worker.onerror = (e) => reject(new Error(e.message || WORKER_STALE));
+    const copy = text.slice().buffer;
+    worker.postMessage({ text: copy, ...request } satisfies NamesRequest, [copy]);
+  }).finally(() => worker.terminate());
+}
+
+/** 给候选词分类。batchSize 是一次最多几题，null 表示没有 AI，改用分词词典去掉普通词。 */
+export async function classify(candidates: NameCandidate[], batchSize: number | null): Promise<BookPeople["words"]> {
+  if (batchSize === null) return Object.fromEntries(candidates.filter((c) => !c.known).slice(0, WITHOUT_AI).map((c) => [c.word, "unknown"]));
+  const batches = [];
+  for (let i = 0; i < candidates.length; i += batchSize) batches.push(candidates.slice(i, i + batchSize));
+  return Object.assign({}, ...(await Promise.all(batches.map(classifyNames))));
+}
+
+/** 名单里的每个人：主名在前，后面是并进来的别名。 */
+export function groupPeople({ words, added, removed, merged }: BookPeople): string[][] {
+  const found = Object.entries(words).flatMap(([word, kind]) => (kind === "person" || kind === "unknown" ? [word] : []));
+  return [...new Set([...found, ...added])].filter((w) => !removed.includes(w) && !Object.hasOwn(merged, w)).map((w) => [w, ...Object.keys(merged).filter((alias) => merged[alias] === w)]);
+}
+
+/** 加一个名字；移除过或并进别人的，恢复成单独一行。 */
+export function addName(people: BookPeople, word: string): BookPeople {
+  const { [word]: _, ...merged } = people.merged;
+  return { ...people, added: [...people.added.filter((w) => w !== word), word], removed: people.removed.filter((w) => w !== word), merged };
+}
+
+export const removeName = (people: BookPeople, word: string): BookPeople => ({
+  ...people,
+  added: people.added.filter((w) => w !== word),
+  removed: [...people.removed.filter((w) => w !== word), word],
+});
+
+/** 把 word 并入 main，连同已经并进 word 的别名。 */
+export const mergeName = (people: BookPeople, word: string, main: string): BookPeople => ({
+  ...people,
+  merged: { ...Object.fromEntries(Object.entries(people.merged).map(([alias, to]) => [alias, to === word ? main : to])), [word]: main },
+});
+
+export interface Person {
+  name: string;
+  /** 全部名字，主名在前。 */
+  words: string[];
+  counts: number[];
+  total: number;
+  /** 首次出场与出现最多的章节。 */
+  first: number;
+  peak: number;
+}
+
+/** 前 end 章里出现过的人，出现多的在前。 */
+export function rankPeople(groups: readonly string[][], counts: readonly number[][], end: number): Person[] {
+  return groups
+    .flatMap((words, i) => {
+      const own = counts[i]!.slice(0, end);
+      const first = own.findIndex((n) => n > 0);
+      if (first < 0) return [];
+      return [{ name: words[0]!, words, counts: own, total: own.reduce((a, b) => a + b, 0), first, peak: own.indexOf(Math.max(...own)) }];
+    })
+    .sort((a, b) => b.total - a.total);
+}
+
+/** 把章节合成最多 n 段来画柱子；peak 是这一段里出现最多的一章。 */
+export function binCounts(counts: readonly number[], n: number) {
+  const bins = Math.min(n, counts.length);
+  return Array.from({ length: bins }, (_, i) => {
+    const from = Math.floor((i * counts.length) / bins);
+    const to = Math.floor(((i + 1) * counts.length) / bins);
+    let sum = 0;
+    let peak = from;
+    for (let k = from; k < to; k++) {
+      sum += counts[k]!;
+      if (counts[k]! > counts[peak]!) peak = k;
+    }
+    return { from, to, avg: sum / (to - from), peak };
+  });
+}
