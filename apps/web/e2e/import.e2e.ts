@@ -3296,6 +3296,11 @@ test("the people page finds names, tracks them by chapter and opens the marked c
     await page.goBack();
     await expect(name("洛维安")).toHaveAttribute("aria-expanded", "true");
     await expect(page.getByRole("slider", { name: "洛维安的出场位置" })).toHaveAttribute("aria-valuetext", "第2章 标题，0 次");
+    // 带着展开的行打开后再离开，也不能出错。
+    await row("洛维安").getByRole("link", { name: "第21章 标题" }).first().click();
+    await expect(mark).toHaveText("洛维安");
+    await page.goBack();
+    await expect(name("洛维安")).toHaveAttribute("aria-expanded", "true");
   });
 
   const more = async (n: string) => page.getByRole("button", { name: `${n}的更多操作` }).click();

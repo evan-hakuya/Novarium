@@ -362,7 +362,10 @@ function Tracks({
   const shown = people.filter((p, i) => search.all || i < SHOWN || p === active);
   // 看完章节返回时，回到刚才展开的那一行。
   const activeRow = useRef<HTMLLIElement>(null);
-  useEffect(() => activeRow.current?.scrollIntoView({ block: "center" }), []);
+  // 要用花括号：新版浏览器的 scrollIntoView 返回 Promise，直接返回会被 React 当成清理函数，离开页面时报错。
+  useEffect(() => {
+    activeRow.current?.scrollIntoView({ block: "center" });
+  }, []);
   const row = "grid grid-cols-[5.5rem_1fr_2.25rem] items-center gap-x-2 sm:grid-cols-[7rem_1fr_4rem_2.25rem] sm:gap-x-3";
   return (
     <div className="flex flex-col gap-3">
