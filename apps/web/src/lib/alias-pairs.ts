@@ -38,7 +38,7 @@ const cut = (text: string, from: number, to: number) => text.slice(Math.max(0, f
 interface Found extends AliasPair {
   near: number;
   links: number;
-  /** 称号、昵称比零星的线索更可能是别称，排在前面。 */
+  /** 称号、昵称和有说明的，比只是紧挨着的更可能是别称，排在前面。 */
   strong: boolean;
 }
 
@@ -114,7 +114,7 @@ export function findAliasPairs(chapters: readonly string[], people: readonly (re
     const [best, ...others] = [...people.values()].sort((a, b) => b.count - a.count);
     if (best!.count >= MIN_TITLE && !others.some((o) => o.count >= MIN_SHARED)) wanted.push({ a: title, b: best!.name, quotes: best!.quotes, near: best!.count, links: 0, strong: true, row: [] });
   }
-  const score = (p: Found) => (p.strong ? 1e6 : 0) + p.near * 2 + p.links * 3;
+  const score = (p: Found) => (p.strong || p.links > 0 ? 1e6 : 0) + p.near * 2 + p.links * 3;
   const chosen = [...pairs.values(), ...wanted].filter((p) => p.quotes.length > 0).sort((x, y) => score(y) - score(x)).slice(0, limit);
 
   const rows = new Map(chosen.flatMap((p) => (p.row ? [[p.a, p.row] as const] : [])));

@@ -47,6 +47,8 @@ export interface Alias {
   found?: Pick<FoundAlias, "a" | "b" | "quote">;
   /** 规则已经认出和 person 是同一个人的，一起合并。 */
   together?: Alias[];
+  /** 原文说的是这个叫法，不是这一组的角色：它不合并时，也不能合并 person。 */
+  via?: Alias["person"];
 }
 
 /** 一个角色，和可能也是这个人的叫法。 */
@@ -103,38 +105,46 @@ export function suggestGroups(listed: Person[], { joined = {}, ranks = {}, found
 /** 加上 AI 找到的。规则的分组不动，AI 说的是「规则认出的整体」：格雷和洛维安连写成全名时，「洛维安是旅人」连同格雷一起算。 */
 function withFound(groups: Map<Person, Alias[]>, listed: Person[], found: FoundAlias[], known: Set<string>, isApart: Apart, end: number): Map<Person, Alias[]> {
   const rowOf = (word: string) => listed.find((p) => p.words.includes(word));
-  const parent = new Map<string, { to: Person; alias: Alias }>();
+  const parent = new Map<string, { to: Person; direct: Person; alias: Alias }>();
   /** 每个整体里的所有叫法。 */
   const members = new Map<string, Alias["person"][]>();
   const membersOf = (p: Alias["person"]) => members.get(p.main) ?? [p, ...(groups.get(p as Person) ?? []).map((a) => a.person)];
+  /** 规则认出的整体的主名。 */
+  const unitOf = (p: Person) => [...groups].find(([, aliases]) => aliases.some((a) => a.person === p))?.[0] ?? p;
   const rootOf = (p: Person): Person => {
-    const to = parent.get(p.main)?.to ?? [...groups].find(([, aliases]) => aliases.some((a) => a.person === p))?.[0];
-    return to ? rootOf(to) : p;
+    const unit = unitOf(p);
+    const to = parent.get(unit.main)?.to;
+    return to ? rootOf(to) : unit;
   };
-  for (const { a, b, quote, row } of found) {
+  const totalOf = (f: FoundAlias) => Math.max(0, ...[rowOf(f.a), rowOf(f.b)].map((p) => (p ? unitOf(p).total : 0)));
+  // 名单外的叫法，规则已经列出的不再列。
+  const ruled = new Set([...groups.values()].flat().map((a) => a.person.main));
+  // 先连出现多的，少绕一个中间的叫法。
+  for (const { a, b, quote, row } of [...found].sort((x, y) => totalOf(y) - totalOf(x))) {
     const [rowA, rowB] = [rowOf(a), rowOf(b)];
     if (!rowB) continue;
     let from: Alias["person"];
     let to = rootOf(rowB);
+    let direct = unitOf(rowB);
     if (rowA) {
       from = rootOf(rowA);
       if (from === to) continue;
       // 并进出现多的那个。
-      if (from.total > to.total) [from, to] = [to, from as Person];
+      if (from.total > to.total) [from, to, direct] = [to, from as Person, unitOf(rowA)];
     } else {
       // 名单里有、但还没读到或移除过的，不提示。
-      if (!row || known.has(a) || parent.has(a)) continue;
+      if (!row || known.has(a) || ruled.has(a) || parent.has(a)) continue;
       from = { main: a, name: a, words: [a], total: countUntil(row, end) };
     }
     if (membersOf(from).some((x) => membersOf(to).some((y) => isApart(x, y)))) continue;
     members.set(to.main, [...membersOf(to), ...membersOf(from)]);
     const together = groups.get(from as Person);
-    parent.set(from.main, { to, alias: { person: from, reason: "", found: { a, b, quote }, ...(together && { together }), ...(!rowA && { unlisted: true as const }) } });
+    parent.set(from.main, { to, direct, alias: { person: from, reason: "", found: { a, b, quote }, ...(together && { together }), ...(!rowA && { unlisted: true as const }) } });
   }
   const all = new Map(groups);
-  for (const { to, alias } of parent.values()) {
+  for (const { to, direct, alias } of parent.values()) {
     const root = rootOf(to);
-    all.set(root, [...(all.get(root) ?? []), alias]);
+    all.set(root, [...(all.get(root) ?? []), root === direct ? alias : { ...alias, via: direct }]);
   }
   return all;
 }

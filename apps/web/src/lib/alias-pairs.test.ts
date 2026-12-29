@@ -48,6 +48,14 @@ describe("挑出可能是同一个人的配对", () => {
     expect(brief(["“队长”沈砚秋。".repeat(30) + "“队长”林晚。".repeat(3)], PEOPLE)).toEqual([]);
   });
 
+  it("有说明的不会被昵称配对挤掉", () => {
+    const family = [..."东南西北"].map((c) => [`林${c}`]);
+    const chapters = ["洛维安就是沈砚秋。".repeat(3), "林先生。林老师。林东、林南、林西、林北。"];
+    const pairs = brief(chapters, [...family, ["林先生"], ["林老师"], ["洛维安"], ["沈砚秋"]], 3);
+    expect(pairs).toHaveLength(3);
+    expect(pairs).toContain("洛维安=沈砚秋");
+  });
+
   it("只取最像的几对；例句不超过服务端的上限", () => {
     const chapters = [`${"“夜莺”沈砚秋。".repeat(20)}洛维安就是林晚。`];
     expect(brief(chapters, PEOPLE)).toEqual(["夜莺=沈砚秋", "洛维安=林晚"]);

@@ -235,6 +235,18 @@ describe("AI 找到的别称", () => {
     expect(brief(withAi([link("格雷", "沈砚秋"), link("林晚", "格雷"), link("林晚", "沈砚秋")]))).toEqual(["格雷→沈砚秋", "林晚→沈砚秋"]);
   });
 
+  it("原文说的是中间那个叫法时记下它；能直接连上的不绕", () => {
+    const via = (found: FoundAlias[]) => withAi(found).flatMap((g) => g.aliases.map((a) => [a.person.name, a.via?.name]));
+    expect(via([link("林晚", "格雷"), link("格雷", "沈砚秋")])).toEqual([["格雷", undefined], ["林晚", "格雷"]]);
+    expect(via([link("林晚", "格雷"), link("格雷", "沈砚秋"), link("林晚", "沈砚秋")])).toEqual([["格雷", undefined], ["林晚", undefined]]);
+  });
+
+  it("规则已经列出的名单外叫法，AI 找到也不再列", () => {
+    const found = [link("沈九", "沈砚秋", { row: [0, 20] })];
+    const groups = suggestGroups([person("沈砚秋", 900), person("九哥", 50)], { ranks: { 沈九哥: [0, 9], 沈九: [0, 20] }, found }, NONE, 9);
+    expect(brief(groups)).toEqual(["九哥→沈砚秋", "沈九→沈砚秋"]);
+  });
+
   it("名单外的称号写明；合并、移除过的不再提示", () => {
     const title = link("夜莺", "沈砚秋", { row: [0, 5, 8, 20] });
     expect(withAi([title])[0]!.aliases[0]).toMatchObject({ person: { name: "夜莺", total: 25 }, unlisted: true });

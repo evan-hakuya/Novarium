@@ -43,7 +43,8 @@ function describe(error: unknown): string {
 export function PeoplePage() {
   const { bookId } = route.useParams();
   const detail = useQuery({ queryKey: ["books", bookId], queryFn: () => fetchBook(bookId) });
-  const people = useQuery({ queryKey: peopleQueryKey(bookId), queryFn: () => fetchPeople(bookId) });
+  // 不自动重取：次数和 AI 找到的别称可能还没存上，重取会换回旧的。名单保存时会核对，不怕别的页面改过。
+  const people = useQuery({ queryKey: peopleQueryKey(bookId), queryFn: () => fetchPeople(bookId), refetchOnWindowFocus: false, refetchOnReconnect: false });
   const failed = [detail, people].find((q) => q.isError);
   return (
     <div className="flex flex-col gap-4">
@@ -91,15 +92,20 @@ function People({ data: { book, version, chapters, reading }, people, counts }: 
     const counts = queryClient.getQueryData<PeopleData>(peopleQueryKey(book.id))?.counts;
     return counts?.versionId === version.id ? counts : null;
   };
-  const storing = useRef(Promise.resolve());
+  const storing = useRef(Promise.resolve(true));
+  /** 返回有没有存上。 */
   const storeCounts = (part: Partial<Omit<PeopleCounts, "versionId">>) => {
     const counts = { versionId: version.id, rows: {}, ...storedCounts(), ...part };
     queryClient.setQueryData<PeopleData>(peopleQueryKey(book.id), (old) => old && { ...old, counts });
     // 一个一个存，先发的不会盖掉后发的。没存上只是下次再数一遍，不打扰所有者。
     storing.current = storing.current.then(() => savePeopleCounts(book.id, counts)).then(
-      () => {},
-      (error: unknown) => console.warn("角色次数没有存上", error),
+      () => true,
+      (error: unknown) => {
+        console.warn("角色次数没有存上", error);
+        return false;
+      },
     );
+    return storing.current;
   };
 
   const groups = useMemo(() => people && groupPeople(people), [people]);
@@ -276,8 +282,11 @@ function People({ data: { book, version, chapters, reading }, people, counts }: 
       const same = [];
       for (let i = 0; i < pairs.length; i += lines!.batchSize) same.push(...(await confirmAliases(pairs.slice(i, i + lines!.batchSize))));
       const found = same.map(({ a, b, quotes: [first], row }) => ({ a, b, quote: first!.text, order: first!.order, ...(row && { row }) }));
-      storeCounts({ found });
-      return suggestGroups(ranked!, { ...joined.data, found }, people!, end).flatMap((g) => g.aliases.filter((a) => a.found)).length;
+      await queryClient.cancelQueries({ queryKey: peopleQueryKey(book.id) });
+      const saved = await storeCounts({ found });
+      const count = suggestGroups(ranked!, { ...joined.data, found }, people!, end).flatMap((g) => g.aliases.filter((a) => a.found)).length;
+      const where = end < chapters.length ? "读到的部分里，" : "";
+      return { count, text: `${where}${count > 0 ? `AI 找到 ${count} 个可能的别称，请在下面核对。` : "AI 没有找到新的别称。"}${saved ? "" : "结果没有存上，离开后要重新查找。"}` };
     },
     onMutate: () => {
       setMessage("");
@@ -285,9 +294,8 @@ function People({ data: { book, version, chapters, reading }, people, counts }: 
       add.reset();
       again.reset();
     },
-    onSuccess: (count) => {
-      const where = end < chapters.length ? "读到的部分里，" : "";
-      setMessage(count > 0 ? `${where}AI 找到 ${count} 个可能的别称，请在下面核对。` : `${where}AI 没有找到新的别称。`);
+    onSuccess: ({ count, text }) => {
+      setMessage(text);
       if (count > 0) setShowHints(true);
     },
     onError: () => setMessage(""),

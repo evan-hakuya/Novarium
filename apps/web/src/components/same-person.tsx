@@ -88,20 +88,24 @@ function GroupRow({ group, disabled, isTaken, onMerge, onApart }: Props & { grou
   const [flipped, setFlipped] = useState<string[]>([]);
   const [first] = aliases;
   const many = aliases.length > 1;
-  const isOff = (a: Alias) => many && flipped.includes(a.person.main) !== !!a.found;
+  /** 要先勾选的那个叫法：原文说的是它。 */
+  const blocker = (a: Alias): Alias | undefined => aliases.find((x) => x.person.main === a.via?.main && isOff(x));
+  const isOff = (a: Alias): boolean => many && (flipped.includes(a.person.main) !== !!a.found || !!blocker(a));
   const chosen = aliases.filter((a) => !isOff(a));
   const byRules = aliases.filter((a) => !a.found);
   const byAi = aliases.filter((a) => a.found);
   const reasons = [...new Set(byRules.map((a) => a.reason))];
   const box = (a: Alias) => {
     const { main, name, total } = a.person;
+    const first = blocker(a);
     return (
       <label key={main} className={cn("flex w-fit cursor-pointer flex-wrap items-center gap-x-2 rounded-lg border px-2.5 py-1 has-focus-visible:ring-2 has-focus-visible:ring-ring pointer-coarse:min-h-11", isOff(a) && "border-dashed")}>
-        <Checkbox checked={!isOff(a)} onCheckedChange={() => setFlipped(flipped.includes(main) ? flipped.filter((m) => m !== main) : [...flipped, main])} />
+        <Checkbox checked={!isOff(a)} disabled={!!first} onCheckedChange={() => setFlipped(flipped.includes(main) ? flipped.filter((m) => m !== main) : [...flipped, main])} />
         <span className={cn("transition-opacity", isOff(a) && !a.found && "opacity-50")}>{name}</span>
         <Count n={total} />
         <Together alias={a} />
         {a.unlisted && <Unlisted />}
+        {first && <span className="text-xs text-muted-foreground">先勾选「{first.person.name}」</span>}
       </label>
     );
   };

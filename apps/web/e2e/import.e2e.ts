@@ -3458,6 +3458,27 @@ test("AI finds other names of a character, quotes the text and leaves merging to
   await expect(row("沈砚秋")).toContainText("3 个别称");
   await expect(hint).toHaveCount(0);
   expect(calls).toBe(3);
+
+  // 原文说的是「旅人就是林晚」：林晚没勾选时，不能把旅人合并进沈砚秋。
+  const { people: old, counts } = await (await page.request.get(url)).json();
+  const fresh = { words: old.words, added: [], removed: [], merged: {} };
+  await page.request.put(url, { data: { people: fresh, base: old } });
+  const chain = [["旅人", "林晚"], ["林晚", "沈砚秋"]].map(([a, b]) => ({ a, b, quote: `${a}就是${b}`, order: 0 }));
+  await page.request.put(`${url}/counts`, { data: { ...counts, found: chain } });
+  await page.reload();
+  await hint.getByRole("button", { name: /可能还有别的叫法/ }).click();
+  await expect(ai.getByRole("checkbox", { name: "旅人" })).toBeDisabled();
+  await expect(ai).toContainText("先勾选「林晚」");
+  await ai.getByRole("checkbox", { name: "林晚" }).first().check();
+  await ai.getByRole("checkbox", { name: "旅人" }).check();
+  await expect(group.getByRole("button", { name: "合并 2 个" })).toBeEnabled();
+  await ai.getByRole("checkbox", { name: "林晚" }).uncheck();
+  await expect(group.getByRole("button", { name: "合并 0 个" })).toBeDisabled();
+
+  // 没存上时说明。
+  await page.route(`**${url}/counts`, (route) => route.fulfill({ status: 500, json: {} }));
+  await button.click();
+  await expect(page.getByRole("status")).toContainText("结果没有存上，离开后要重新查找。");
   await page.request.delete(`/api/admin/tokens/${created.token.id}`);
   await page.request.delete(`/api/admin/books/${id}`);
 });
