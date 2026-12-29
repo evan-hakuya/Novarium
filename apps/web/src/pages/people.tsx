@@ -139,7 +139,9 @@ function People({ data: { book, version, chapters, reading }, people }: { data: 
 
   const readTo = reading?.status === "reading" ? Math.min(reading.order + 1, chapters.length) : null;
   const end = readTo !== null && !search.whole ? readTo : chapters.length;
-  const ranked = useMemo(() => counted.data && rankPeople(counted.data, end, people?.labels), [counted.data, end, people?.labels]);
+  // 统计完之前列出的还是改动前的行，显示名也用改动前的。
+  const labels = (counted.isPlaceholderData ? counted.data?.people : people)?.labels;
+  const ranked = useMemo(() => counted.data && rankPeople(counted.data, end, labels), [counted.data, end, labels]);
 
   const hints = useMemo(() => {
     if (!people || !ranked || joined.isPending) return [];
@@ -377,10 +379,11 @@ function People({ data: { book, version, chapters, reading }, people }: { data: 
               setSearch={setSearch}
               // 统计完之前列出的还是改动前的行，不能接着改。
               disabled={busy || counted.isPlaceholderData}
+              onRowGone={() => addButton.current?.focus()}
               onSplit={(p, word) => {
                 // 拆的是地址里记着的名字时换一个，展开的还是原来这一行。
                 if (search.name === word) setSearch({ name: p.words.find((w) => w !== word) });
-                save.mutate({ next: splitName(people, p, word), done: `已把「${word}」从「${p.name}」拆出来，不再提示合并。${p.words.length === 1 ? `读到「${p.name}」的其他名字后，再列出这一行。` : ""}` });
+                save.mutate({ next: splitName(people, p, word), done: `已把「${word}」从「${p.name}」拆出来，不再提示合并。${p.words.length === 1 ? "其余的名字读到后再列出。" : ""}` });
               }}
               menu={(p) => (
                 <PersonMenu
@@ -486,6 +489,7 @@ function Tracks({
   search,
   setSearch,
   disabled,
+  onRowGone,
   onSplit,
   menu,
 }: {
@@ -496,6 +500,8 @@ function Tracks({
   search: PeopleSearch;
   setSearch: (next: PeopleSearch) => void;
   disabled: boolean;
+  /** 拆完后，展开的那一行不在了。 */
+  onRowGone: () => void;
   onSplit: (p: Person, word: string) => void;
   menu: (p: Person) => ReactNode;
 }) {
@@ -514,7 +520,10 @@ function Tracks({
   const splitFrom = useRef<HTMLElement | null>(null);
   useEffect(() => {
     if (disabled || !splitFrom.current) return;
-    if ([splitFrom.current, document.body].includes(document.activeElement as HTMLElement)) activeRow.current?.querySelector("button")?.focus({ preventScroll: true });
+    if ([splitFrom.current, document.body].includes(document.activeElement as HTMLElement)) {
+      if (activeRow.current) activeRow.current.querySelector("button")?.focus({ preventScroll: true });
+      else onRowGone();
+    }
     splitFrom.current = null;
   }, [disabled]);
   const row = "grid grid-cols-[5.5rem_1fr_2.25rem] items-center gap-x-2 sm:grid-cols-[7rem_1fr_4rem_2.25rem] sm:gap-x-3";
