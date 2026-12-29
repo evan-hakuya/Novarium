@@ -6,6 +6,8 @@ import { WORKER_STALE } from "@/lib/process";
 
 /** 送给 AI 的候选词数。128 个会漏掉主要角色（实测见 docs/agents/workers-ai.md）。 */
 export const CANDIDATES = 256;
+/** 认出名字后，再补问的词数。 */
+export const MORE_CANDIDATES = 128;
 /** 没有 AI 时直接采用的词数：越靠后混进的普通词越多。 */
 const WITHOUT_AI = 40;
 

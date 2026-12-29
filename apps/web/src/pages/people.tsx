@@ -14,7 +14,7 @@ import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Segmented } from "@/components/ui/segmented";
 import { DOTS } from "@/lib/names";
-import { addName, allNames, binCounts, bodyRanges, CANDIDATES, classify, countPeople, groupPeople, mergeAs, mergeName, rankPeople, removeName, scanNames, splitName, type Person } from "@/lib/people";
+import { addName, allNames, binCounts, bodyRanges, CANDIDATES, classify, countPeople, groupPeople, MORE_CANDIDATES, mergeAs, mergeName, rankPeople, removeName, scanNames, splitName, type Person } from "@/lib/people";
 import { WORKER_STALE } from "@/lib/process";
 import { relate, RELATED } from "@/lib/relations";
 import { keepApart, suggestGroups, unsettled, type Alias } from "@/lib/same-person";
@@ -86,7 +86,7 @@ function People({ data: { book, version, chapters, reading }, people, counts }: 
     queryFn: ({ signal }: { signal: AbortSignal }) => fetchVersionText(book.id, version.id, signal),
     staleTime: Infinity,
   };
-  const scan = async (request: { limit?: number; people?: string[][]; joined?: string[]; near?: { people: string[][]; others: string[] }; aliases?: { people: string[][]; limit: number } }) => scanNames(await queryClient.fetchQuery(text), { chapters: bodyRanges(chapters), ...request });
+  const scan = async (request: { limit?: number; more?: { people: string[]; asked: string[]; limit: number }; people?: string[][]; joined?: string[]; near?: { people: string[][]; others: string[] }; aliases?: { people: string[][]; limit: number } }) => scanNames(await queryClient.fetchQuery(text), { chapters: bodyRanges(chapters), ...request });
 
   const storedCounts = () => {
     const counts = queryClient.getQueryData<PeopleData>(peopleQueryKey(book.id))?.counts;
@@ -255,9 +255,17 @@ function People({ data: { book, version, chapters, reading }, people, counts }: 
   /** 找出名字并存下，所有者改过的保留。返回有没有找到词。 */
   async function identify(): Promise<boolean> {
     const { candidates } = await scan({ limit: CANDIDATES });
-    const words = await classify(candidates, lines?.batchSize ?? null);
+    // 有 AI 时，bound 词和补充的词一起问。
+    const words = await classify(lines ? candidates.filter((c) => !c.bound) : candidates, lines?.batchSize ?? null);
     // 一个词都没有时不保存，换成更长的版本后还能再识别。
     if (Object.keys(words).length === 0) return false;
+    if (lines) {
+      const bound = candidates.filter((c) => c.bound);
+      // bound 词还没问，先当作名字：不然「沈清如」会带出「沈清如轻」。
+      const found = [...Object.keys(words).filter((w) => words[w] === "person"), ...bound.map((c) => c.word), ...(people?.added ?? [])];
+      const { more } = await scan({ more: { people: found, asked: candidates.map((c) => c.word), limit: MORE_CANDIDATES } });
+      Object.assign(words, await classify([...bound, ...more].slice(0, MORE_CANDIDATES), lines.batchSize));
+    }
     await store({ added: [], removed: [], merged: {}, ...people, words });
     return true;
   }
@@ -472,7 +480,7 @@ function Start({ ai, identify }: { ai: UseQueryResult<AiStatus>; identify: () =>
           <p>找出主要角色，看他们各在哪些章出场。</p>
           {ai.data && (
             <p className="text-xs text-muted-foreground">
-              {lines ? `最多把 ${CANDIDATES} 个词和例句发给 ${SERVICE_NAMES[lines.service]}。` : "没有开启 AI，只按规则找，可能混进几个普通词。"}
+              {lines ? `最多把 ${CANDIDATES + MORE_CANDIDATES} 个词和例句发给 ${SERVICE_NAMES[lines.service]}。` : "没有开启 AI，只按规则找，可能混进几个普通词。"}
             </p>
           )}
         </div>
