@@ -3726,7 +3726,7 @@ test("the people page finds names, tracks them by chapter and opens the marked c
     const asked: string[][] = [];
     await page.route("**/api/admin/ai/names", (route) => {
       const words = (route.request().postDataJSON() as { candidates: { word: string }[] }).candidates.map((c) => c.word);
-      if (asked.push(words) === 1) return route.fulfill({ status: 502, json: { error: "ai_unavailable", kind: "busy" } });
+      if ([1, 3].includes(asked.push(words))) return route.fulfill({ status: 502, json: { error: "ai_unavailable", kind: "busy" } });
       const kinds = { 沈砚秋: "person", 洛维安: "place", 林晚: "person" };
       return route.fulfill({ json: { kinds: Object.fromEntries(Object.entries(kinds).filter(([w]) => words.includes(w))) } });
     });
@@ -3734,14 +3734,19 @@ test("the people page finds names, tracks them by chapter and opens the marked c
     await expect(page.getByText("发给 Vercel AI Gateway", { exact: false })).toBeVisible();
     await page.getByRole("button", { name: "识别角色" }).click();
     await expect(page.getByRole("alert")).toHaveText("没有识别成功：AI 服务繁忙或限流。");
+    // 补问失败时也不存下半份名单。
+    await page.getByRole("button", { name: "重试" }).click();
+    await expect.poll(() => asked.length).toBe(3);
+    await expect(page.getByRole("alert")).toHaveText("没有识别成功：AI 服务繁忙或限流。");
+    await expect(name("沈砚秋")).toHaveCount(0);
     await page.getByRole("button", { name: "重试" }).click();
     await expect(name("沈砚秋")).toBeVisible();
     await expect(name("洛维安")).toHaveCount(0);
     // 只出现三次的配角是认出主要角色后补问的（#457）。
     await expect(row("林晚")).toContainText("3 次");
-    expect(asked).toHaveLength(3);
-    expect(asked[1]).not.toContain("林晚");
-    expect(asked[2]).toContain("林晚");
+    expect(asked).toHaveLength(5);
+    expect(asked[3]).not.toContain("林晚");
+    expect(asked[4]).toContain("林晚");
   });
 
   await page.request.delete(`/api/admin/books/${id}`);

@@ -262,7 +262,7 @@ function People({ data: { book, version, chapters, reading }, people, counts }: 
     if (lines) {
       const bound = candidates.filter((c) => c.bound);
       // bound 词还没问，先当作名字：不然「沈清如」会带出「沈清如轻」。
-      const found = [...Object.keys(words).filter((w) => words[w] === "person"), ...bound.map((c) => c.word)];
+      const found = [...Object.keys(words).filter((w) => words[w] === "person"), ...bound.map((c) => c.word), ...(people?.added ?? [])];
       const { more } = await scan({ more: { people: found, asked: candidates.map((c) => c.word), limit: MORE_CANDIDATES } });
       Object.assign(words, await classify([...bound, ...more].slice(0, MORE_CANDIDATES), lines.batchSize));
     }

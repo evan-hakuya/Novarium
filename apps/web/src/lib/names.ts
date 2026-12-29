@@ -24,7 +24,7 @@ const EXAMPLE_CHARS = 14;
 /** 「洛维安·格雷」中间的点；有的文稿写成句点。 */
 export const DOTS = "·•‧・.．";
 /** 名字后面常接的动作。 */
-export const ACTION = /^(?:(?:低声|轻声|沉声|冷声|微微|连忙|立刻|缓缓|轻轻)?(?:说|问|笑|答|喊|叹|道[：:，,。])|点了?点?头|摇了?摇?头|皱了?皱?眉|看着|看了|望着|沉默|愣了|抬起|转过|走到|站在|坐在)/;
+const ACTION = /^(?:(?:低声|轻声|沉声|冷声|微微|连忙|立刻|缓缓|轻轻)?(?:说|问|笑|答|喊|叹|道[：:，,。])|点了?点?头|摇了?摇?头|皱了?皱?眉|看着|看了|望着|沉默|愣了|抬起|转过|走到|站在|坐在)/;
 
 export const isHan = (code: number) => code >= 0x4e00 && code <= 0x9fff;
 
@@ -124,7 +124,8 @@ export function findNameCandidates(text: string, limit: number): NameCandidate[]
     for (let a = 0; a < f.word.length; a++) {
       for (let b = a + 2; b <= f.word.length; b++) {
         const part = b - a < f.word.length ? byWord.get(f.word.slice(a, b)) : undefined;
-        if (!part) continue;
+        // bound 词是另外加的，不动原来的词。
+        if (!part || f.bound !== part.bound) continue;
         // 大半次都出现在更长的词里：半截词。反过来，短的常见得多：长的是「看到洛维安」这样拼上去的。
         if (f.count > part.count * 0.6) dropped.add(part.word);
         else if (part.count > f.count * 4) dropped.add(f.word);

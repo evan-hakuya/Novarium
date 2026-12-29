@@ -39,6 +39,10 @@ describe("姓加已知的名", () => {
     expect(find(lines((l, r) => `${l}白林晚${r}`), ["林晚"])).toEqual([]);
   });
 
+  it("复姓也算", () => {
+    expect(find(lines((l, r) => `${l}上官砚秋${r}`), ["砚秋"])).toEqual(["上官砚秋"]);
+  });
+
   it("「于」多半是介词", () => {
     expect(find(lines((l, r) => `${l}于砚秋${r}`), ["砚秋"])).toEqual([]);
   });
@@ -47,7 +51,7 @@ describe("姓加已知的名", () => {
 describe("补上总跟着的字", () => {
   it("切在半中间的补完整，让 AI 看得出是不是名字", () => {
     expect(find(lines((l, r) => `${l}明白砚秋${r}`), ["砚秋"])).toEqual(["明白砚秋"]);
-    expect(find(lines((l, r) => `${l}上官砚秋${r}`), ["官砚秋"])).toEqual([]);
+    expect(find(lines((l, r) => `${l}司马砚秋${r}`), ["砚秋"])).toEqual(["司马砚秋"]);
     expect(find(lines((l, r) => `${l}艾尔温格雷${r}`), ["格雷", "艾尔温"])).toEqual(["艾尔温格雷"]);
   });
 
@@ -58,6 +62,11 @@ describe("补上总跟着的字", () => {
   });
 
   it("后面总接动作时在那里断开", () => {
-    expect(find(lines((_, r) => `“${r}。”林晚说道。`))).toEqual(["林晚"]);
+    for (const act of ["说道", "开口道", "无奈道", "淡淡道", "小声说", "耸耸肩"]) expect(find(lines((_, r) => `“${r}。”林晚${act}。`, 3))).toEqual(["林晚"]);
+  });
+
+  it("用「」的对话也认；一长串重复的字不会卡住", () => {
+    expect(find(lines((_, r) => `「${r}。」林晚说道。`))).toEqual(["林晚"]);
+    expect(find(`“好。”林晚${"微".repeat(200)}`)).toEqual([]);
   });
 });
