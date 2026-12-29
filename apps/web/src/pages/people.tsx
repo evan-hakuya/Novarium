@@ -7,13 +7,18 @@ import { aiFailureReason, aiStatusQueryKey, fetchAiStatus, type AiStatus } from 
 import { fetchVersionText } from "@/api/backup";
 import { ApiError, describeError, fetchBook, type BookDetail } from "@/api/books";
 import { fetchPeople, peopleQueryKey, savePeople, savePeopleCounts, type BookPeople, type PeopleCounts, type PeopleData } from "@/api/people";
+import { ChapterLink, shortVolume } from "@/components/chapter-link";
+import { RelationGraph, type RelationSearch } from "@/components/relation-graph";
 import { SamePerson } from "@/components/same-person";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
+import { Segmented } from "@/components/ui/segmented";
 import { DOTS } from "@/lib/names";
 import { addName, allNames, binCounts, bodyRanges, CANDIDATES, classify, countPeople, groupPeople, mergeAs, mergeName, rankPeople, removeName, scanNames, type Person } from "@/lib/people";
 import { WORKER_STALE } from "@/lib/process";
+import { relate, RELATED } from "@/lib/relations";
 import { keepApart, suggestPairs } from "@/lib/same-person";
+import { useWidth } from "@/lib/use-width";
 import { cn } from "@/lib/utils";
 
 const route = getRouteApi("/owner/books/$bookId/people");
@@ -24,8 +29,6 @@ const SERVICE_NAMES = { vercel: "Vercel AI Gateway", "workers-ai": "Cloudflare W
 type Chapters = BookDetail["chapters"];
 
 const num = (n: number) => n.toLocaleString("zh-CN");
-/** 「第一卷 初雪」只留「初雪」，窄处放得下。 */
-const shortVolume = (volume: string) => volume.replace(/^第.{1,4}[部卷]\s+/, "");
 
 function describe(error: unknown): string {
   if (error instanceof ApiError && error.code.startsWith("ai_")) return `${aiFailureReason(error)}。`;
@@ -79,7 +82,7 @@ function People({ data: { book, version, chapters, reading }, people }: { data: 
     queryFn: ({ signal }: { signal: AbortSignal }) => fetchVersionText(book.id, version.id, signal),
     staleTime: Infinity,
   };
-  const scan = async (request: { limit?: number; people?: string[][]; joined?: string[] }) => scanNames(await queryClient.fetchQuery(text), { chapters: bodyRanges(chapters), ...request });
+  const scan = async (request: { limit?: number; people?: string[][]; joined?: string[]; near?: { people: string[][]; others: string[] } }) => scanNames(await queryClient.fetchQuery(text), { chapters: bodyRanges(chapters), ...request });
 
   const storedCounts = () => {
     const counts = queryClient.getQueryData<PeopleData>(peopleQueryKey(book.id))?.counts;
@@ -137,6 +140,36 @@ function People({ data: { book, version, chapters, reading }, people }: { data: 
     const listed = ranked.filter((p) => !people.removed.includes(now(p.main)));
     return suggestPairs(listed, joined.data ?? {}, people.apart, end).filter(({ from, to }) => now(from.main) !== now(to.main));
   }, [people, ranked, joined.isPending, joined.data, end]);
+
+  // 关系只数出现最多的这些人：读到的部分和全书各取一次，切换「显示全书」不用重数。
+  const graph = search.view === "relations";
+  const related = useMemo(() => {
+    if (!counted.data) return [];
+    const mains = new Set([end, chapters.length].flatMap((n) => rankPeople(counted.data, n).slice(0, RELATED)).map((p) => p.main));
+    return counted.data.groups.filter(([main]) => mains.has(main!));
+  }, [counted.data, end, chapters.length]);
+  const near = useQuery({
+    queryKey: ["near-names", version.id, related],
+    queryFn: async () => {
+      const saved = storedCounts()?.near;
+      const keys = related.map((words) => words.join("\n"));
+      if (saved && keys.every((key) => saved.people.includes(key))) return saved;
+      const words = new Set(related.flat());
+      const { near: rows } = await scan({ near: { people: related, others: [...allNames(people!), ...counted.data!.groups.flat()].filter((w) => !words.has(w)) } });
+      const near = { people: keys, rows };
+      storeCounts({ near });
+      return near;
+    },
+    // 改名单后，等次数统计完再数，不为中间状态白数一次。
+    enabled: graph && related.length > 0 && !counted.isPlaceholderData,
+    staleTime: Infinity,
+    placeholderData: keepPreviousData,
+  });
+  const cast = useMemo(() => {
+    const mains = new Set(near.data?.people.map((key) => key.split("\n")[0]));
+    return (ranked ?? []).filter((p) => mains.has(p.main)).slice(0, RELATED);
+  }, [ranked, near.data]);
+  const relations = useMemo(() => (near.data ? relate(cast, near.data, end) : []), [cast, near.data, end]);
 
   const [message, setMessage] = useState("");
   const [adding, setAdding] = useState(false);
@@ -289,27 +322,48 @@ function People({ data: { book, version, chapters, reading }, people }: { data: 
             }}
             onApart={(pair) => settle(keepApart(people, pair), `已记下「${pair.from.name}」和「${pair.to.name}」不是同一个人，不再提示。`)}
           />
-          <Tracks
-            bookId={book.id}
-            people={ranked}
-            chapters={chapters}
-            end={end}
-            search={search}
-            setSearch={setSearch}
-            menu={(p) => (
-              <PersonMenu
-                name={p.name}
-                others={ranked.filter((x) => x !== p)}
-                // 统计完之前列出的还是改动前的行，不能接着改。
-                disabled={busy || counted.isPlaceholderData}
-                onMerge={(to) => {
-                  const next = mergeName(people, p.main, to.main);
-                  edit(next, `已把「${p.name}」并入「${to.name}」。${howToSplit(next, [p.name, ...p.words])}`);
-                }}
-                onRemove={() => edit(removeName(people, p.main), `已移除「${p.name}」。`)}
-              />
-            )}
-          />
+          <div>
+            <Segmented
+              label="看法"
+              value={graph ? "relations" : "tracks"}
+              onChange={(view) => setSearch({ view: view === "relations" ? view : undefined })}
+              options={[
+                { value: "tracks", label: "出场" },
+                { value: "relations", label: "关系" },
+              ]}
+            />
+          </div>
+          {graph ? (
+            near.data ? (
+              <RelationGraph bookId={book.id} people={cast} relations={relations} chapters={chapters} search={search} setSearch={setSearch} />
+            ) : near.isError ? (
+              <Failure error={near.error} busy={near.isFetching} onRetry={() => void near.refetch()} />
+            ) : (
+              <Loading>正在统计…</Loading>
+            )
+          ) : (
+            <Tracks
+              bookId={book.id}
+              people={ranked}
+              chapters={chapters}
+              end={end}
+              search={search}
+              setSearch={setSearch}
+              menu={(p) => (
+                <PersonMenu
+                  name={p.name}
+                  others={ranked.filter((x) => x !== p)}
+                  // 统计完之前列出的还是改动前的行，不能接着改。
+                  disabled={busy || counted.isPlaceholderData}
+                  onMerge={(to) => {
+                    const next = mergeName(people, p.main, to.main);
+                    edit(next, `已把「${p.name}」并入「${to.name}」。${howToSplit(next, [p.name, ...p.words])}`);
+                  }}
+                  onRemove={() => edit(removeName(people, p.main), `已移除「${p.name}」。`)}
+                />
+              )}
+            />
+          )}
         </>
       )}
     </>
@@ -385,18 +439,13 @@ function PersonMenu({ name, others, disabled, onMerge, onRemove }: { name: strin
   );
 }
 
-function useWidth() {
-  const ref = useRef<HTMLDivElement>(null);
-  const [width, setWidth] = useState(600);
-  useEffect(() => {
-    const observer = new ResizeObserver(([entry]) => setWidth(entry!.contentRect.width));
-    observer.observe(ref.current!);
-    return () => observer.disconnect();
-  }, []);
-  return [ref, width] as const;
+/** 地址里的状态：看完章节返回时还在。 */
+export interface PeopleSearch extends RelationSearch {
+  view?: "relations";
+  at?: number;
+  all?: true;
+  whole?: true;
 }
-
-type Search = { name?: string; at?: number; all?: true; whole?: true };
 
 /** 全员一览：每人一行小柱图，柱高只和同一行比。 */
 function Tracks({
@@ -412,11 +461,11 @@ function Tracks({
   people: Person[];
   chapters: Chapters;
   end: number;
-  search: Search;
-  setSearch: (next: Search) => void;
+  search: PeopleSearch;
+  setSearch: (next: PeopleSearch) => void;
   menu: (p: Person) => ReactNode;
 }) {
-  const [ref, width] = useWidth();
+  const [ref, width] = useWidth(600);
   // 地址里记真名：显示名可能和另一个人的名字相同。
   const active = people.find((p) => search.name !== undefined && p.words.includes(search.name));
   // 展开的行总是列出来：刚加上的名字可能排在很后面。
@@ -515,24 +564,12 @@ function Tracks({
 
 /** 展开的一行：先看清是哪一章，再决定去不去。 */
 function PersonDetail({ bookId, person, chapters, at }: { bookId: string; person: Person; chapters: Chapters; at: number | null }) {
-  const item = (label: string, order: number) => {
-    const { title, volume } = chapters[order]!;
-    return (
-      <p className="flex min-w-0 items-baseline gap-2">
-        <span className="shrink-0">{label}</span>
-        <Link
-          to="/books/$bookId"
-          params={{ bookId }}
-          search={{ chapter: order, mark: person.words }}
-          // 书页自己滚到章节那里，不让路由滚回页面顶部。
-          resetScroll={false}
-          className="max-w-full truncate rounded-sm text-foreground underline underline-offset-4 outline-none focus-visible:ring-2 focus-visible:ring-ring pointer-coarse:py-2"
-        >
-          {volume ? `${shortVolume(volume)} · ${title}` : title}
-        </Link>
-      </p>
-    );
-  };
+  const item = (label: string, order: number) => (
+    <p className="flex min-w-0 items-baseline gap-2">
+      <span className="shrink-0">{label}</span>
+      <ChapterLink bookId={bookId} chapters={chapters} order={order} mark={person.words} />
+    </p>
+  );
   return (
     <div aria-live="polite" className="grid gap-x-6 gap-y-1 rounded-lg bg-muted/60 px-3 py-2.5 text-sm text-muted-foreground sm:grid-cols-3">
       {item("首次出场", person.first)}

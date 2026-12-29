@@ -25,6 +25,7 @@ The reviewer reads this file during workflow step 8 (`docs/agents/workflow.md`).
 
 - **No browser-native dialogs.** Never call `window.alert`, `window.confirm`, or `window.prompt`. Show validation and action errors inline (with `role="alert"` when triggered by an action) and use the project's `Dialog` / `ConfirmDialog` for confirmations.
 - **Icons come from `lucide-react`.** Pick a lucide icon for any new icon, and do not use Unicode symbols or emoji (⚠, ⓘ, ←, ×) as icons. Decorative icons are `aria-hidden`; the button or link keeps a text name.
+- **An effect never returns a scroll call.** Write `useEffect(() => { el.scrollTo(…); })` with braces, also for `scrollBy` and `scrollIntoView`. Newer browsers return a Promise from them; React then calls it as the cleanup and the page goes blank.
 
 ## Tests
 

@@ -72,6 +72,10 @@ describe("角色名单", () => {
     expect(await put({ ...counts, joined })).toBe(200);
     expect(await (await send(app, "GET", `/books/${ID}/people`)).json()).toEqual({ people: null, counts: { ...counts, joined } });
     for (const bad of [null, { names: ["甲"] }, { names: [1], forms: {} }, { names: [], forms: { 甲: [1] } }]) expect(await put({ ...counts, joined: bad })).toBe(400);
+    const near = { people: ["甲\n阿甲", "乙"], rows: { "0": [0, 3], "0 1": [0, 3] } };
+    expect(await put({ ...counts, joined, near })).toBe(200);
+    expect(await (await send(app, "GET", `/books/${ID}/people`)).json()).toEqual({ people: null, counts: { ...counts, joined, near } });
+    for (const bad of [null, { people: ["甲"] }, { people: [1], rows: {} }, { people: [], rows: { "0": [1] } }]) expect(await put({ ...counts, near: bad })).toBe(400);
     for (const bad of [null, { versionId: "x", rows: {} }, { versionId: ID, rows: [] }, { versionId: ID, rows: { 甲: [1] } }, { versionId: ID, rows: { 甲: [0, -1] } }]) expect(await put(bad)).toBe(400);
     expect(await put({ versionId: ID, rows: { 甲: Array(800_000).fill(1) } })).toBe(413);
     app.deps.db.run(sql`drop table book_people_counts`);

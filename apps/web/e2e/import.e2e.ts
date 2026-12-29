@@ -3514,6 +3514,121 @@ test("the people page finds names, tracks them by chapter and opens the marked c
   await page.request.delete(`/api/admin/books/${id}`);
 });
 
+test("the relation graph shows who shares paragraphs, selects a character and highlights a pair (#449)", async ({ page }) => {
+  await login(page);
+  const { options } = await (await page.request.get("/api/admin/settings/process-options")).json();
+  // 沈砚秋和谁都同段；洛维安与顾南枝、陆青崖与白鹿各自常在一起。白鹿从第 11 章起才出现。
+  const bodies = Array.from({ length: 20 }, (_, i) =>
+    ["　　沈砚秋推开门，洛维安跟在后面。", "　　沈砚秋没说话。", "　　沈砚秋收起伞。", "　　洛维安看着顾南枝。", "　　洛维安和顾南枝走远了。", "　　沈砚秋等着陆青崖。", ...(i >= 10 ? ["　　陆青崖找到白鹿。", "　　白鹿和陆青崖都笑了。", "　　沈砚秋与白鹿告别。"] : [])].join("\n"),
+  );
+  const [id, versionId] = [crypto.randomUUID(), crypto.randomUUID()];
+  await page.request.put(`/api/admin/books/${id}/original`, { data: Buffer.from("原稿") });
+  await page.request.put(`/api/admin/books/${id}/versions/${versionId}/text`, { data: Buffer.from(bodies.join("")) });
+  let byteOffset = 0;
+  const chapters = bodies.map((body, order) => {
+    const byteLength = Buffer.byteLength(body);
+    byteOffset += byteLength;
+    return { order, title: `第${order + 1}章 标题`, number: order + 1, byteOffset: byteOffset - byteLength, byteLength };
+  });
+  expect((await page.request.post("/api/admin/books", { data: { id, versionId, title: "关系测试", originalName: "a.txt", options, chapters } })).status()).toBe(201);
+  const people = { words: Object.fromEntries(["沈砚秋", "洛维安", "顾南枝", "陆青崖", "白鹿"].map((n) => [n, "person"])), added: [], removed: [], merged: {} };
+  expect((await page.request.put(`/api/admin/books/${id}/people`, { data: { people, base: null } })).ok()).toBe(true);
+
+  const errors: string[] = [];
+  page.on("pageerror", (e) => errors.push(e.message));
+  let downloads = 0;
+  page.on("request", (r) => void (r.url().endsWith("/text") && downloads++));
+  const graph = page.getByRole("group", { name: "角色关系图" });
+  const dot = (n: string) => graph.getByRole("button", { name: n, exact: true });
+  const list = page.getByRole("region", { name: "关系列表" });
+  const pair = (n: string) => list.getByRole("button", { name: n });
+  const hot = graph.locator("path[data-hot]");
+  const lit = graph.locator("button[data-lit]");
+
+  await page.goto(`/books/${id}/people`);
+  await page.getByRole("button", { name: "关系", exact: true }).click();
+  await expect(graph.getByRole("button")).toHaveCount(5);
+  await expect(list).toContainText("5 对");
+  await expect(list.getByRole("listitem").first()).toContainText("洛维安 和 顾南枝");
+
+  await test.step("selecting characters switches the list; clicking again or 看全部 clears it", async () => {
+    await dot("洛维安").click();
+    await expect(list.getByRole("heading")).toContainText("和「洛维安」一起出现");
+    await expect(list.getByRole("listitem")).toHaveCount(2);
+    await dot("陆青崖").click();
+    await expect(dot("陆青崖")).toHaveAttribute("aria-pressed", "true");
+    await expect(list.getByRole("heading")).toContainText("和「陆青崖」一起出现");
+    await page.mouse.move(0, 0);
+    // 顾南枝和陆青崖从不同段。
+    await expect(lit).toHaveText(["沈砚秋", "陆青崖", "白鹿"]);
+    await dot("陆青崖").press("Enter");
+    await expect(list).toContainText("5 对");
+    await dot("洛维安").click();
+    await list.getByRole("button", { name: "看全部" }).click();
+    await expect(list).toContainText("5 对");
+  });
+
+  await test.step("pointing at, focusing or opening a row highlights only that pair", async () => {
+    await page.mouse.move(0, 0);
+    await expect(hot).toHaveCount(0);
+    await pair("陆青崖 和 白鹿").hover();
+    await expect(hot).toHaveCount(1);
+    await expect(lit).toHaveCount(2);
+    await page.mouse.move(0, 0);
+    await expect(hot).toHaveCount(0);
+    await pair("洛维安 和 顾南枝").focus();
+    await page.keyboard.press("Tab");
+    await expect(hot).toHaveCount(1);
+    await pair("陆青崖 和 白鹿").click();
+    await page.mouse.move(0, 0);
+    await expect(pair("陆青崖 和 白鹿")).toHaveAttribute("aria-expanded", "true");
+    await expect(hot).toHaveCount(1);
+    await expect(lit).toHaveCount(2);
+  });
+
+  await test.step("a chapter link marks a name; going back restores the view, the character and the pair", async () => {
+    await dot("白鹿").click();
+    await pair("陆青崖").click();
+    await list.getByRole("link", { name: "第11章 标题" }).first().click();
+    await expect(page.locator("article mark[data-highlight]")).toBeInViewport();
+    await page.goBack();
+    await expect(dot("白鹿")).toHaveAttribute("aria-pressed", "true");
+    await expect(pair("陆青崖")).toHaveAttribute("aria-expanded", "true");
+  });
+
+  await test.step("hiding the character that appears most", async () => {
+    await page.getByRole("checkbox", { name: "不看「沈砚秋」" }).click();
+    await expect(graph.getByRole("button")).toHaveCount(4);
+    await expect(list).toContainText("2 对");
+  });
+
+  await test.step("another visit does not download the text", async () => {
+    await expect.poll(async () => (await (await page.request.get(`/api/admin/books/${id}/people`)).json()).counts?.near?.people).toHaveLength(5);
+    downloads = 0;
+    await page.goto(`/books/${id}/people?view=relations`);
+    await expect(list).toContainText("5 对");
+    expect(downloads).toBe(0);
+  });
+
+  await test.step("a book being read shows only relations from the chapters read, on a phone too", async () => {
+    const created = await (await page.request.post("/api/admin/tokens", { data: { name: "关系测试" } })).json();
+    await page.request.post(`/api/source/books/${id}/progress`, { headers: JSON.parse(created.bookSource.header), data: { order: 9, title: "第10章 标题" } });
+    await page.setViewportSize({ width: 390, height: 844 });
+    await page.reload();
+    await expect(list).toContainText("3 对");
+    await expect(page.getByText("白鹿")).toHaveCount(0);
+    await dot("洛维安").click();
+    await expect(list.getByRole("listitem")).toHaveCount(2);
+    expect(await page.evaluate(() => document.documentElement.scrollWidth - innerWidth)).toBe(0);
+    await page.getByRole("button", { name: "显示全书" }).click();
+    await expect(dot("白鹿")).toBeVisible();
+    await page.request.delete(`/api/admin/tokens/${created.token.id}`);
+  });
+
+  expect(errors).toEqual([]);
+  await page.request.delete(`/api/admin/books/${id}`);
+});
+
 test("a token with the edit permission opens the edit page from a client without the password (#424)", async ({ page, browser, baseURL }) => {
   await login(page);
   const { options } = await (await page.request.get("/api/admin/settings/process-options")).json();

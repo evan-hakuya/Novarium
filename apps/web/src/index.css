@@ -82,6 +82,14 @@
     --sidebar-accent-foreground: oklch(0.205 0 0);
     --sidebar-border: oklch(0.922 0 0);
     --sidebar-ring: oklch(0.708 0 0);
+    /* 角色关系图：0 是出现最多的人，1～5 是小圈子，按人数从多到少（ADR 0018）。只有这张图用彩色。 */
+    --relation-0: #c65f57;
+    --relation-1: #d08a1f;
+    --relation-2: #8b62a8;
+    --relation-3: #3f78b0;
+    --relation-4: #4b8f68;
+    --relation-5: #97918a;
+    --relation-line: #a8a29a;
 }
 
 .dark {
@@ -117,6 +125,13 @@
     --sidebar-accent-foreground: oklch(0.985 0 0);
     --sidebar-border: oklch(1 0 0 / 10%);
     --sidebar-ring: oklch(0.556 0 0);
+    --relation-0: #e58a80;
+    --relation-1: #e8ae4f;
+    --relation-2: #bd98d8;
+    --relation-3: #7db2e4;
+    --relation-4: #82c49d;
+    --relation-5: #d6d1c8;
+    --relation-line: #7d7770;
 }
 
 /* 从阅读客户端打开编辑页时，落到的一段标黄 2.4 秒再淡出（#436）。 */

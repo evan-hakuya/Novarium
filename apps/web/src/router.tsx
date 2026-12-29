@@ -24,7 +24,7 @@ import { BookPage } from "./pages/book";
 import { BooksPage } from "./pages/books";
 import { ImportPage } from "./pages/import";
 import { LoginPage } from "./pages/login";
-import { PeoplePage } from "./pages/people";
+import { PeoplePage, type PeopleSearch } from "./pages/people";
 import { ReprocessPage } from "./pages/reprocess";
 import { SettingsPage } from "./pages/settings";
 import { StatsPage } from "./pages/stats";
@@ -181,8 +181,11 @@ const peopleRoute = createRoute({
   path: "/books/$bookId/people",
   component: PeoplePage,
   // 展开的行、选中的章节等放在地址里：看完章节返回时还在。name 用 JSON 解析，纯数字的名字会变成数字，要转回来。
-  validateSearch: (search: Record<string, unknown>): { name?: string; at?: number; all?: true; whole?: true } => ({
+  validateSearch: (search: Record<string, unknown>): PeopleSearch => ({
     name: search.name === undefined ? undefined : String(search.name),
+    view: search.view === "relations" ? "relations" : undefined,
+    pair: typeof search.pair === "string" ? search.pair : undefined,
+    rest: search.rest === true || undefined,
     at: order(search.at),
     all: search.all === true || undefined,
     whole: search.whole === true || undefined,
