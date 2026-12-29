@@ -15,7 +15,7 @@ beforeEach(async () => {
 const send = (app: App, method: string, path: string, body?: unknown) =>
   app.fetchApi(`/api/admin${path}`, { method, headers: { cookie, "content-type": "application/json" }, body: body === undefined ? undefined : JSON.stringify(body) });
 
-describe("人物名单", () => {
+describe("角色名单", () => {
   it("没有识别过时为 null；保存后读回，再存整体替换", async () => {
     const app = createTestApp();
     await addBook(app.deps, ID, "长路", "", [["第一章", "正文"]]);
@@ -24,7 +24,7 @@ describe("人物名单", () => {
     expect(await put(PEOPLE, null)).toBe(200);
     const next = { ...PEOPLE, added: [], apart: [["甲", "乙"]] };
     expect(await put(next, PEOPLE)).toBe(200);
-    // 别的页面还拿着旧名单，或还停在「识别人物」：不覆盖。
+    // 别的页面还拿着旧名单，或还停在「识别角色」：不覆盖。
     expect(await put(PEOPLE, PEOPLE)).toBe(409);
     expect(await put(PEOPLE, null)).toBe(409);
     expect(await (await send(app, "GET", `/books/${ID}/people`)).json()).toEqual({ people: next, counts: null });

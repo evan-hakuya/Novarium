@@ -128,7 +128,7 @@ export function ChapterBrowser({
     articleRef.current?.scrollTo({ top: 0 });
   }, [selected]);
 
-  // 打开页面就在某一章时（从人物页或阅读客户端来），列表也滚到这一章。只滚列表，不滚页面。
+  // 打开页面就在某一章时（从角色页或阅读客户端来），列表也滚到这一章。只滚列表，不滚页面。
   useEffect(() => {
     const list = listRef.current;
     const item = list?.querySelector(`[data-order="${shown.current.selected}"]`);

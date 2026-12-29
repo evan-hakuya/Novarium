@@ -4,8 +4,8 @@ import { addName, allNames, binCounts, bodyRanges, classify, countPeople, groupP
 
 const people: BookPeople = { words: { 甲: "person", 乙: "unknown", 长安: "place", 丙: "person" }, added: [], removed: [], merged: {} };
 
-describe("人物名单", () => {
-  it("只列人物；加入、移除与重新加入", () => {
+describe("角色名单", () => {
+  it("只列角色；加入、移除与重新加入", () => {
     expect(groupPeople(people)).toEqual([["甲"], ["乙"], ["丙"]]);
     expect(groupPeople(addName(people, "长安"))).toEqual([["甲"], ["乙"], ["丙"], ["长安"]]);
     const removed = removeName(addName(people, "丁"), "丁");

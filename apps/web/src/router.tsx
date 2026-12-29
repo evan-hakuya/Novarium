@@ -169,7 +169,7 @@ const bookRoute = createRoute({
   getParentRoute: () => ownerRoute,
   path: "/books/$bookId",
   component: BookPage,
-  // 从人物页来：打开 chapter 这一章，标出 mark 中最先出现的名字（ADR 0017）。
+  // 从角色页来：打开 chapter 这一章，标出 mark 中最先出现的名字（ADR 0017）。
   validateSearch: (search: Record<string, unknown>): { chapter?: number; mark?: string[] } => ({
     chapter: order(search.chapter),
     mark: Array.isArray(search.mark) && search.mark.length > 0 && search.mark.every((w) => typeof w === "string" && w) ? search.mark : undefined,

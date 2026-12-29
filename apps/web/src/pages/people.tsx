@@ -33,7 +33,7 @@ function describe(error: unknown): string {
   return describeError(error);
 }
 
-/** 人物页（ADR 0017）：一本书的人物各在哪些章出场。 */
+/** 角色页（ADR 0017）：一本书的角色各在哪些章出场。 */
 export function PeoplePage() {
   const { bookId } = route.useParams();
   const detail = useQuery({ queryKey: ["books", bookId], queryFn: () => fetchBook(bookId) });
@@ -57,7 +57,7 @@ export function PeoplePage() {
   );
 }
 
-const Title = ({ children }: { children?: ReactNode }) => <h1 className="font-heading text-3xl font-semibold tracking-tight">人物{children}</h1>;
+const Title = ({ children }: { children?: ReactNode }) => <h1 className="font-heading text-3xl font-semibold tracking-tight">角色{children}</h1>;
 const Loading = ({ children = "加载中" }: { children?: string }) => <p className="text-sm text-muted-foreground">{children}</p>;
 const Failure = ({ error, busy, onRetry }: { error: unknown; busy: boolean; onRetry: () => void }) => (
   <div role="alert" className="flex flex-wrap items-center gap-2 text-sm text-destructive">
@@ -92,7 +92,7 @@ function People({ data: { book, version, chapters, reading }, people }: { data: 
     // 一个一个存，先发的不会盖掉后发的。没存上只是下次再数一遍，不打扰所有者。
     storing.current = storing.current.then(() => savePeopleCounts(book.id, counts)).then(
       () => {},
-      (error: unknown) => console.warn("人物次数没有存上", error),
+      (error: unknown) => console.warn("角色次数没有存上", error),
     );
   };
 
@@ -210,7 +210,7 @@ function People({ data: { book, version, chapters, reading }, people }: { data: 
     mutationFn: async () => {
       // 没有 AI 时会混进普通词，不拿它换掉用 AI 识别的名单。
       if (!lines && Object.values(people!.words).some((kind) => kind !== "unknown")) return "这份名单是用 AI 识别的。请先在设置里开启 AI 功能，再重新识别。";
-      return (await identify()) ? "已重新识别。你加的、移除的和合并的名字没有变。" : "没有找到人物，名单没有变。";
+      return (await identify()) ? "已重新识别。你加的、移除的和合并的名字没有变。" : "没有找到角色，名单没有变。";
     },
     onMutate: () => {
       setMessage("");
@@ -274,7 +274,7 @@ function People({ data: { book, version, chapters, reading }, people }: { data: 
       ) : !ranked ? (
         <Loading>正在统计…</Loading>
       ) : ranked.length === 0 ? (
-        <p className="text-sm text-muted-foreground">{groups.length > 0 && end < chapters.length ? "读到的部分里还没有人物出场。" : "没有找到人物。可以用「加名字」自己加。"}</p>
+        <p className="text-sm text-muted-foreground">{groups.length > 0 && end < chapters.length ? "读到的部分里还没有角色出场。" : "没有找到角色。可以用「加名字」自己加。"}</p>
       ) : (
         <>
           <SamePerson
@@ -331,7 +331,7 @@ function Start({ ai, identify }: { ai: UseQueryResult<AiStatus>; identify: () =>
       <Title />
       <div className="flex flex-wrap items-center gap-x-4 gap-y-3">
         <div className="min-w-0 flex-1 basis-60 text-sm">
-          <p>找出主要人物，看他们各在哪些章出场。</p>
+          <p>找出主要角色，看他们各在哪些章出场。</p>
           {ai.data && (
             <p className="text-xs text-muted-foreground">
               {lines ? `最多把 ${CANDIDATES} 个词和例句发给 ${SERVICE_NAMES[lines.service]}。` : "没有开启 AI，只按规则找，可能混进几个普通词。"}
@@ -339,9 +339,9 @@ function Start({ ai, identify }: { ai: UseQueryResult<AiStatus>; identify: () =>
           )}
         </div>
         <Button size="sm" className="pointer-coarse:h-11" disabled={run.isPending || !ai.data} onClick={() => run.mutate()}>
-          {run.isPending ? "正在识别…" : run.isError ? "重试" : "识别人物"}
+          {run.isPending ? "正在识别…" : run.isError ? "重试" : "识别角色"}
         </Button>
-        {run.data === false && <p role="status" className="basis-full text-sm text-muted-foreground">没有找到人物，正文可能太短。</p>}
+        {run.data === false && <p role="status" className="basis-full text-sm text-muted-foreground">没有找到角色，正文可能太短。</p>}
         {run.isError && <p role="alert" className="basis-full text-sm text-destructive">没有识别成功：{describe(run.error)}</p>}
         {ai.isError && !ai.data && <Failure error={ai.error} busy={ai.isFetching} onRetry={() => void ai.refetch()} />}
       </div>

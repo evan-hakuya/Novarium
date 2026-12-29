@@ -4,7 +4,7 @@ import { request } from "./books";
 /** 词的分类；unknown 表示没有用 AI，只按规则找出。 */
 export type NameKind = "person" | "title" | "place" | "group" | "item" | "other" | "unknown";
 
-/** 一本书的人物名单（GLOSSARY「人物」、ADR 0017）。 */
+/** 一本书的角色名单（GLOSSARY「角色」、ADR 0017）。 */
 export interface BookPeople {
   words: Record<string, NameKind>;
   added: string[];

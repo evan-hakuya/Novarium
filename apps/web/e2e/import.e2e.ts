@@ -3276,7 +3276,7 @@ test("the people page finds names, tracks them by chapter and opens the marked c
     byteOffset += byteLength;
     return { order, title: `第${order + 1}章 标题`, number: order + 1, byteOffset: byteOffset - byteLength, byteLength };
   });
-  expect((await page.request.post("/api/admin/books", { data: { id, versionId, title: "人物测试", originalName: "a.txt", options, chapters } })).status()).toBe(201);
+  expect((await page.request.post("/api/admin/books", { data: { id, versionId, title: "角色测试", originalName: "a.txt", options, chapters } })).status()).toBe(201);
 
   await test.step("a text without candidates stores nothing and can be tried again", async () => {
     const [shortId, shortVersion] = [crypto.randomUUID(), crypto.randomUUID()];
@@ -3285,16 +3285,16 @@ test("the people page finds names, tracks them by chapter and opens the marked c
     const only = [{ order: 0, title: "第1章 标题", number: 1, byteOffset: 0, byteLength: 6 }];
     await page.request.post("/api/admin/books", { data: { id: shortId, versionId: shortVersion, title: "短文", originalName: "a.txt", options, chapters: only } });
     await page.goto(`/books/${shortId}/people`);
-    await page.getByRole("button", { name: "识别人物" }).click();
-    await expect(page.getByText("没有找到人物，正文可能太短。")).toBeVisible();
-    await expect(page.getByRole("button", { name: "识别人物" })).toBeEnabled();
+    await page.getByRole("button", { name: "识别角色" }).click();
+    await expect(page.getByText("没有找到角色，正文可能太短。")).toBeVisible();
+    await expect(page.getByRole("button", { name: "识别角色" })).toBeEnabled();
     await page.request.delete(`/api/admin/books/${shortId}`);
   });
 
   await page.goto(`/books/${id}`);
-  await page.getByRole("link", { name: "人物", exact: true }).click();
+  await page.getByRole("link", { name: "角色", exact: true }).click();
   await expect(page.getByText("没有开启 AI，只按规则找", { exact: false })).toBeVisible();
-  await page.getByRole("button", { name: "识别人物" }).click();
+  await page.getByRole("button", { name: "识别角色" }).click();
   const name = (n: string) => page.getByRole("button", { name: new RegExp(`^${n}`) }).and(page.locator("[aria-expanded]:not([aria-haspopup])"));
   const row = (n: string) => page.getByRole("listitem").filter({ has: name(n) });
   await expect(row("沈砚秋")).toContainText("120 次");
@@ -3391,7 +3391,7 @@ test("the people page finds names, tracks them by chapter and opens the marked c
     await add("格雷");
     const arrow = pair.getByRole("button", { name: /^选择/ });
     await arrow.click();
-    await page.getByRole("heading", { name: "人物" }).click();
+    await page.getByRole("heading", { name: "角色" }).click();
     await expect(arrow).toHaveAttribute("aria-expanded", "false");
     await arrow.press("Enter");
     await pair.getByRole("button", { name: "自定义…" }).press("Enter");
@@ -3471,7 +3471,7 @@ test("the people page finds names, tracks them by chapter and opens the marked c
   });
 
   await test.step("a book being read counts only the chapters read so far", async () => {
-    const created = await (await page.request.post("/api/admin/tokens", { data: { name: "人物测试" } })).json();
+    const created = await (await page.request.post("/api/admin/tokens", { data: { name: "角色测试" } })).json();
     await page.request.post(`/api/source/books/${id}/progress`, { headers: JSON.parse(created.bookSource.header), data: { order: 9, title: "第10章 标题" } });
     await page.setViewportSize({ width: 390, height: 844 });
     await page.goto(`/books/${id}/people`);
@@ -3504,7 +3504,7 @@ test("the people page finds names, tracks them by chapter and opens the marked c
     );
     await page.goto(`/books/${id}/people`);
     await expect(page.getByText("发给 Vercel AI Gateway", { exact: false })).toBeVisible();
-    await page.getByRole("button", { name: "识别人物" }).click();
+    await page.getByRole("button", { name: "识别角色" }).click();
     await expect(page.getByRole("alert")).toHaveText("没有识别成功：AI 服务繁忙或限流。");
     await page.getByRole("button", { name: "重试" }).click();
     await expect(name("沈砚秋")).toBeVisible();
