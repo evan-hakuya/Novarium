@@ -84,7 +84,7 @@ Docker 部署也可以直接备份 `./data` 目录。
 - Cloudflare 部署：`wrangler.jsonc` 已包含 `ai` 绑定，不需要额外配置。
 - Docker 部署：在 `.env` 中设置 `WORKERS_AI_ACCOUNT_ID`（Cloudflare 账户 ID）与 `WORKERS_AI_TOKEN`（有 Workers AI 权限的 API 令牌）。不设置时后台不显示 AI 功能。
 - 章节复核也可以改用 Vercel AI Gateway（Liquid d1.3 Ultra）：Cloudflare 部署执行 `npx wrangler secret put AI_GATEWAY_API_KEY`，Docker 部署在 `.env` 中设置 `AI_GATEWAY_API_KEY`。元数据识别仍用 Workers AI。
-- 角色页的「识别角色」也用章节复核的服务商，会发送最多 256 个词和各两处例句。没有开启 AI 时只按规则找。
+- 角色页的「识别角色」也用章节复核的服务商，会发送最多 256 个词和各两处例句。没有开启 AI 时只按规则找。「AI 查找别称」会发送最多 128 对名字，每对最多 4 句原文。
 
 设置页的「测试连接」会发出一道很小的测试题，确认配置可用。
 

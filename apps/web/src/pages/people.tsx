@@ -1,12 +1,12 @@
 import { useEffect, useMemo, useRef, useState, type KeyboardEvent, type MouseEvent, type ReactNode } from "react";
 import { DropdownMenu } from "radix-ui";
-import { ArrowLeftIcon, EllipsisIcon, PlusIcon, RefreshCwIcon, XIcon } from "lucide-react";
+import { ArrowLeftIcon, EllipsisIcon, PlusIcon, RefreshCwIcon, ScanSearchIcon, XIcon } from "lucide-react";
 import { keepPreviousData, useMutation, useQuery, useQueryClient, type UseQueryResult } from "@tanstack/react-query";
 import { getRouteApi, Link } from "@tanstack/react-router";
 import { aiFailureReason, aiStatusQueryKey, fetchAiStatus, type AiStatus } from "@/api/ai";
 import { fetchVersionText } from "@/api/backup";
 import { ApiError, describeError, fetchBook, type BookDetail } from "@/api/books";
-import { fetchPeople, peopleQueryKey, savePeople, savePeopleCounts, type BookPeople, type PeopleCounts, type PeopleData } from "@/api/people";
+import { confirmAliases, fetchPeople, peopleQueryKey, savePeople, savePeopleCounts, type BookPeople, type PeopleCounts, type PeopleData } from "@/api/people";
 import { ChapterLink, shortVolume } from "@/components/chapter-link";
 import { RelationGraph, type RelationSearch } from "@/components/relation-graph";
 import { SamePerson } from "@/components/same-person";
@@ -17,7 +17,7 @@ import { DOTS } from "@/lib/names";
 import { addName, allNames, binCounts, bodyRanges, CANDIDATES, classify, countPeople, groupPeople, mergeAs, mergeName, rankPeople, removeName, scanNames, splitName, type Person } from "@/lib/people";
 import { WORKER_STALE } from "@/lib/process";
 import { relate, RELATED } from "@/lib/relations";
-import { keepApart, suggestGroups, unsettled } from "@/lib/same-person";
+import { keepApart, suggestGroups, unsettled, type Alias } from "@/lib/same-person";
 import { useWidth } from "@/lib/use-width";
 import { cn } from "@/lib/utils";
 
@@ -25,6 +25,8 @@ const route = getRouteApi("/owner/books/$bookId/people");
 
 /** 默认列出的人数，其余点「显示全部」。 */
 const SHOWN = 12;
+/** 查一次别称最多问 AI 几对。 */
+const MAX_PAIRS = 128;
 const SERVICE_NAMES = { vercel: "Vercel AI Gateway", "workers-ai": "Cloudflare Workers AI" } as const;
 type Chapters = BookDetail["chapters"];
 
@@ -50,7 +52,7 @@ export function PeoplePage() {
         <span className="truncate">{detail.data?.book.title ?? "书籍详情"}</span>
       </Link>
       {detail.data && people.data ? (
-        <People key={bookId} data={detail.data} people={people.data.people} />
+        <People key={bookId} data={detail.data} people={people.data.people} counts={people.data.counts} />
       ) : (
         <>
           <Title />
@@ -72,7 +74,7 @@ const Failure = ({ error, busy, onRetry }: { error: unknown; busy: boolean; onRe
   </div>
 );
 
-function People({ data: { book, version, chapters, reading }, people }: { data: BookDetail; people: BookPeople | null }) {
+function People({ data: { book, version, chapters, reading }, people, counts }: { data: BookDetail; people: BookPeople | null; counts: PeopleCounts | null }) {
   const queryClient = useQueryClient();
   const search = route.useSearch();
   const navigate = route.useNavigate();
@@ -83,7 +85,7 @@ function People({ data: { book, version, chapters, reading }, people }: { data: 
     queryFn: ({ signal }: { signal: AbortSignal }) => fetchVersionText(book.id, version.id, signal),
     staleTime: Infinity,
   };
-  const scan = async (request: { limit?: number; people?: string[][]; joined?: string[]; near?: { people: string[][]; others: string[] } }) => scanNames(await queryClient.fetchQuery(text), { chapters: bodyRanges(chapters), ...request });
+  const scan = async (request: { limit?: number; people?: string[][]; joined?: string[]; near?: { people: string[][]; others: string[] }; aliases?: { people: string[][]; limit: number } }) => scanNames(await queryClient.fetchQuery(text), { chapters: bodyRanges(chapters), ...request });
 
   const storedCounts = () => {
     const counts = queryClient.getQueryData<PeopleData>(peopleQueryKey(book.id))?.counts;
@@ -143,12 +145,15 @@ function People({ data: { book, version, chapters, reading }, people }: { data: 
   const labels = (counted.isPlaceholderData ? counted.data?.people : people)?.labels;
   const ranked = useMemo(() => counted.data && rankPeople(counted.data, end, labels), [counted.data, end, labels]);
 
+  // AI 找到的别称按版本存着；整理出新版本后要重新查。
+  const found = counts?.versionId === version.id ? counts.found : undefined;
   const hints = useMemo(() => {
     if (!people || !ranked || joined.isPending) return [];
     // 重新统计完之前，列出的还是改动前的行：按改动前的名单找，去掉刚处理的。少了几行再找，会以为同姓的只剩一个。
-    if (counted.isPlaceholderData) return unsettled(suggestGroups(ranked, joined.data ?? {}, counted.data!.people, end), people);
-    return suggestGroups(ranked, joined.data ?? {}, people, end);
-  }, [people, ranked, counted.isPlaceholderData, counted.data, joined.isPending, joined.data, end]);
+    if (counted.isPlaceholderData) return unsettled(suggestGroups(ranked, { ...joined.data, found }, counted.data!.people, end), people);
+    return suggestGroups(ranked, { ...joined.data, found }, people, end);
+  }, [people, ranked, counted.isPlaceholderData, counted.data, joined.isPending, joined.data, found, end]);
+  const [showHints, setShowHints] = useState(false);
 
   // 关系只数出现最多的这些人：读到的部分和全书各取一次，切换「显示全书」不用重数。
   const graph = search.view === "relations";
@@ -202,6 +207,7 @@ function People({ data: { book, version, chapters, reading }, people }: { data: 
       setMessage("");
       add.reset();
       again.reset();
+      find.reset();
     },
     onSuccess: (_, { done }) => setMessage(done),
   });
@@ -223,6 +229,7 @@ function People({ data: { book, version, chapters, reading }, people }: { data: 
       setMessage("");
       save.reset();
       again.reset();
+      find.reset();
     },
     onSuccess: ({ text }) => setMessage(text),
   });
@@ -258,10 +265,34 @@ function People({ data: { book, version, chapters, reading }, people }: { data: 
       setMessage("");
       save.reset();
       add.reset();
+      find.reset();
     },
     onSuccess: setMessage,
   });
-  const busy = save.isPending || add.isPending || again.isPending;
+  const find = useMutation({
+    mutationFn: async () => {
+      const { aliases: pairs } = await scan({ aliases: { people: groups!, limit: MAX_PAIRS } });
+      if (pairs.length > 0) setMessage(`正在把 ${pairs.length} 对名字和例句发给 ${SERVICE_NAMES[lines!.service]}…`);
+      const same = [];
+      for (let i = 0; i < pairs.length; i += lines!.batchSize) same.push(...(await confirmAliases(pairs.slice(i, i + lines!.batchSize))));
+      const found = same.map(({ a, b, quotes: [first], row }) => ({ a, b, quote: first!.text, order: first!.order, ...(row && { row }) }));
+      storeCounts({ found });
+      return suggestGroups(ranked!, { ...joined.data, found }, people!, end).flatMap((g) => g.aliases.filter((a) => a.found)).length;
+    },
+    onMutate: () => {
+      setMessage("");
+      save.reset();
+      add.reset();
+      again.reset();
+    },
+    onSuccess: (count) => {
+      const where = end < chapters.length ? "读到的部分里，" : "";
+      setMessage(count > 0 ? `${where}AI 找到 ${count} 个可能的别称，请在下面核对。` : `${where}AI 没有找到新的别称。`);
+      if (count > 0) setShowHints(true);
+    },
+    onError: () => setMessage(""),
+  });
+  const busy = save.isPending || add.isPending || again.isPending || find.isPending;
   const error = save.error ?? add.error;
 
   const retry = (query: { refetch: () => unknown }) => {
@@ -276,7 +307,13 @@ function People({ data: { book, version, chapters, reading }, people }: { data: 
     <>
       <div className="flex flex-wrap items-center justify-between gap-2">
         <Title>{ranked && <span className="ml-3 text-base font-normal text-muted-foreground tabular-nums">{ranked.length} 个</span>}</Title>
-        <div className="flex gap-2">
+        <div className="flex flex-wrap gap-2">
+          {lines && (
+            <Button size="sm" variant="outline" className="pointer-coarse:h-11" disabled={busy || !ranked?.length || counted.isPlaceholderData || joined.isPending} onClick={() => find.mutate()}>
+              <ScanSearchIcon aria-hidden />
+              {find.isPending ? "正在查找…" : "AI 查找别称"}
+            </Button>
+          )}
           <Button size="sm" variant="outline" className="pointer-coarse:h-11" disabled={busy || !ai.data} onClick={() => again.mutate()}>
             <RefreshCwIcon aria-hidden />
             {again.isPending ? "正在识别…" : "重新识别"}
@@ -304,6 +341,7 @@ function People({ data: { book, version, chapters, reading }, people }: { data: 
       <p role="status" className={cn("text-sm text-muted-foreground", !message && "sr-only")}>{message}</p>
       {error && <p role="alert" className="text-sm text-destructive">没有保存成功：{describe(error)}</p>}
       {ai.isError && !ai.data && <Failure error={ai.error} busy={ai.isFetching} onRetry={() => void ai.refetch()} />}
+      {find.error && <p role="alert" className="text-sm text-destructive">没有查找成功：{describe(find.error)}</p>}
       {again.error && <p role="alert" className="text-sm text-destructive">没有识别成功：{describe(again.error)}</p>}
       {readTo !== null && (
         <p className="flex flex-wrap items-center gap-x-2 text-sm text-muted-foreground">
@@ -323,15 +361,18 @@ function People({ data: { book, version, chapters, reading }, people }: { data: 
         <>
           <SamePerson
             groups={hints}
+            open={showHints}
+            onOpenChange={setShowHints}
             disabled={busy || counted.isPlaceholderData}
             isTaken={({ to, aliases }, chosen, name) =>
-              [...ranked, ...aliases.map((a) => a.person)].some((p) => p !== to && !chosen.some((a) => a.person.main === p.main) && [p.name, ...p.words].includes(name))
+              [...ranked, ...aliases.map((a) => a.person)].some((p) => p !== to && !chosen.flatMap(whole).some((a) => a.person.main === p.main) && [p.name, ...p.words].includes(name))
             }
             onMerge={({ to, aliases }, chosen, name) => {
-              const rows = [...chosen.map((a) => a.person), to];
+              const picked = chosen.flatMap(whole);
+              const rows = [...picked.map((a) => a.person), to];
               const mains = rows.map((p) => p.main);
-              const rest = aliases.filter((a) => !chosen.includes(a));
-              const isReal = [...rows.flatMap((p) => p.words), ...chosen.map((a) => a.full)].includes(name);
+              const rest = aliases.filter((a) => !a.found && !chosen.includes(a));
+              const isReal = [...rows.flatMap((p) => p.words), ...picked.map((a) => a.full)].includes(name);
               const next = isReal ? mergeAs(people, mains, name) : mergeAs(people, mains, to.main, name);
               const apart = rest.length > 0 ? `没勾选的${quote(rest.map((a) => a.person.name))}记为不是同一个人，不再提示。` : "";
               settle(keepApart(next, to, rest), `已把${quote(rows.map((p) => p.name))}合并为「${name}」。${apart}${HOW_TO_SPLIT}`);
@@ -405,6 +446,8 @@ function People({ data: { book, version, chapters, reading }, people }: { data: 
   );
 }
 
+/** 一个叫法，连同规则已经认出和它是同一个人的。 */
+const whole = (a: Alias) => [a, ...(a.together ?? [])];
 const HOW_TO_SPLIT = "合错了可以在「出场」里点开这个角色，把别称拆出来。";
 /** 除了显示的名字，还出现过的名字。 */
 const aliasesOf = (p: Person) => (p.labelled ? p.words : p.words.filter((w) => w !== p.name));

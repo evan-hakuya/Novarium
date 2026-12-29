@@ -13,14 +13,13 @@ interface Props {
   disabled: boolean;
   /** 是不是别人的名字，没勾选的也算。 */
   isTaken: (group: Group, chosen: Alias[], name: string) => boolean;
-  /** 合并勾选的；没勾选的记为不是同一个人。 */
+  /** 合并勾选的；没勾选的记为不是同一个人，AI 找到的除外。 */
   onMerge: (group: Group, chosen: Alias[], name: string) => void;
   onApart: (group: Group) => void;
 }
 
 /** 名单上方的「N 个角色可能还有别的叫法」（ADR 0017）。处理完就消失。 */
-export function SamePerson({ groups, onMerge, onApart, ...props }: Props & { groups: Group[] }) {
-  const [open, setOpen] = useState(false);
+export function SamePerson({ groups, open, onOpenChange, onMerge, onApart, ...props }: Props & { groups: Group[]; open: boolean; onOpenChange: (open: boolean) => void }) {
   const toggle = useRef<HTMLButtonElement>(null);
   if (groups.length === 0) return null;
   // 处理完的一组会消失，焦点先移到标题上。不滚动，免得连着处理时页面跳回去。
@@ -31,7 +30,7 @@ export function SamePerson({ groups, onMerge, onApart, ...props }: Props & { gro
         ref={toggle}
         type="button"
         aria-expanded={open}
-        onClick={() => setOpen(!open)}
+        onClick={() => onOpenChange(!open)}
         className="flex w-full items-center gap-1 rounded-xl px-3 py-2.5 text-left text-sm outline-none hover:bg-muted/50 focus-visible:ring-2 focus-visible:ring-ring pointer-coarse:py-3"
       >
         <ChevronRightIcon aria-hidden className={cn("size-4 shrink-0 transition-transform", open && "rotate-90")} />
@@ -61,17 +60,51 @@ export function SamePerson({ groups, onMerge, onApart, ...props }: Props & { gro
 }
 
 const Count = ({ n }: { n: number }) => <span className="text-xs text-muted-foreground tabular-nums">{num(n)} 次</span>;
+/** 规则已经认出是同一个人的，一起合并。 */
+const Together = ({ alias: { together } }: { alias: Alias }) => together && <span className="text-xs text-muted-foreground">连同{together.map((a) => a.person.name).join("、")}</span>;
 const Unlisted = () => <Badge variant="outline">名单里没有</Badge>;
 
-/** 一个角色：只有一个叫法时写成一句话，多个时按原因归类、逐个勾选。 */
+/** 一句原文，两个名字写深一点。 */
+const Quote = ({ a, b, quote }: NonNullable<Alias["found"]>) => (
+  <>
+    「…
+    {quote.split(new RegExp(`(${[a, b].sort((x, y) => y.length - x.length).map((w) => w.replace(/[.*+?^${}()|[\]\\]/g, "\\$&")).join("|")})`)).map((part, i) =>
+      part === a || part === b ? (
+        <span key={i} className="font-medium text-foreground">
+          {part}
+        </span>
+      ) : (
+        part
+      ),
+    )}
+    …」
+  </>
+);
+
+/** 一个角色：只有一个叫法时写成一句话，多个时按原因归类、逐个勾选。AI 找到的默认不勾，每个附一句原文。 */
 function GroupRow({ group, disabled, isTaken, onMerge, onApart }: Props & { group: Group }) {
   const { to, aliases } = group;
-  const [off, setOff] = useState<string[]>([]);
+  /** 点过勾选框的：规则找到的默认勾，AI 找到的默认不勾。 */
+  const [flipped, setFlipped] = useState<string[]>([]);
   const [first] = aliases;
   const many = aliases.length > 1;
-  const isOff = (a: Alias) => many && off.includes(a.person.main);
+  const isOff = (a: Alias) => many && flipped.includes(a.person.main) !== !!a.found;
   const chosen = aliases.filter((a) => !isOff(a));
-  const reasons = [...new Set(aliases.map((a) => a.reason))];
+  const byRules = aliases.filter((a) => !a.found);
+  const byAi = aliases.filter((a) => a.found);
+  const reasons = [...new Set(byRules.map((a) => a.reason))];
+  const box = (a: Alias) => {
+    const { main, name, total } = a.person;
+    return (
+      <label key={main} className={cn("flex w-fit cursor-pointer flex-wrap items-center gap-x-2 rounded-lg border px-2.5 py-1 has-focus-visible:ring-2 has-focus-visible:ring-ring pointer-coarse:min-h-11", isOff(a) && "border-dashed")}>
+        <Checkbox checked={!isOff(a)} onCheckedChange={() => setFlipped(flipped.includes(main) ? flipped.filter((m) => m !== main) : [...flipped, main])} />
+        <span className={cn("transition-opacity", isOff(a) && !a.found && "opacity-50")}>{name}</span>
+        <Count n={total} />
+        <Together alias={a} />
+        {a.unlisted && <Unlisted />}
+      </label>
+    );
+  };
   return (
     <li aria-label={many ? to.name : `${first!.person.name}和${to.name}`} className="flex flex-col gap-2 px-4 py-3 text-sm">
       <div className="flex flex-wrap items-center justify-between gap-x-4 gap-y-2">
@@ -81,7 +114,7 @@ function GroupRow({ group, disabled, isTaken, onMerge, onApart }: Props & { grou
           </span>
         ) : (
           <span>
-            「{first!.person.name}」<Count n={first!.person.total} /> {first!.unlisted && <Unlisted />} 和「{to.name}」<Count n={to.total} />
+            「{first!.person.name}」<Count n={first!.person.total} /> <Together alias={first!} /> {first!.unlisted && <Unlisted />} 和「{to.name}」<Count n={to.total} />
           </span>
         )}
         <Actions
@@ -99,28 +132,38 @@ function GroupRow({ group, disabled, isTaken, onMerge, onApart }: Props & { grou
           {reasons.map((reason) => (
             <div key={reason} role="group" aria-label={reason} className="flex flex-col gap-1.5">
               <p className="text-xs text-muted-foreground">{reason}</p>
-              <div className="flex flex-wrap gap-2">
-                {aliases
-                  .filter((a) => a.reason === reason)
-                  .map((a) => {
-                    const { main, name, total } = a.person;
-                    return (
-                      <label key={main} className={cn("flex w-fit cursor-pointer items-center gap-2 rounded-lg border px-2.5 py-1 has-focus-visible:ring-2 has-focus-visible:ring-ring pointer-coarse:min-h-11", isOff(a) && "border-dashed")}>
-                        <Checkbox checked={!isOff(a)} onCheckedChange={() => setOff(isOff(a) ? off.filter((m) => m !== main) : [...off, main])} />
-                        <span className={cn("transition-opacity", isOff(a) && "opacity-50")}>{name}</span>
-                        <Count n={total} />
-                        {a.unlisted && <Unlisted />}
-                      </label>
-                    );
-                  })}
-              </div>
+              <div className="flex flex-wrap gap-2">{byRules.filter((a) => a.reason === reason).map(box)}</div>
             </div>
           ))}
+          {byAi.length > 0 && (
+            <div role="group" aria-label="AI 根据原文判断" className="flex flex-col gap-1.5">
+              <p className="flex items-center gap-1.5 text-xs text-muted-foreground">
+                <Badge variant="secondary">AI</Badge> 根据原文判断，请核对后勾选。
+              </p>
+              <ul className="flex flex-col gap-x-4 gap-y-2 sm:grid sm:grid-cols-[fit-content(24rem)_1fr] sm:items-center">
+                {byAi.map((a) => (
+                  <li key={a.person.main} className="flex flex-col gap-1 sm:contents">
+                    {box(a)}
+                    <span className="min-w-0 text-xs wrap-anywhere text-muted-foreground max-sm:pl-1">
+                      <Quote {...a.found!} />
+                    </span>
+                  </li>
+                ))}
+              </ul>
+            </div>
+          )}
         </div>
+      ) : first!.found ? (
+        <p className="flex items-start gap-1.5 text-xs text-muted-foreground">
+          <Badge variant="secondary">AI</Badge>
+          <span className="min-w-0 pt-0.5 wrap-anywhere">
+            <Quote {...first!.found} />
+          </span>
+        </p>
       ) : (
         <p className="text-xs text-muted-foreground">{reasons[0]}</p>
       )}
-      {chosen.length > 0 && chosen.length < aliases.length && <p className="text-xs text-muted-foreground">合并后，没勾选的会记为不是同一个人，不再提示。</p>}
+      {chosen.length > 0 && byRules.some(isOff) && <p className="text-xs text-muted-foreground">合并后，没勾选的会记为不是同一个人，不再提示{byAi.length > 0 && "；AI 找到的除外"}。</p>}
     </li>
   );
 }

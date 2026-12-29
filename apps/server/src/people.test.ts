@@ -80,6 +80,10 @@ describe("角色名单", () => {
     expect(await put({ ...counts, joined, near })).toBe(200);
     expect(await (await send(app, "GET", `/books/${ID}/people`)).json()).toEqual({ people: null, counts: { ...counts, joined, near } });
     for (const bad of [null, { people: ["甲"] }, { people: [1], rows: {} }, { people: [], rows: { "0": [1] } }]) expect(await put({ ...counts, near: bad })).toBe(400);
+    const found = [{ a: "乙", b: "甲", quote: "乙就是甲", order: 3 }, { a: "夜莺", b: "甲", quote: "“夜莺”甲", order: 0, row: [0, 2] }];
+    expect(await put({ ...counts, joined, found })).toBe(200);
+    expect(await (await send(app, "GET", `/books/${ID}/people`)).json()).toEqual({ people: null, counts: { ...counts, joined, found } });
+    for (const bad of [null, {}, [null], [{ ...found[0], a: 1 }], [{ ...found[0], order: -1 }], [{ ...found[1], row: [1] }]]) expect(await put({ ...counts, found: bad })).toBe(400);
     for (const bad of [null, { versionId: "x", rows: {} }, { versionId: ID, rows: [] }, { versionId: ID, rows: { 甲: [1] } }, { versionId: ID, rows: { 甲: [0, -1] } }]) expect(await put(bad)).toBe(400);
     expect(await put({ versionId: ID, rows: { 甲: Array(800_000).fill(1) } })).toBe(413);
     app.deps.db.run(sql`drop table book_people_counts`);
@@ -96,13 +100,48 @@ describe("角色名单", () => {
   });
 });
 
+const withGateway = async (run: (input: Record<string, unknown>) => unknown) => {
+  const app = createTestApp({ gateway: { run: async (_model, input) => run(input) as never } satisfies GatewayClient });
+  await send(app, "PUT", "/settings/ai", { enabled: true });
+  return app;
+};
+
+describe("判断别称", () => {
+  const pair = (a: string, b = "甲") => ({ a, b, quotes: [`${a}就是${b}`] });
+
+  it("只返回有把握是同一个人的", async () => {
+    let instructions = "";
+    const app = await withGateway((input) => {
+      instructions = (input.questions as Record<string, { instructions: string }>).Q0!.instructions;
+      return { answers: { Q0: { choice: "same", confidence: 0.9 }, Q1: { choice: "same", confidence: 0.89 }, Q2: { choice: "different", confidence: 1 }, Q3: { choice: "same" }, Q5: { choice: "same", confidence: 1 } } };
+    });
+    const res = await send(app, "POST", "/ai/aliases", { pairs: ["乙", "丙", "丁", "戊", "己", "庚"].map((a) => pair(a)) });
+    expect(await res.json()).toEqual({ same: [0, 5] });
+    expect(instructions).toBe("「乙」和「甲」是同一个人吗？例句1：乙就是甲");
+  });
+
+  it("都不是时返回空的；一题都没答上算失败", async () => {
+    const none = await withGateway(() => ({ answers: { Q0: { choice: "different", confidence: 1 } } }));
+    expect(await (await send(none, "POST", "/ai/aliases", { pairs: [pair("乙")] })).json()).toEqual({ same: [] });
+    const failed = await withGateway(() => ({ answers: {} }));
+    expect((await send(failed, "POST", "/ai/aliases", { pairs: [pair("乙")] })).status).toBe(502);
+  });
+
+  it("拒绝空的、超过一批的与过长的请求；没配置、没开启与失败时返回原因", async () => {
+    const app = await withGateway(() => {
+      throw new AiError("busy", "rate limit", 12);
+    });
+    const bad = [undefined, [], [null], Array.from({ length: 129 }, () => pair("乙")), [pair("长".repeat(31))], [{ ...pair("乙"), quotes: [] }], [{ ...pair("乙"), quotes: Array(5).fill("例") }], [{ ...pair("乙"), quotes: ["长".repeat(121)] }]];
+    for (const pairs of bad) expect((await send(app, "POST", "/ai/aliases", { pairs })).status).toBe(400);
+    expect(await (await send(app, "POST", "/ai/aliases", { pairs: [pair("乙")] })).json()).toEqual({ error: "ai_unavailable", kind: "busy", retryAfterSeconds: 12 });
+    await send(app, "PUT", "/settings/ai", { enabled: false });
+    expect((await send(app, "POST", "/ai/aliases", { pairs: [pair("乙")] })).status).toBe(409);
+    expect((await send(createTestApp(), "POST", "/ai/aliases", { pairs: [pair("乙")] })).status).toBe(503);
+  });
+});
+
 describe("给候选词分类", () => {
   const candidate = (word: string) => ({ word, examples: ["例句一", "例句二"] });
-  const withGateway = async (run: (input: Record<string, unknown>) => unknown) => {
-    const app = createTestApp({ gateway: { run: async (_model, input) => run(input) as never } satisfies GatewayClient });
-    await send(app, "PUT", "/settings/ai", { enabled: true });
-    return app;
-  };
 
   it("按词返回分类，丢弃没有回答或不在选项中的", async () => {
     let instructions = "";

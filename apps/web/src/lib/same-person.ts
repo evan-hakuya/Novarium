@@ -1,4 +1,4 @@
-import type { BookPeople, PeopleCounts } from "@/api/people";
+import type { BookPeople, FoundAlias, PeopleCounts } from "@/api/people";
 import { DOTS, isRanked, parseRank, SURNAMES } from "@/lib/names";
 import { allNames, type Person } from "@/lib/people";
 
@@ -43,6 +43,10 @@ export interface Alias {
   full?: string;
   /** 正文里有，名单里没有。 */
   unlisted?: true;
+  /** AI 找到的（ADR 0017）：一句原文，和里面的两个名字。 */
+  found?: Pick<FoundAlias, "a" | "b" | "quote">;
+  /** 规则已经认出和 person 是同一个人的，一起合并。 */
+  together?: Alias[];
 }
 
 /** 一个角色，和可能也是这个人的叫法。 */
@@ -61,9 +65,9 @@ type Apart = (a: Alias["person"], b: Alias["person"]) => boolean;
 
 /**
  * 从名单里找可能是同一个人的几行（ADR 0017）。只看前 end 章，不透露后面的内容。
- * joined 是正文里连写的全名，ranks 是姓加排行的叫法。
+ * joined 是正文里连写的全名，ranks 是姓加排行的叫法，found 是 AI 找到的别称。
  */
-export function suggestGroups(listed: Person[], { joined = {}, ranks = {} }: { joined?: Record<string, number[]>; ranks?: PeopleCounts["ranks"] }, people: BookPeople, end: number): Group[] {
+export function suggestGroups(listed: Person[], { joined = {}, ranks = {}, found = [] }: { joined?: Record<string, number[]>; ranks?: PeopleCounts["ranks"]; found?: FoundAlias[] }, people: BookPeople, end: number): Group[] {
   const isApart = apartIn(people);
   // 名单里已经有的、并进别人的和移除过的，不算「名单里没有」。
   const known = new Set([...allNames(people), ...Object.keys(people.merged), ...Object.values(people.merged), ...people.removed]);
@@ -91,9 +95,48 @@ export function suggestGroups(listed: Person[], { joined = {}, ranks = {} }: { j
     if (isApart(person, to) || group.some((a) => isApart(person, a.person))) continue;
     groups.set(to, [...group, { person, ...hint }]);
   }
-  return [...groups]
+  return [...withFound(groups, listed, found.filter((f) => f.order < end), known, isApart, end)]
     .map(([to, aliases]) => ({ to, aliases: aliases.sort((a, b) => b.person.total - a.person.total) }))
     .sort((a, b) => b.aliases.length - a.aliases.length || b.to.total - a.to.total);
+}
+
+/** 加上 AI 找到的。规则的分组不动，AI 说的是「规则认出的整体」：格雷和洛维安连写成全名时，「洛维安是旅人」连同格雷一起算。 */
+function withFound(groups: Map<Person, Alias[]>, listed: Person[], found: FoundAlias[], known: Set<string>, isApart: Apart, end: number): Map<Person, Alias[]> {
+  const rowOf = (word: string) => listed.find((p) => p.words.includes(word));
+  const parent = new Map<string, { to: Person; alias: Alias }>();
+  /** 每个整体里的所有叫法。 */
+  const members = new Map<string, Alias["person"][]>();
+  const membersOf = (p: Alias["person"]) => members.get(p.main) ?? [p, ...(groups.get(p as Person) ?? []).map((a) => a.person)];
+  const rootOf = (p: Person): Person => {
+    const to = parent.get(p.main)?.to ?? [...groups].find(([, aliases]) => aliases.some((a) => a.person === p))?.[0];
+    return to ? rootOf(to) : p;
+  };
+  for (const { a, b, quote, row } of found) {
+    const [rowA, rowB] = [rowOf(a), rowOf(b)];
+    if (!rowB) continue;
+    let from: Alias["person"];
+    let to = rootOf(rowB);
+    if (rowA) {
+      from = rootOf(rowA);
+      if (from === to) continue;
+      // 并进出现多的那个。
+      if (from.total > to.total) [from, to] = [to, from as Person];
+    } else {
+      // 名单里有、但还没读到或移除过的，不提示。
+      if (!row || known.has(a) || parent.has(a)) continue;
+      from = { main: a, name: a, words: [a], total: countUntil(row, end) };
+    }
+    if (membersOf(from).some((x) => membersOf(to).some((y) => isApart(x, y)))) continue;
+    members.set(to.main, [...membersOf(to), ...membersOf(from)]);
+    const together = groups.get(from as Person);
+    parent.set(from.main, { to, alias: { person: from, reason: "", found: { a, b, quote }, ...(together && { together }), ...(!rowA && { unlisted: true as const }) } });
+  }
+  const all = new Map(groups);
+  for (const { to, alias } of parent.values()) {
+    const root = rootOf(to);
+    all.set(root, [...(all.get(root) ?? []), alias]);
+  }
+  return all;
 }
 
 /** 所有者说过两行不是同一个人。记下的名字后来可能并进了别人，按现在的主名比。 */

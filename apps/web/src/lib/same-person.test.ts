@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import { countJoined, countRanks, parseRank } from "./names";
-import type { BookPeople } from "@/api/people";
+import type { BookPeople, FoundAlias } from "@/api/people";
 import type { Person } from "./people";
 import { keepApart, namesFor, suggestGroups, unsettled, withoutTitle, type Group } from "./same-person";
 
@@ -206,5 +206,54 @@ describe("连写的全名", () => {
     const { apart } = keepApart(NONE, group!.to, group!.aliases);
     expect(suggest(people, forms, apart, 1)).toEqual([]);
     expect(suggest([person("旅人", 90, ["旅人", "洛维安"]), people[1]!], forms, apart, 1)).toEqual([]);
+  });
+});
+
+describe("AI 找到的别称", () => {
+  const rows = [person("沈砚秋", 900), person("洛维安", 80), person("格雷", 40), person("林晚", 30)];
+  const joined = { "洛维安·格雷": [0, 20] };
+  const link = (a: string, b: string, more: Partial<FoundAlias> = {}): FoundAlias => ({ a, b, quote: `${a}就是${b}`, order: 0, ...more });
+  const withAi = (found: FoundAlias[], people: Partial<BookPeople> = {}, end = 9, forms: Record<string, number[]> = {}) => suggestGroups(rows, { joined: forms, found }, { ...NONE, ...people }, end);
+
+  it("并进出现多的那个，附上原文", () => {
+    const [group] = withAi([link("沈砚秋", "林晚")]);
+    expect(brief([group!])).toEqual(["林晚→沈砚秋"]);
+    expect(group!.aliases[0]).toMatchObject({ reason: "", found: { a: "沈砚秋", b: "林晚", quote: "沈砚秋就是林晚" } });
+    expect(brief(withAi([link("沈砚秋", "林晚"), link("林晚", "沈砚秋")]))).toEqual(["林晚→沈砚秋"]);
+  });
+
+  it("规则已经认出的算一个整体，它们自己那一组还在", () => {
+    // 线索说的是格雷，也归到整体的主名。
+    const groups = withAi([link("格雷", "沈砚秋")], {}, 9, joined);
+    expect(brief(groups)).toEqual(["洛维安→沈砚秋", "格雷→洛维安"]);
+    expect(groups[0]!.aliases[0]!.together!.map((a) => a.person.name)).toEqual(["格雷"]);
+    expect(withAi([link("洛维安", "格雷")], {}, 9, joined)).toHaveLength(1);
+  });
+
+  it("一个连一个的都归到最后那个", () => {
+    expect(brief(withAi([link("林晚", "格雷"), link("格雷", "沈砚秋")]))).toEqual(["格雷→沈砚秋", "林晚→沈砚秋"]);
+    expect(brief(withAi([link("格雷", "沈砚秋"), link("林晚", "格雷"), link("林晚", "沈砚秋")]))).toEqual(["格雷→沈砚秋", "林晚→沈砚秋"]);
+  });
+
+  it("名单外的称号写明；合并、移除过的不再提示", () => {
+    const title = link("夜莺", "沈砚秋", { row: [0, 5, 8, 20] });
+    expect(withAi([title])[0]!.aliases[0]).toMatchObject({ person: { name: "夜莺", total: 25 }, unlisted: true });
+    expect(withAi([title], {}, 8)[0]!.aliases[0]!.person.total).toBe(5);
+    expect(withAi([title], { merged: { 夜莺: "林晚" } })).toEqual([]);
+    expect(withAi([title], { removed: ["夜莺"] })).toEqual([]);
+    expect(withAi([link("夜莺", "沈砚秋")])).toEqual([]);
+    expect(withAi([link("沈砚秋", "没有的人")])).toEqual([]);
+  });
+
+  it("还没读到的线索不显示", () => {
+    expect(withAi([link("林晚", "沈砚秋", { order: 5 })], {}, 5)).toEqual([]);
+    expect(withAi([link("林晚", "沈砚秋", { order: 5 })], {}, 6)).toHaveLength(1);
+  });
+
+  it("说过不是的不提示，整体里任何一个说过也一样", () => {
+    expect(withAi([link("林晚", "沈砚秋")], { apart: [["沈砚秋", "林晚"]] })).toEqual([]);
+    expect(brief(withAi([link("洛维安", "沈砚秋")], { apart: [["格雷", "沈砚秋"]] }, 9, joined))).toEqual(["格雷→洛维安"]);
+    const [group] = withAi([link("夜莺", "沈砚秋", { row: [0, 5] })]);
+    expect(withAi([link("夜莺", "沈砚秋", { row: [0, 5] })], keepApart(NONE, group!.to, group!.aliases))).toEqual([]);
   });
 });

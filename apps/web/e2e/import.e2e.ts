@@ -3358,6 +3358,110 @@ test("all the names of one character are merged at once, including one missing f
   });
 });
 
+test("AI finds other names of a character, quotes the text and leaves merging to the owner (#455)", async ({ page }) => {
+  await login(page);
+  const { options } = await (await page.request.get("/api/admin/settings/process-options")).json();
+  // 「洛维安就是沈砚秋」从第 7 章起，在那之前不能提示。
+  const bodies = Array.from({ length: 10 }, (_, i) => `　　“夜莺”沈砚秋推开门。\n　　“夜莺”沈砚秋笑了。\n　　洛维安·格雷坐下。\n　　旅人就是林晚。\n　　林晚点头。\n${i < 6 ? "" : "　　原来洛维安就是沈砚秋。\n"}`);
+  const [id, versionId] = [crypto.randomUUID(), crypto.randomUUID()];
+  await page.request.put(`/api/admin/books/${id}/original`, { data: Buffer.from("原稿") });
+  await page.request.put(`/api/admin/books/${id}/versions/${versionId}/text`, { data: Buffer.from(bodies.join("")) });
+  let byteOffset = 0;
+  const chapters = bodies.map((body, order) => {
+    const byteLength = Buffer.byteLength(body);
+    byteOffset += byteLength;
+    return { order, title: `第${order + 1}章 标题`, number: order + 1, byteOffset: byteOffset - byteLength, byteLength };
+  });
+  expect((await page.request.post("/api/admin/books", { data: { id, versionId, title: "别称测试", originalName: "a.txt", options, chapters } })).status()).toBe(201);
+  const url = `/api/admin/books/${id}/people`;
+  const names = ["沈砚秋", "洛维安", "格雷", "林晚", "旅人"];
+  await page.request.put(url, { data: { people: { words: Object.fromEntries(names.map((n) => [n, "person"])), added: [], removed: [], merged: {} }, base: null } });
+
+  const button = page.getByRole("button", { name: "AI 查找别称" });
+  const hint = page.getByRole("region", { name: "可能是同一个人" });
+  const row = (n: string) => page.getByRole("listitem").filter({ has: page.getByRole("button", { name: new RegExp(`^${n}`) }).and(page.locator("[aria-expanded]:not([aria-haspopup])")) });
+
+  await page.goto(`/books/${id}/people`);
+  await expect(row("沈砚秋")).toContainText("24 次");
+  await expect(page.getByRole("button", { name: "重新识别" })).toBeEnabled();
+  await expect(button).toHaveCount(0);
+
+  await page.route("**/api/admin/settings/ai", (route) =>
+    route.fulfill({ json: { configured: true, enabled: true, mode: null, gateway: true, metadata: false, lines: { service: "vercel", model: "m", batchSize: 128 } } }),
+  );
+  let calls = 0;
+  let release = () => {};
+  const held = new Promise<void>((resolve) => (release = resolve));
+  await page.route("**/api/admin/ai/aliases", async (route) => {
+    const { pairs } = route.request().postDataJSON() as { pairs: { a: string; b: string }[] };
+    expect(pairs.map(({ a, b }) => `${a}=${b}`).sort()).toEqual(["洛维安=沈砚秋", "夜莺=沈砚秋", "旅人=林晚"].sort());
+    calls++;
+    if (calls === 1) return route.fulfill({ status: 502, json: { error: "ai_unavailable", kind: "busy" } });
+    if (calls === 2) return route.fulfill({ json: { same: [] } });
+    await held;
+    return route.fulfill({ json: { same: pairs.map((_, i) => i) } });
+  });
+  await page.reload();
+  await button.click();
+  await expect(page.getByRole("alert")).toHaveText("没有查找成功：AI 服务繁忙或限流。");
+  await button.click();
+  await expect(page.getByRole("status")).toHaveText("AI 没有找到新的别称。");
+  await expect(page.getByRole("alert")).toHaveCount(0);
+
+  // 在读的书只说读到的部分。
+  const created = await (await page.request.post("/api/admin/tokens", { data: { name: "别称测试" } })).json();
+  await page.request.post(`/api/source/books/${id}/progress`, { headers: JSON.parse(created.bookSource.header), data: { order: 4, title: "第5章 标题" } });
+  await page.reload();
+  await button.click();
+  await expect(page.getByRole("button", { name: "正在查找…" })).toBeDisabled();
+  await expect(page.getByRole("status")).toHaveText("正在把 3 对名字和例句发给 Vercel AI Gateway…");
+  release();
+  await expect(page.getByRole("status")).toHaveText("读到的部分里，AI 找到 2 个可能的别称，请在下面核对。");
+  await expect(hint.getByRole("listitem", { name: "夜莺和沈砚秋" })).toContainText("“夜莺”沈砚秋推开门");
+  await expect(hint.getByText("洛维安就是沈砚秋", { exact: false })).toHaveCount(0);
+
+  await page.getByRole("button", { name: "显示全书" }).click();
+  const group = hint.getByRole("listitem", { name: "沈砚秋", exact: true });
+  const ai = group.getByRole("group", { name: "AI 根据原文判断" });
+  await expect(ai.getByRole("checkbox")).toHaveCount(2);
+  for (const box of await ai.getByRole("checkbox").all()) await expect(box).not.toBeChecked();
+  await expect(group.getByRole("button", { name: "合并 0 个" })).toBeDisabled();
+  await expect(ai.locator("label", { hasText: "洛维安" })).toContainText("连同格雷");
+  await expect(ai.locator("label", { hasText: "夜莺" })).toContainText("名单里没有");
+  await expect(ai).toContainText("原来洛维安就是沈砚秋");
+  await expect(hint.getByRole("listitem", { name: "格雷和洛维安" })).toBeVisible();
+  await page.setViewportSize({ width: 390, height: 844 });
+  expect(await page.evaluate(() => document.documentElement.scrollWidth - innerWidth)).toBe(0);
+  await page.setViewportSize({ width: 1280, height: 720 });
+
+  // 连同格雷一次合并；没勾的留着，不记为不是同一个人。
+  await ai.getByRole("checkbox", { name: "洛维安" }).check();
+  await expect(group.getByText("没勾选的会记为", { exact: false })).toHaveCount(0);
+  await group.getByRole("button", { name: "合并 1 个" }).click();
+  await expect(page.getByRole("status")).toContainText("合并为「沈砚秋」");
+  await expect(hint.getByRole("listitem", { name: "格雷和洛维安" })).toHaveCount(0);
+  await expect(hint.getByRole("listitem", { name: "夜莺和沈砚秋" })).toBeVisible();
+  const saved = (await (await page.request.get(url)).json()).people;
+  expect(saved.merged).toEqual({ 洛维安: "沈砚秋", 格雷: "沈砚秋" });
+  expect(saved.apart ?? []).toEqual([]);
+
+  // 刷新后还在，不再问 AI。
+  await expect.poll(async () => (await (await page.request.get(url)).json()).counts.found?.length).toBe(3);
+  await page.reload();
+  await hint.getByRole("button", { name: "2 个角色可能还有别的叫法" }).click();
+  await hint.getByRole("listitem", { name: "旅人和林晚" }).getByRole("button", { name: "不是" }).click();
+  await expect(hint.getByRole("listitem", { name: "旅人和林晚" })).toHaveCount(0);
+  await hint.getByRole("listitem", { name: "夜莺和沈砚秋" }).getByRole("button", { name: "合并", exact: true }).click();
+  await expect(hint).toHaveCount(0);
+  await expect(row("沈砚秋")).toContainText("别称");
+  await page.reload();
+  await expect(row("沈砚秋")).toContainText("3 个别称");
+  await expect(hint).toHaveCount(0);
+  expect(calls).toBe(3);
+  await page.request.delete(`/api/admin/tokens/${created.token.id}`);
+  await page.request.delete(`/api/admin/books/${id}`);
+});
+
 test("the people page finds names, tracks them by chapter and opens the marked chapter (#438)", async ({ page }) => {
   await login(page);
   const { options } = await (await page.request.get("/api/admin/settings/process-options")).json();

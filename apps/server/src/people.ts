@@ -1,6 +1,7 @@
 import { Hono } from "hono";
 import { and, eq } from "drizzle-orm";
 import { AiError } from "./ai";
+import type { AiStatus } from "./ai-routes";
 import { aiErrorResponse, requireAi } from "./ai-routes";
 import type { AppDeps } from "./app";
 import { bookExists } from "./books";
@@ -48,13 +49,15 @@ export interface PeopleCounts {
   ranks?: Record<string, number[]>;
   /** 角色关系（ADR 0018）：people 是几组名字；rows 的键「0」是第 0 组出现的段数，「0 1」是两组同段的段数。#449 之前存的没有这一项。 */
   near?: { people: string[]; rows: Record<string, number[]> };
+  /** AI 找到的别称：a 和 b 是同一个人，quote 是第 order 章的一句原文；a 是名单外的称号时，row 是它在各章的次数。#455 之前存的没有这一项。 */
+  found?: { a: string; b: string; quote: string; order: number; row?: number[] }[];
 }
 
 /** D1 一行最多 2 MB。 */
 const MAX_COUNTS_CHARS = 1_500_000;
 
 function parseCounts(value: unknown): PeopleCounts | null {
-  const { versionId, rows, joined, ranks, near } = (value ?? {}) as Record<string, unknown>;
+  const { versionId, rows, joined, ranks, near, found } = (value ?? {}) as Record<string, unknown>;
   const isRows = (v: unknown): v is PeopleCounts["rows"] =>
     typeof v === "object" && v !== null && !Array.isArray(v) && Object.values(v).every((row) => Array.isArray(row) && row.length % 2 === 0 && row.every((n) => Number.isSafeInteger(n) && n >= 0));
   if (typeof versionId !== "string" || !isUuid(versionId) || !isRows(rows)) return null;
@@ -64,7 +67,12 @@ function parseCounts(value: unknown): PeopleCounts | null {
   if (ranks !== undefined && !isRows(ranks)) return null;
   const { people, rows: nearRows } = (near ?? {}) as Record<string, unknown>;
   if (near !== undefined && (!isNames(people) || !isRows(nearRows))) return null;
-  return { versionId, rows, ...(joined !== undefined && { joined: { names, forms } }), ...(ranks !== undefined && { ranks }), ...(near !== undefined && { near: { people, rows: nearRows } }) } as PeopleCounts;
+  const isFound = (v: unknown) => {
+    const { a, b, quote, order, row } = (v ?? {}) as Record<string, unknown>;
+    return isNames([a, b, quote]) && Number.isSafeInteger(order) && (order as number) >= 0 && (row === undefined || isRows({ row }));
+  };
+  if (found !== undefined && !(Array.isArray(found) && found.every(isFound))) return null;
+  return { versionId, rows, ...(joined !== undefined && { joined: { names, forms } }), ...(ranks !== undefined && { ranks }), ...(near !== undefined && { near: { people, rows: nearRows } }), ...(found !== undefined && { found }) } as PeopleCounts;
 }
 
 const MAX_WORDS = 1000;
@@ -120,7 +128,48 @@ const buildInput = (candidates: readonly Candidate[]) => ({
   ),
 });
 
-type Answers = { answers?: Record<string, { choice?: unknown } | undefined> };
+type Answers = Record<string, { choice?: unknown; confidence?: unknown } | undefined>;
+
+/** 用章节复核的服务回答一批选择题。 */
+async function decide(deps: AppDeps, { service, model }: NonNullable<AiStatus["lines"]>, input: Record<string, unknown>): Promise<Answers> {
+  type Result = { answers?: Answers };
+  const result = service === "vercel" ? await deps.gateway!.run<Result>(model, input) : await deps.ai!.run<Result>("clef-2", input);
+  if (!result?.answers) throw new AiError("unavailable", "unexpected decision response");
+  return result.answers;
+}
+
+interface Pair {
+  a: string;
+  b: string;
+  quotes: string[];
+}
+const MAX_QUOTES = 4;
+const MAX_QUOTE_CHARS = 120;
+/** 低于这个把握的错得多（实测见 docs/agents/workers-ai.md）。 */
+const MIN_CONFIDENCE = 0.9;
+
+function parsePairs(value: unknown, max: number): Pair[] | null {
+  if (!Array.isArray(value) || value.length === 0 || value.length > max) return null;
+  const ok = (s: unknown, length: number) => typeof s === "string" && !!s.trim() && s.length <= length;
+  const valid = (value as (Partial<Pair> | null)[]).every(
+    (p) => p && ok(p.a, MAX_WORD_CHARS) && ok(p.b, MAX_WORD_CHARS) && Array.isArray(p.quotes) && p.quotes.length > 0 && p.quotes.length <= MAX_QUOTES && p.quotes.every((q) => ok(q, MAX_QUOTE_CHARS)),
+  );
+  return valid ? (value as Pair[]) : null;
+}
+
+const buildPairInput = (pairs: readonly Pair[]) => ({
+  state: "下面每题给出一本中文网络小说里的两个名字和几句原文。请只根据原文判断两个名字是不是指同一个人。两人并列出现、对话、比较或有关系，都是不同的人。",
+  questions: Object.fromEntries(
+    pairs.map(({ a, b, quotes }, i) => [
+      `Q${i}`,
+      {
+        type: "choice",
+        instructions: `「${a}」和「${b}」是同一个人吗？${quotes.map((q, n) => `例句${n + 1}：${q}`).join("；")}`,
+        criteria: { same: "同一个人：别名、化名、绰号、称号、昵称或假扮的身份", different: "两个不同的人，或其中一个不是这个人的名字", unclear: "原文看不出来" },
+      },
+    ]),
+  ),
+});
 
 // 角色（ADR 0017）。挂在 /api/admin 下，受限会话不能用。
 export function createPeopleRoutes() {
@@ -172,20 +221,35 @@ export function createPeopleRoutes() {
     const deps = c.get("deps");
     const allowed = await requireAi(c, "lines");
     if (allowed instanceof Response) return allowed;
-    const { service, model, batchSize } = allowed.lines!;
-    const candidates = parseCandidates(body?.candidates, batchSize);
+    const candidates = parseCandidates(body?.candidates, allowed.lines!.batchSize);
     if (!candidates) return c.json({ error: "invalid_body" }, 400);
     try {
-      const input = buildInput(candidates);
-      const result = service === "vercel" ? await deps.gateway!.run<Answers>(model, input) : await deps.ai!.run<Answers>("clef-2", input);
-      if (!result?.answers) throw new AiError("unavailable", "unexpected decision response");
+      const answers = await decide(deps, allowed.lines!, buildInput(candidates));
       const kinds = candidates.flatMap(({ word }, i) => {
-        const kind = result.answers![`Q${i}`]?.choice;
+        const kind = answers[`Q${i}`]?.choice;
         return typeof kind === "string" && Object.hasOwn(CRITERIA, kind) ? [[word, kind]] : [];
       });
       // 一题都没答上时不当作「没有角色」，免得存下空名单。
       if (kinds.length === 0) throw new AiError("unavailable", "no usable answers");
       return c.json({ kinds: Object.fromEntries(kinds) as Record<string, NameKind> });
+    } catch (error) {
+      return aiErrorResponse(c, error);
+    }
+  });
+
+  // 判断几对名字是不是同一个人，返回有把握的是第几对。
+  app.post("/ai/aliases", async (c) => {
+    const body = (await c.req.json().catch(() => null)) as { pairs?: unknown } | null;
+    const allowed = await requireAi(c, "lines");
+    if (allowed instanceof Response) return allowed;
+    const pairs = parsePairs(body?.pairs, allowed.lines!.batchSize);
+    if (!pairs) return c.json({ error: "invalid_body" }, 400);
+    try {
+      const answers = await decide(c.get("deps"), allowed.lines!, buildPairInput(pairs));
+      const all = pairs.map((_, i) => answers[`Q${i}`]);
+      // 一题都没答上时不当作「没有别称」。
+      if (!all.some((answer) => typeof answer?.choice === "string")) throw new AiError("unavailable", "no usable answers");
+      return c.json({ same: all.flatMap((answer, i) => (answer?.choice === "same" && typeof answer.confidence === "number" && answer.confidence >= MIN_CONFIDENCE ? [i] : [])) });
     } catch (error) {
       return aiErrorResponse(c, error);
     }
