@@ -35,17 +35,28 @@ export async function classify(candidates: NameCandidate[], batchSize: number | 
   return Object.assign({}, ...(await Promise.all(batches.map(classifyNames))));
 }
 
+const isPerson = (kind: BookPeople["words"][string]) => kind === "person" || kind === "unknown";
+
+/** 所有单个的名字，包括移除的：在这里面找连写的全名，移除或合并后不用重找。 */
+export const allNames = ({ words, added }: BookPeople): string[] => [...new Set([...Object.keys(words).filter((w) => isPerson(words[w]!)), ...added])];
+
 /** 名单里的每个人：主名在前，后面是并进来的别名。 */
 export function groupPeople({ words, added, removed, merged }: BookPeople): string[][] {
-  const found = Object.entries(words).flatMap(([word, kind]) => (kind === "person" || kind === "unknown" ? [word] : []));
+  const found = Object.entries(words).flatMap(([word, kind]) => (isPerson(kind) ? [word] : []));
   // 主名可能不在重新识别的结果里，并进它的别名还在，要留着这一行。
   return [...new Set([...found, ...added, ...Object.values(merged)])].filter((w) => !removed.includes(w) && !Object.hasOwn(merged, w)).map((w) => [w, ...Object.keys(merged).filter((alias) => merged[alias] === w)]);
+}
+
+/** 只留下还有别名的那些行的显示名：分开或并入别人后，显示名跟着去掉。 */
+function tidyLabels({ labels, ...people }: BookPeople): BookPeople {
+  const kept = Object.entries(labels ?? {}).filter(([main]) => Object.values(people.merged).includes(main));
+  return kept.length > 0 ? { ...people, labels: Object.fromEntries(kept) } : people;
 }
 
 /** 加一个名字；移除过或并进别人的，恢复成单独一行。 */
 export function addName(people: BookPeople, word: string): BookPeople {
   const { [word]: _, ...merged } = people.merged;
-  return { ...people, added: [...people.added.filter((w) => w !== word), word], removed: people.removed.filter((w) => w !== word), merged };
+  return tidyLabels({ ...people, added: [...people.added.filter((w) => w !== word), word], removed: people.removed.filter((w) => w !== word), merged });
 }
 
 export const removeName = (people: BookPeople, word: string): BookPeople => ({
@@ -55,15 +66,29 @@ export const removeName = (people: BookPeople, word: string): BookPeople => ({
 });
 
 /** 把 word 并入 main，连同已经并进 word 的别名。 */
-export const mergeName = (people: BookPeople, word: string, main: string): BookPeople => ({
-  ...people,
-  merged: { ...Object.fromEntries(Object.entries(people.merged).map(([alias, to]) => [alias, to === word ? main : to])), [word]: main },
-});
+export const mergeName = (people: BookPeople, word: string, main: string): BookPeople =>
+  tidyLabels({
+    ...people,
+    merged: { ...Object.fromEntries(Object.entries(people.merged).map(([alias, to]) => [alias, to === word ? main : to])), [word]: main },
+  });
+
+/** 把几个名字（连同它们的别名）合并成一行，主名是 main：其中一个名字，或正文里连写的全名。label 是所有者另起的显示名。 */
+export function mergeAs(people: BookPeople, words: string[], main: string, label?: string): BookPeople {
+  const { [main]: _, ...merged } = people.merged;
+  const { [main]: __, ...labels } = people.labels ?? {};
+  const aliases = [...words, ...Object.keys(merged).filter((alias) => words.includes(merged[alias]!))].filter((w) => w !== main);
+  return tidyLabels({
+    ...people,
+    removed: people.removed.filter((w) => w !== main),
+    merged: { ...merged, ...Object.fromEntries(aliases.map((w) => [w, main])) },
+    labels: label ? { ...labels, [main]: label } : labels,
+  });
+}
 
 export interface Person {
   /** 名单里的主名，编辑名单时用它。 */
   main: string;
-  /** 显示的名字：主名还没出现过时用别名，不剧透。 */
+  /** 显示的名字：所有者起的显示名，没有时用主名；主名在后面才出现时用别名，不剧透。 */
   name: string;
   /** 出现过的名字，主名在前。 */
   words: string[];
@@ -96,14 +121,14 @@ export async function countPeople(groups: string[][], chapterCount: number, save
 }
 
 /** 前 end 章里出现过的人，出现多的在前。 */
-export function rankPeople({ groups, counts, firstOf }: Pick<Awaited<ReturnType<typeof countPeople>>, "groups" | "counts" | "firstOf">, end: number): Person[] {
+export function rankPeople({ groups, counts, firstOf }: Pick<Awaited<ReturnType<typeof countPeople>>, "groups" | "counts" | "firstOf">, end: number, labels: BookPeople["labels"] = {}): Person[] {
   return groups
     .flatMap((words, i) => {
       const own = counts[i]!.slice(0, end);
       const first = own.findIndex((n) => n > 0);
       if (first < 0) return [];
       const seen = words.length > 1 ? words.filter((w) => firstOf.get(w)! >= 0 && firstOf.get(w)! < end) : words;
-      return [{ main: words[0]!, name: seen[0]!, words: seen, counts: own, total: own.reduce((a, b) => a + b, 0), first, peak: own.indexOf(Math.max(...own)) }];
+      return [{ main: words[0]!, name: labels[words[0]!] ?? seen[0]!, words: seen, counts: own, total: own.reduce((a, b) => a + b, 0), first, peak: own.indexOf(Math.max(...own)) }];
     })
     .sort((a, b) => b.total - a.total);
 }

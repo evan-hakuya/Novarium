@@ -11,12 +11,18 @@ export interface BookPeople {
   removed: string[];
   /** 同一个人：别名 → 主名。 */
   merged: Record<string, string>;
+  /** 所有者说过不是同一个人的，不再提示合并。 */
+  apart?: [string, string][];
+  /** 所有者给一行起的显示名：主名 → 显示名。不在正文里找，总是显示。 */
+  labels?: Record<string, string>;
 }
 
 /** 按一个版本数好的次数：一组名字（用换行连接）→ [章节序号, 次数, …]，只列有出现的章。 */
 export interface PeopleCounts {
   versionId: string;
   rows: Record<string, number[]>;
+  /** 正文里「洛维安·格雷」这样连写的全名，按 names 这些名字找；没有这一项表示还没找过。 */
+  joined?: { names: string[]; forms: Record<string, number[]> };
 }
 
 export interface PeopleData {

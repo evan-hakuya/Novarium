@@ -15,7 +15,7 @@ const FUNCTION =
 const MAX_LENGTH = 6;
 const EXAMPLE_CHARS = 14;
 /** 「洛维安·格雷」中间的点；有的文稿写成句点。 */
-const DOTS = "·•‧・.．";
+export const DOTS = "·•‧・.．";
 /** 名字后面常接的动作。 */
 const ACTION = /^(?:(?:低声|轻声|沉声|冷声|微微|连忙|立刻|缓缓|轻轻)?(?:说|问|笑|答|喊|叹|道[：:，,。])|点了?点?头|摇了?摇?头|皱了?皱?眉|看着|看了|望着|沉默|愣了|抬起|转过|走到|站在|坐在)/;
 
@@ -139,6 +139,34 @@ function example(text: string, word: string, at: number): string {
   const from = text.indexOf(word, Math.floor(text.length * at));
   const i = from < 0 ? text.indexOf(word) : from;
   return text.slice(Math.max(0, i - EXAMPLE_CHARS), i + word.length + EXAMPLE_CHARS).replace(/\s+/g, " ");
+}
+
+/** 各章里由两个名字用点连成的全名，例如「洛维安·格雷」：全名 → [章节序号, 次数, …]。总共不到 min 次的不要。点的写法不同算同一个，用最常见的写法。 */
+export function countJoined(chapters: readonly string[], names: readonly string[], min = 3): Record<string, number[]> {
+  if (names.length < 2) return {};
+  const any = `(${[...names].sort((a, b) => b.length - a.length).map(escape).join("|")})`;
+  // 只向前看，「甲·乙·丙」里的「甲·乙」和「乙·丙」都算。
+  const pattern = new RegExp(`(?=${any}([${DOTS}])${any})`, "g");
+  type Form = { row: number[]; total: number; dots: Map<string, number> };
+  const found = new Map<string, Form>();
+  chapters.forEach((text, order) => {
+    let last = -1;
+    for (const { index, 1: a, 2: dot, 3: b } of text.matchAll(pattern)) {
+      // 同一个点前面已经找到更长的名字：「丽安娜·格雷」里没有「安娜·格雷」。
+      const at = index + a!.length;
+      if (at === last) continue;
+      last = at;
+      const form: Form = found.get(`${a}\n${b}`) ?? { row: [], total: 0, dots: new Map() };
+      if (form.row.at(-2) === order) form.row[form.row.length - 1]!++;
+      else form.row.push(order, 1);
+      form.total++;
+      form.dots.set(dot!, (form.dots.get(dot!) ?? 0) + 1);
+      found.set(`${a}\n${b}`, form);
+    }
+  });
+  return Object.fromEntries(
+    [...found].filter(([, { total }]) => total >= min).map(([names, { row, dots }]) => [names.replace("\n", [...dots].sort((x, y) => y[1] - x[1])[0]![0]), row]),
+  );
 }
 
 const escape = (word: string) => word.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
