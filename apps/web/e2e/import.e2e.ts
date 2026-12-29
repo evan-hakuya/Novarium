@@ -3409,9 +3409,22 @@ test("the people page finds names, tracks them by chapter and opens the marked c
     await name("旅人先生").click();
     await expect(row("旅人先生").getByText("首次出场")).toBeVisible();
 
+    // 以后出现一个同名的人：两行都能打开。
+    const url = `/api/admin/books/${id}/people`;
+    const { people } = await (await page.request.get(url)).json();
+    const [main] = Object.keys(people.labels);
+    expect((await page.request.put(url, { data: { people: { ...people, labels: { [main!]: "沈砚秋" } }, base: people } })).ok()).toBe(true);
+    await page.goto(`/books/${id}/people`);
+    await expect(name("沈砚秋")).toHaveCount(2);
+    const real = page.getByRole("listitem").filter({ has: name("沈砚秋"), hasText: "120 次" });
+    await real.getByRole("button", { name: /^沈砚秋/ }).first().click();
+    await expect(real.getByText("首次出场")).toBeVisible();
+    await expect(page.getByText("首次出场", { exact: true })).toHaveCount(1);
+    await hint.waitFor({ state: "detached" });
     // 分开后，自己起的名字也去掉。
     await add("格雷");
-    await expect(name("旅人先生")).toHaveCount(0);
+    await expect(name("沈砚秋")).toHaveCount(1);
+    await hint.getByRole("button", { name: "1 组名字" }).click();
     await expect(row("洛维安")).toContainText("160 次");
     await pair.getByRole("button", { name: "不是" }).click();
     await expect(page.getByRole("status")).toHaveText("已记下「格雷」和「洛维安」不是同一个人，不再提示。");

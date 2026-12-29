@@ -47,7 +47,7 @@ export function groupPeople({ words, added, removed, merged }: BookPeople): stri
   return [...new Set([...found, ...added, ...Object.values(merged)])].filter((w) => !removed.includes(w) && !Object.hasOwn(merged, w)).map((w) => [w, ...Object.keys(merged).filter((alias) => merged[alias] === w)]);
 }
 
-/** 只留下还有别名的那些行的显示名：分开、移除或并入别人后，显示名跟着去掉。 */
+/** 只留下还有别名的那些行的显示名：分开或并入别人后，显示名跟着去掉。 */
 function tidyLabels({ labels, ...people }: BookPeople): BookPeople {
   const kept = Object.entries(labels ?? {}).filter(([main]) => Object.values(people.merged).includes(main));
   return kept.length > 0 ? { ...people, labels: Object.fromEntries(kept) } : people;

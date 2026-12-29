@@ -38,6 +38,11 @@ it("已经有不带称呼的名字时不提示；「林文君」也算一个姓�
   expect(brief(suggestPairs([person("林同学", 20), person("林叔", 9), person("林早", 8)], {}, undefined, 1)).map((p) => p[1])).toEqual(["林早", "林早"]);
 });
 
+it("对上的那一行起过显示名时，原因里写真名", () => {
+  const [pair] = suggestPairs([person("林同学", 20), { ...person("林晚", 90), name: "旅人先生" }], {}, undefined, 1);
+  expect(pair).toMatchObject({ names: ["旅人先生", "林同学"], reason: "「林同学」去掉称呼是「林」，名单里以它开头的姓名只有「林晚」。" });
+});
+
 describe("连写的全名", () => {
   const people = [person("洛维安", 80), person("格雷", 40), person("安娜", 30)];
 

@@ -417,7 +417,8 @@ function Tracks({
   menu: (p: Person) => ReactNode;
 }) {
   const [ref, width] = useWidth();
-  const active = people.find((p) => search.name !== undefined && [p.name, ...p.words].includes(search.name));
+  // 地址里记真名：显示名可能和另一个人的名字相同。
+  const active = people.find((p) => search.name !== undefined && p.words.includes(search.name));
   // 展开的行总是列出来：刚加上的名字可能排在很后面。
   const shown = people.filter((p, i) => search.all || i < SHOWN || p === active);
   // 看完章节返回时，回到刚才展开的那一行。
@@ -443,7 +444,7 @@ function Tracks({
             const on = p === active;
             const at = on && search.at !== undefined && search.at < end ? search.at : null;
             const index = at === null ? -1 : bins.findIndex((b) => at >= b.from && at < b.to);
-            const pick = (i: number) => setSearch({ name: p.name, at: bins[Math.min(bins.length - 1, Math.max(0, i))]!.peak });
+            const pick = (i: number) => setSearch({ name: p.words[0], at: bins[Math.min(bins.length - 1, Math.max(0, i))]!.peak });
             return (
               <li key={p.main} ref={on ? activeRow : undefined}>
                 <div className={cn(row, "-mx-2 rounded-lg px-2", on && "bg-muted/40")}>
@@ -451,7 +452,7 @@ function Tracks({
                     type="button"
                     title={p.words.join("、")}
                     aria-expanded={on}
-                    onClick={() => setSearch({ name: on ? undefined : p.name, at: undefined })}
+                    onClick={() => setSearch({ name: on ? undefined : p.words[0], at: undefined })}
                     className="group/name min-h-11 min-w-0 rounded-sm text-left outline-none focus-visible:ring-2 focus-visible:ring-ring"
                   >
                     <span className={cn("line-clamp-2 text-sm leading-tight wrap-anywhere underline-offset-4 group-hover/name:underline", on && "font-medium")}>

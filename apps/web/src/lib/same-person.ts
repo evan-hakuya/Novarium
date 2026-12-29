@@ -60,7 +60,7 @@ function byTitle(people: Person[], isApart: Apart): Pair[] {
     // 同姓的不止一个时猜不准，不提示。
     const [to] = hits;
     if (hits.length !== 1 || !to || isApart(from, to)) return [];
-    const reason = to.words.includes(rest) ? `「${name}」去掉称呼就是「${rest}」。` : `「${name}」去掉称呼是「${rest}」，名单里以它开头的姓名只有「${to.name}」。`;
+    const reason = to.words.includes(rest) ? `「${name}」去掉称呼就是「${rest}」。` : `「${name}」去掉称呼是「${rest}」，名单里以它开头的姓名只有「${to.words.find(isMatch)}」。`;
     return [{ from, to, names: [to.name, from.name], reason }];
   });
 }
