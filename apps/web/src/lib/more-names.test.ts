@@ -61,6 +61,10 @@ describe("补上总跟着的字", () => {
     expect(find(`${text}\n${lines((l, r) => `${l}郑安${r}`)}`)).toEqual(["郑安"]);
   });
 
+  it("以「微、刚、道」结尾的名字不切短", () => {
+    for (const who of ["沈知微", "王小刚", "沈问道"]) expect(find(lines((_, r) => `“${r}。”${who}说道。`))).toEqual([who]);
+  });
+
   it("后面总接动作时在那里断开", () => {
     for (const act of ["说道", "开口道", "无奈道", "淡淡道", "小声说", "耸耸肩"]) expect(find(lines((_, r) => `“${r}。”林晚${act}。`, 3))).toEqual(["林晚"]);
   });
