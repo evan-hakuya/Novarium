@@ -48,8 +48,7 @@ export function RelationGraph({
   setSearch: (next: RelationSearch) => void;
 }) {
   const [ref, width] = useWidth();
-  // 量到宽度之前按宽的算：先按手机画会丢掉选中的第 15～20 人，列表也会滚回开头。
-  const narrow = width > 0 && width < NARROW;
+  const narrow = width < NARROW;
   const height = narrow ? 460 : 520;
   const from = search.rest ? 1 : 0;
   const count = Math.min(people.length, from + (narrow ? SHOWN_NARROW : RELATED));
@@ -93,12 +92,15 @@ export function RelationGraph({
             />
           )}
         </div>
-        <RelationList
-          {...{ bookId, people, chapters, color, list, picked, open, height }}
-          onPoint={setPointed}
-          onOpen={(r) => setSearch({ pair: r ? pairKey(people, r) : undefined })}
-          onClear={() => choose(null)}
-        />
+        {/* 量到宽度才知道画几个人；先渲染的话，人数一变，点开的那一行就滚走了。 */}
+        {width > 0 && (
+          <RelationList
+            {...{ bookId, people, chapters, color, list, picked, open, height }}
+            onPoint={setPointed}
+            onOpen={(r) => setSearch({ pair: r ? pairKey(people, r) : undefined })}
+            onClear={() => choose(null)}
+          />
+        )}
       </div>
       <p className="text-xs text-muted-foreground">线越粗，两人越常在同一段里出现；圆越大，出现越多。颜色相同，这些角色常常同段出现，不代表阵营；红色是出现最多的人。</p>
     </div>
