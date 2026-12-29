@@ -1627,20 +1627,25 @@ test("a page that throws offers a refresh and a way back to the library", async 
   await page.goto("/");
   const alert = page.getByRole("alert");
   await expect(alert.getByRole("heading", { name: "页面出错了" })).toBeVisible();
-  await alert.getByText("错误信息", { exact: true }).click();
-  await expect(alert.getByText(/^TypeError: /)).toBeVisible();
+  await page.getByText("错误信息", { exact: true }).click();
+  await expect(page.getByText(/^TypeError: /)).toBeVisible();
   await page.setViewportSize({ width: 390, height: 844 });
   expect(await page.evaluate(() => document.documentElement.scrollWidth - innerWidth)).toBe(0);
   await page.unroute(broken);
-  await alert.getByRole("button", { name: "刷新页面" }).click();
+  await page.getByRole("button", { name: "刷新页面" }).click();
   await expect(page.getByRole("heading", { name: "书库", exact: true })).toBeVisible();
   await expect(alert).toHaveCount(0);
   await page.route(broken, (route) => route.fulfill({ json: { books: {} } }));
   await page.goto("/stats");
   await expect(alert).toBeVisible();
   await page.unroute(broken);
-  await alert.getByRole("link", { name: "回书库" }).click();
+  await page.getByRole("link", { name: "回书库" }).click();
   await expect(page.getByRole("heading", { name: "书库", exact: true })).toBeVisible();
+  // 会话都读不到时，两个出口也在。
+  await page.route("**/api/auth/session", (route) => route.fulfill({ status: 500, json: {} }));
+  await page.reload();
+  await expect(alert).toBeVisible();
+  await expect(page.getByRole("link", { name: "回书库" })).toBeVisible();
 });
 
 test("the statistics page links to books and to the filtered library", async ({ page, context }) => {
