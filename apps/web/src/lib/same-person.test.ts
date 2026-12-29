@@ -2,7 +2,7 @@ import { describe, expect, it } from "vitest";
 import { countJoined, countRanks, parseRank } from "./names";
 import type { BookPeople } from "@/api/people";
 import type { Person } from "./people";
-import { keepApart, namesFor, suggestGroups, withoutTitle, type Group } from "./same-person";
+import { keepApart, namesFor, suggestGroups, unsettled, withoutTitle, type Group } from "./same-person";
 
 const person = (name: string, total: number, words = [name]): Person => ({ main: name, name, words, counts: [total], total, first: 0, peak: 0 });
 const NONE: BookPeople = { words: {}, added: [], removed: [], merged: {} };
@@ -76,16 +76,43 @@ describe("只叫名", () => {
   it("有几个人叫这个名，或只剩一个字而对方更少见时不提示", () => {
     expect(suggest([person("沈砚秋", 90), person("林砚秋", 80), person("砚秋", 50)])).toEqual([]);
     expect(suggest([person("沈砚秋", 10), person("阿秋", 20)])).toEqual([]);
+    expect(suggest([person("沈砚秋", 90), person("欧阳砚秋", 80), person("砚秋", 50)])).toEqual([]);
+    expect(suggest([person("狼王", 90), person("小王", 20)])).toEqual([]);
+  });
+});
+
+describe("合成一组", () => {
+  it("叫法的叫法归到同一个角色", () => {
+    expect(brief(suggest([person("沈砚秋", 900), person("砚秋", 90), person("砚秋先生", 9)]))).toEqual(["砚秋→沈砚秋", "砚秋先生→沈砚秋"]);
+    expect(brief(suggest([person("洛维安", 80), person("格雷", 40), person("格雷先生", 5)], { "洛维安·格雷": [0, 20] }))).toEqual(["格雷→洛维安", "格雷先生→洛维安"]);
+  });
+
+  it("有准确的名字时用它；译名的后半截不算", () => {
+    expect(brief(suggest([person("丽安娜", 90), person("安娜", 50), person("安娜小姐", 9)]))).toEqual(["安娜小姐→安娜"]);
+    expect(suggest([person("丽安娜", 90), person("安娜小姐", 9)])).toEqual([]);
+  });
+
+  it("记下的名字并进了别人，仍然不再提示；也不能一起并进第三个人", () => {
+    const rows = [{ ...person("砚秋", 90), main: "沈砚秋" }, person("砚秋同学", 9)];
+    const people = { ...NONE, merged: { 沈砚秋: "旅人", 砚秋: "旅人" }, apart: [["砚秋同学", "沈砚秋"]] as [string, string][] };
+    expect(suggestGroups([{ ...rows[0]!, main: "旅人" }, rows[1]!], {}, people, 1)).toEqual([]);
+    expect(brief(suggest([person("沈砚秋", 900), person("砚秋", 90), person("阿秋", 9)], {}, [["阿秋", "砚秋"]]))).toEqual(["砚秋→沈砚秋"]);
+  });
+
+  it("重新统计完之前，只留下还没处理的", () => {
+    const groups = suggest([person("沈砚秋", 900), person("砚秋", 90), person("阿秋", 9), person("林晚", 50), person("林同学", 5)]);
+    expect(brief(unsettled(groups, { ...NONE, merged: { 砚秋: "沈砚秋" }, apart: [["阿秋", "沈砚秋"]] }))).toEqual(["林同学→林晚"]);
+    expect(brief(unsettled(groups, { ...NONE, merged: { 沈砚秋: "砚秋", 阿秋: "砚秋" }, removed: ["林同学"] }))).toEqual([]);
   });
 });
 
 describe("排行", () => {
   it("认出排行，数带姓的叫法；不带称呼的「周三」不单独算", () => {
-    expect(["老九", "九哥", "九", "小二", "阿七姐", "九天", "沈九爷"].map(parseRank)).toEqual([{ rank: "九", title: "" }, { rank: "九", title: "哥" }, null, { rank: "二", title: "" }, { rank: "七", title: "姐" }, null, null]);
+    expect(["老九", "九哥", "九", "小二", "沈九", "九天", "沈九爷"].map(parseRank)).toEqual([{ rank: "九", title: "" }, { rank: "九", title: "哥" }, null, { rank: "二", title: "" }, null, null, { surname: "沈", rank: "九", title: "爷" }]);
     expect(countRanks(["沈九爷来了，沈九哥！", "沈九爷，沈九。沈九十岁。周三，周三，周三见。"])).toEqual({ 沈九爷: [0, 1, 1, 1], 沈九哥: [0, 1], 沈九: [1, 1] });
   });
 
-  const people = [person("沈砚秋", 900), person("九爷", 50), person("老九", 40), person("九姐", 30), person("六哥", 20)];
+  const people = [person("沈砚秋", 900), person("九爷", 50), person("老九", 40), person("六姐", 20)];
   const known = { ...NONE, words: Object.fromEntries(people.map((p) => [p.main, "person" as const])) };
   const ranks = { 沈九爷: [0, 5, 4, 5], 沈九哥: [0, 1], 沈九: [0, 8] };
 
@@ -103,13 +130,26 @@ describe("排行", () => {
     expect(suggestGroups(rows, { ranks }, { ...NONE, apart: [["沈九", "沈砚秋"]] }, 9)).toEqual([]);
   });
 
+  it("名单里的「沈九爷」也合进来", () => {
+    expect(brief(suggestGroups([...people, person("沈九爷", 11)], { ranks }, known, 9))).toEqual(["九爷→沈砚秋", "老九→沈砚秋", "沈九爷→沈砚秋", "沈九→沈砚秋"]);
+  });
+
+  it("「三叔」不当作主角；不同的排行或男女对上同一个人时都不提示", () => {
+    const elder = { 沈三叔: [0, 9], 沈三: [0, 9] };
+    expect(suggest([person("沈砚秋", 900), person("三叔", 50)], {})).toEqual([]);
+    expect(suggestGroups([person("沈砚秋", 900), person("三叔", 50)], { ranks: elder }, NONE, 9)).toEqual([]);
+    expect(brief(suggestGroups([person("沈砚秋", 900), person("三叔", 50), person("沈三", 9)], { ranks: elder }, NONE, 9))).toEqual(["三叔→沈三"]);
+    for (const [name, form] of [["九姐", "沈九姐"], ["六哥", "沈六哥"]] as const)
+      expect(suggestGroups([person("沈砚秋", 900), person("九哥", 50), person(name, 30)], { ranks: { ...ranks, [form]: [0, 5] } }, NONE, 9)).toEqual([]);
+  });
+
   it("名单里就有「沈九」时，「九爷」说的是他", () => {
     expect(brief(suggestGroups([...people, person("沈九", 60)], { ranks }, known, 9))).toEqual(["九爷→沈九", "老九→沈九"]);
   });
 
   it("次数不够、同姓不止一个、别的姓也有这个排行时不提示；只算前 end 章", () => {
     expect(suggestGroups(people, { ranks: { 沈九爷: [0, 2, 5, 9] } }, known, 5)).toEqual([]);
-    expect(suggestGroups([...people, person("沈清", 10)], { ranks }, known, 9)).toEqual([]);
+    for (const other of ["沈清", "沈文君"]) expect(suggestGroups([...people, person(other, 10)], { ranks }, known, 9)).toEqual([]);
     expect(suggestGroups(people, { ranks: { ...ranks, 赵九爷: [0, 4] } }, known, 9)).toEqual([]);
   });
 });

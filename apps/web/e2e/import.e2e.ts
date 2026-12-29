@@ -3303,7 +3303,11 @@ test("all the names of one character are merged at once, including one missing f
   await expect(group.getByText("没勾选的会记为不是同一个人", { exact: false })).toBeVisible();
   await group.getByRole("button", { name: /^选择/ }).click();
   await expect(group.getByRole("button", { name: "合并为「沈先生」" })).toHaveCount(0);
-  await group.getByRole("button", { name: /^选择/ }).press("Escape");
+  // 自己起的名字不能和没勾选的人相同。
+  await group.getByRole("button", { name: "自定义…" }).click();
+  await group.getByRole("textbox", { name: "合并后显示的名字" }).fill("沈先生");
+  await expect(group.getByRole("alert")).toHaveText("「沈先生」是名单里另一个人的名字。");
+  await group.getByRole("button", { name: "取消" }).click();
   await group.getByRole("button", { name: "合并 4 个" }).click();
   await expect(page.getByRole("status")).toContainText("合并为「沈砚秋」。没勾选的「沈先生」记为不是同一个人，不再提示。");
   await expect(hint).toHaveCount(0);

@@ -7,12 +7,13 @@ const MOTHER = ["母亲", "妈妈", "老妈"];
 const FATHER = ["父亲", "爸爸", "老爸"];
 /** 「罗兰夫人」可能就是罗兰；「林太太」「林晚太太」不是林晚。 */
 const WIFE = ["太太", "夫人"];
+const KIN = [...MOTHER, ...FATHER, ...WIFE];
 /** 平辈的称呼：同姓有几个人时，多半说的是最常出现的那个。长辈和职务不行。 */
 const PEER = ["同学", "君", "桑", "酱", "某"];
 /** 只有一个字的姓加上这些，是泛称。 */
 const GENERIC = ["哥", "姐", "爷", "妹"];
 const TITLES = [
-  ...[...MOTHER, ...FATHER, ...WIFE, ...PEER, ...GENERIC],
+  ...[...KIN, ...PEER, ...GENERIC],
   ..."代理理事长 副会长 理事长 董事长 委员长 检察长 先生 小姐 女士 老师 医生 主任 院长 教授 会长 社长 部长 局长 队长 学姐 学长 学妹 学弟 老板 阿姨 少爷 伯爵 公爵 侯爵 子爵 亲王 大帝 总 叔 姨".split(" "),
 ].sort((a, b) => b.length - a.length);
 /** 名单里一个词最多几个字（服务端同样限制）。 */
@@ -56,28 +57,54 @@ interface Hint extends Omit<Alias, "person"> {
   to: Person;
 }
 
-type Apart = (a: Alias["person"], b: Person) => boolean;
+type Apart = (a: Alias["person"], b: Alias["person"]) => boolean;
 
 /**
  * 从名单里找可能是同一个人的几行（ADR 0017）。只看前 end 章，不透露后面的内容。
  * joined 是正文里连写的全名，ranks 是姓加排行的叫法。
  */
 export function suggestGroups(listed: Person[], { joined = {}, ranks = {} }: { joined?: Record<string, number[]>; ranks?: PeopleCounts["ranks"] }, people: BookPeople, end: number): Group[] {
-  const all = (p: Alias["person"]) => [p.main, ...p.words];
-  const isApart: Apart = (a, b) => !!people.apart?.some(([x, y]) => (all(a).includes(x) && all(b).includes(y)) || (all(a).includes(y) && all(b).includes(x)));
+  const isApart = apartIn(people);
   // 名单里已经有的、并进别人的和移除过的，不算「名单里没有」。
   const known = new Set([...allNames(people), ...Object.keys(people.merged), ...Object.values(people.merged), ...people.removed]);
-  const groups = new Map<Person, Alias[]>();
-  const from = new Set<string>();
-  for (const { from: person, to, ...hint } of [...byRank(listed, ranks, known, end), ...byTitle(listed), ...byGivenName(listed), ...byFullName(listed, joined, end, isApart)]) {
+  const hints = new Map<string, Hint>();
+  for (const hint of [...byRank(listed, ranks, known, end), ...byTitle(listed), ...byGivenName(listed), ...byFullName(listed, joined, end, isApart)]) {
     // 一个叫法只提示一次；两行互相指着时，用先找到的。
-    if (isApart(person, to) || from.has(person.main) || groups.get(person as Person)?.some((a) => a.person === to)) continue;
-    from.add(person.main);
-    groups.set(to, [...(groups.get(to) ?? []), { person, ...hint }]);
+    if (!isApart(hint.from, hint.to) && !hints.has(hint.from.main) && hints.get(hint.to.main)?.to !== hint.from) hints.set(hint.from.main, hint);
+  }
+  const groups = new Map<Person, Alias[]>();
+  for (const { from: person, to: direct, ...hint } of hints.values()) {
+    // 「砚秋先生」是砚秋，砚秋是沈砚秋：都归到沈砚秋。绕回来的不提示。
+    let to = direct;
+    const seen = new Set([person.main]);
+    while (hints.has(to.main) && !seen.has(to.main)) {
+      seen.add(to.main);
+      to = hints.get(to.main)!.to;
+    }
+    const group = groups.get(to) ?? [];
+    // 说过不是同一个人的，也不能一起并进第三个人。
+    if (seen.has(to.main) || isApart(person, to) || group.some((a) => isApart(person, a.person))) continue;
+    groups.set(to, [...group, { person, ...hint }]);
   }
   return [...groups]
     .map(([to, aliases]) => ({ to, aliases: aliases.sort((a, b) => b.person.total - a.person.total) }))
     .sort((a, b) => b.aliases.length - a.aliases.length || b.to.total - a.to.total);
+}
+
+/** 所有者说过两行不是同一个人。记下的名字后来可能并进了别人，按现在的主名比。 */
+function apartIn({ apart, merged }: BookPeople): Apart {
+  const has = (p: Alias["person"], word: string) => p.main === (merged[word] ?? word) || p.words.includes(word);
+  return (a, b) => !!apart?.some(([x, y]) => (has(a, x) && has(b, y)) || (has(a, y) && has(b, x)));
+}
+
+/** 改名单之前找到的提示里，还没处理的那些：重新统计完之前先显示它们。 */
+export function unsettled(groups: Group[], people: BookPeople): Group[] {
+  const isApart = apartIn(people);
+  const isGone = (word: string) => Object.hasOwn(people.merged, word) || people.removed.includes(word);
+  return groups.flatMap(({ to, aliases }) => {
+    const left = isGone(to.main) ? [] : aliases.filter(({ person }) => !isGone(person.main) && !isApart(person, to));
+    return left.length > 0 ? [{ to, aliases: left }] : [];
+  });
 }
 
 /** 合并后可以显示的名字，「合并」用第一个：所有者起过的，正文里的全名，再是各个叫法。 */
@@ -97,35 +124,52 @@ const countUntil = (row: readonly number[], end: number) => {
 const isPlain = (word: string) => withoutTitle(word) === null && !/^[小阿]/.test(word) && !parseRank(word);
 const hasSurname = (word: string) => SURNAMES.includes(word[0]!);
 
-/** 「九哥」「老九」：正文里有「沈九爷」，名单里姓沈的只有一个。 */
+/** 是某个人自己的姓名，数同姓的人时要算上。「沈文君」虽然以「君」结尾，也是；「沈会长」「沈晚母亲」和已经有沈晚时的「沈晚先生」不是。 */
+function isFullName(word: string, words: Set<string>): boolean {
+  if (parseRank(word)) return false;
+  const bare = withoutTitle(word);
+  return bare === null || (bare.length > 1 && !isRanked(bare) && !words.has(bare) && !KIN.includes(titleOf(word)));
+}
+
+const MALE = "哥爷弟少";
+const FEMALE = "姐妹";
+const genderOf = (title: string) => [MALE, FEMALE].find((t) => title && t.includes(title));
+
+/** 「九哥」「老九」「沈九爷」：正文里有「沈九爷」，名单里姓沈的只有一个。 */
 function byRank(people: Person[], ranks: Record<string, number[]>, known: Set<string>, end: number): Hint[] {
   const counts = new Map(Object.entries(ranks).map(([word, row]) => [word, countUntil(row, end)] as const));
-  return people.flatMap((from) => {
+  const words = new Set(people.flatMap((p) => p.words));
+  const found = people.flatMap((from) => {
     const parsed = from.words.map(parseRank).find((r) => r);
     if (!parsed) return [];
-    // 「九姐」不看「沈九爷」；「老九」都看。
-    const same = ["姐妹", "哥爷叔弟少"].find((t) => parsed.title && t.includes(parsed.title)) ?? "哥爷叔弟姐妹少";
-    const [best, next] = [...SURNAMES]
+    // 「九姐」不看「沈九爷」；「老九」都看。「三叔」是长辈，常和主角同姓，只在名单里就有「沈三」时才配。
+    const isElder = parsed.title === "叔";
+    const titles = isElder ? "叔" : (genderOf(parsed.title) ?? MALE + FEMALE);
+    const [best, next] = [...(parsed.surname ?? SURNAMES)]
       .map((surname) => {
-        const forms = [...same].map((t) => surname + parsed.rank + t).sort((a, b) => (counts.get(b) ?? 0) - (counts.get(a) ?? 0));
+        const forms = [...titles].map((t) => surname + parsed.rank + t).sort((a, b) => (counts.get(b) ?? 0) - (counts.get(a) ?? 0));
         return { short: surname + parsed.rank, form: forms[0]!, count: forms.reduce((sum, f) => sum + (counts.get(f) ?? 0), 0) };
       })
       .sort((a, b) => b.count - a.count);
     if (!best || best.count < MIN_RANKED || best.count < (next?.count ?? 0) * CLEAR_RANK) return [];
     // 名单里就有「沈九」时，「九哥」说的是他。
     const listed = people.filter((p) => p.words.includes(best.short));
-    const isMatch = (w: string) => w.length >= 2 && w.length <= 4 && w[0] === best.short[0] && isPlain(w);
+    if (isElder && listed.length === 0) return [];
+    const isMatch = (w: string) => w.length >= 2 && w.length <= 4 && w[0] === best.short[0] && isFullName(w, words);
     const hits = listed.length > 0 ? listed : people.filter((p) => p.words.some(isMatch));
     const [to] = hits;
     if (hits.length !== 1 || !to) return [];
-    const found = `正文里有「${best.form}」这类叫法 ${best.count} 次，名单里`;
-    const reason = listed.length > 0 ? `${found}有「${best.short}」。` : `${found}姓${best.short[0]}的只有「${to.words.find(isMatch)}」。`;
+    const start = `正文里有「${best.form}」这类叫法 ${best.count} 次，名单里`;
+    const reason = listed.length > 0 ? `${start}有「${best.short}」。` : `${start}姓${best.short[0]}的只有「${to.words.find(isMatch)}」。`;
     const hints: Hint[] = to === from || from.words.some(isPlain) ? [] : [{ from, to, reason }];
     const total = counts.get(best.short) ?? 0;
     // 「周三」多半是星期。
     if (listed.length === 0 && !known.has(best.short) && best.short[0] !== "周" && total >= MIN_RANKED) hints.push({ from: { main: best.short, name: best.short, words: [best.short], total }, to, reason, unlisted: true });
-    return hints;
+    return [{ to, rank: parsed.rank, gender: genderOf(parsed.title), hints }];
   });
+  // 「六哥」「九哥」或「九哥」「九姐」对上同一个人：至少有一个不是，都不提示。
+  const clashes = (key: "rank" | "gender", to: Person) => new Set(found.flatMap((f) => (f.to === to && f[key] ? [f[key]] : []))).size > 1;
+  return found.flatMap(({ to, hints }) => (clashes("rank", to) || clashes("gender", to) ? [] : hints));
 }
 
 /** 去掉称呼后，对得上一个人。 */
@@ -141,13 +185,12 @@ function byTitle(people: Person[]): Hint[] {
     if (rest.length === 1 && GENERIC.includes(title)) return [];
     const kin = [[...MOTHER, ...WIFE, "阿姨"], FATHER].find((k) => k.includes(title));
     if (kin && !(title === "夫人" && words.has(rest)) && title !== "阿姨") return byKin(people, from, rest, kin, words);
-    // 「林叔」和「林同学」只有姓，谁也说明不了谁；「林文君」虽然以「君」结尾，也算一个姓林的人。
-    const isOther = (w: string) => {
-      const bare = withoutTitle(w);
-      return bare === rest || (bare !== null && (words.has(bare) || [...MOTHER, ...FATHER, ...WIFE].includes(titleOf(w)))) || !!parseRank(w);
-    };
-    const isMatch = (w: string) => w === rest || (!isOther(w) && (w.startsWith(rest) || (title && rest.length > 1 && w.endsWith(rest))));
-    const hits = people.filter((p) => p !== from && p.words.some(isMatch)).sort((a, b) => b.total - a.total);
+    // 「林叔」和「林同学」只有姓，谁也说明不了谁。以它结尾、只多一个字时要是姓：「安娜小姐」不是「丽安娜」。
+    const isPart = (w: string) => w.startsWith(rest) || (!!title && rest.length > 1 && w.endsWith(rest) && (w.length > rest.length + 1 || hasSurname(w)));
+    const isMatch = (w: string) => w === rest || (isPart(w) && withoutTitle(w) !== rest && isFullName(w, words));
+    // 名单里就有「砚秋」时，「砚秋先生」说的是他。
+    const exact = people.filter((p) => p !== from && p.words.includes(rest));
+    const hits = exact.length > 0 ? exact : people.filter((p) => p !== from && p.words.some(isMatch)).sort((a, b) => b.total - a.total);
     const [to, ...others] = hits;
     if (!to) return byKin(people, from, rest, kin, words);
     // 同姓的不止一个时猜不准，不提示。
@@ -172,12 +215,17 @@ function byGivenName(people: Person[]): Hint[] {
     const name = from.words[0]!;
     if (withoutTitle(name) !== null || parseRank(name)) return [];
     const given = name.replace(/^[小阿](?=.)/, "");
-    const isMatch = (w: string) =>
-      w !== name && w.endsWith(given) && isPlain(w) && (given.length > 1 ? w.length === given.length + 1 && hasSurname(w) : w.length >= 2 && w.length <= 4);
-    if (from.words.some(isMatch)) return [];
-    const hits = people.flatMap((p) => (p === from ? [] : p.words.filter(isMatch).slice(0, 1).map((full) => ({ p, full }))));
+    // 「小王」的王多半是姓。
+    if (given.length === 1 && hasSurname(given)) return [];
+    const isMatch = (w: string) => (given.length > 1 ? w.length === given.length + 1 && hasSurname(w) : w.length >= 2 && w.length <= 4);
+    // 名字以它结尾的都算：「欧阳砚秋」虽然不提示，也让「砚秋」猜不准。
+    const isRival = (w: string) => w !== name && w.length > given.length && w.endsWith(given) && isPlain(w);
+    if (from.words.some(isRival)) return [];
+    const rivals = people.flatMap((p) => (p === from ? [] : p.words.filter(isRival).map((full) => ({ p, full }))));
     // 「砚秋」和「沈砚秋」都叫「阿秋」：说的是同一个人，留下长的。
-    const [hit, ...others] = hits.filter(({ full }) => !hits.some((h) => h.full !== full && h.full.endsWith(full)));
+    const longest = rivals.filter(({ full }) => !rivals.some((x) => x.full !== full && x.full.endsWith(full)));
+    const hit = longest.find(({ full }) => isMatch(full));
+    const others = longest.filter(({ p }) => p !== hit?.p);
     // 只剩一个字时容易碰巧，要求对方更常出现。
     if (!hit || others.length > 0 || (given.length === 1 && hit.p.total <= from.total)) return [];
     const { p: to, full } = hit;

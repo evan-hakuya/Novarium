@@ -11,8 +11,8 @@ const num = (n: number) => n.toLocaleString("zh-CN");
 
 interface Props {
   disabled: boolean;
-  /** 是不是名单里别人的名字。 */
-  isTaken: (group: Group, name: string) => boolean;
+  /** 是不是别人的名字，没勾选的也算。 */
+  isTaken: (group: Group, chosen: Alias[], name: string) => boolean;
   /** 合并勾选的；没勾选的记为不是同一个人。 */
   onMerge: (group: Group, chosen: Alias[], name: string) => void;
   onApart: (group: Group) => void;
@@ -89,7 +89,7 @@ function GroupRow({ group, disabled, isTaken, onMerge, onApart }: Props & { grou
           count={many ? chosen.length : null}
           names={namesFor(to, chosen)}
           disabled={disabled}
-          isTaken={(name) => isTaken(group, name)}
+          isTaken={(name) => isTaken(group, chosen, name)}
           onMerge={(name) => onMerge(group, chosen, name)}
           onApart={() => onApart(group)}
         />

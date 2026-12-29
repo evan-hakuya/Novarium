@@ -17,7 +17,7 @@ import { DOTS } from "@/lib/names";
 import { addName, allNames, binCounts, bodyRanges, CANDIDATES, classify, countPeople, groupPeople, mergeAs, mergeName, rankPeople, removeName, scanNames, type Person } from "@/lib/people";
 import { WORKER_STALE } from "@/lib/process";
 import { relate, RELATED } from "@/lib/relations";
-import { keepApart, suggestGroups } from "@/lib/same-person";
+import { keepApart, suggestGroups, unsettled } from "@/lib/same-person";
 import { useWidth } from "@/lib/use-width";
 import { cn } from "@/lib/utils";
 
@@ -106,7 +106,7 @@ function People({ data: { book, version, chapters, reading }, people }: { data: 
     queryFn: async () => {
       const result = await countPeople(groups!, chapters.length, storedCounts()?.rows ?? {}, async (people) => (await scan({ people })).counts);
       if (result.changed) storeCounts({ rows: result.rows });
-      return result;
+      return { ...result, people: people! };
     },
     enabled: !!groups,
     staleTime: Infinity,
@@ -122,7 +122,13 @@ function People({ data: { book, version, chapters, reading }, people }: { data: 
       const { joined: saved, ranks: counted } = storedCounts() ?? {};
       // #451 之前数的没有 ranks，补数一次。
       if (counted && saved && names!.every((name) => saved.names.includes(name))) return { joined: saved.forms, ranks: counted };
-      const { joined: forms, ranks } = await scan({ joined: names! });
+      const found = await scan({ joined: names! }).catch((error: unknown) => {
+        // 补数失败时先用以前找好的全名，下次打开再补。
+        if (saved && names!.every((name) => saved.names.includes(name))) return null;
+        throw error;
+      });
+      if (!found) return { joined: saved!.forms };
+      const { joined: forms, ranks } = found;
       storeCounts({ joined: { names: names!, forms }, ranks });
       return { joined: forms, ranks };
     },
@@ -137,10 +143,10 @@ function People({ data: { book, version, chapters, reading }, people }: { data: 
 
   const hints = useMemo(() => {
     if (!people || !ranked || joined.isPending) return [];
-    // 重新统计完之前，列出的还是改动前的行：已经并进别人或移除的不再提示。
-    const listed = ranked.filter((p) => !people.removed.includes(p.main) && !Object.hasOwn(people.merged, p.main));
-    return suggestGroups(listed, joined.data ?? {}, people, end);
-  }, [people, ranked, joined.isPending, joined.data, end]);
+    // 重新统计完之前，列出的还是改动前的行：按改动前的名单找，去掉刚处理的。少了几行再找，会以为同姓的只剩一个。
+    if (counted.isPlaceholderData) return unsettled(suggestGroups(ranked, joined.data ?? {}, counted.data!.people, end), people);
+    return suggestGroups(ranked, joined.data ?? {}, people, end);
+  }, [people, ranked, counted.isPlaceholderData, counted.data, joined.isPending, joined.data, end]);
 
   // 关系只数出现最多的这些人：读到的部分和全书各取一次，切换「显示全书」不用重数。
   const graph = search.view === "relations";
@@ -315,8 +321,10 @@ function People({ data: { book, version, chapters, reading }, people }: { data: 
         <>
           <SamePerson
             groups={hints}
-            disabled={busy}
-            isTaken={({ to, aliases }, name) => ranked.some((p) => p !== to && !aliases.some((a) => a.person === p) && [p.name, ...p.words].includes(name))}
+            disabled={busy || counted.isPlaceholderData}
+            isTaken={({ to, aliases }, chosen, name) =>
+              [...ranked, ...aliases.map((a) => a.person)].some((p) => p !== to && !chosen.some((a) => a.person.main === p.main) && [p.name, ...p.words].includes(name))
+            }
             onMerge={({ to, aliases }, chosen, name) => {
               const rows = [...chosen.map((a) => a.person), to];
               const mains = rows.map((p) => p.main);

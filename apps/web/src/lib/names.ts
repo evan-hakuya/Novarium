@@ -176,10 +176,10 @@ export const SURNAMES =
 const RANK_TITLES = "哥爷叔弟姐妹少";
 const RANKS = "二三四五六七八九十";
 
-/** 「九哥」「老九」这样的排行，返回数字和称呼；不是时为 null。 */
-export function parseRank(word: string): { rank: string; title: string } | null {
-  const match = new RegExp(`^[老小阿]?([${RANKS}])([${RANK_TITLES}]?)$`).exec(word);
-  return match && word.length > 1 ? { rank: match[1]!, title: match[2]! } : null;
+/** 「九哥」「老九」「沈九爷」这样的排行；不是时为 null。「沈九」可能就是姓名，不算。 */
+export function parseRank(word: string): { surname?: string; rank: string; title: string } | null {
+  const match = new RegExp(`^(?:[老小阿]|([${SURNAMES}])(?=..))?([${RANKS}])([${RANK_TITLES}]?)$`).exec(word);
+  return match && word.length > 1 ? { surname: match[1], rank: match[2]!, title: match[3]! } : null;
 }
 
 /** 「沈九」：姓加排行。 */
