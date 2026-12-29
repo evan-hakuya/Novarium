@@ -72,6 +72,10 @@ describe("角色名单", () => {
     expect(await put({ ...counts, joined })).toBe(200);
     expect(await (await send(app, "GET", `/books/${ID}/people`)).json()).toEqual({ people: null, counts: { ...counts, joined } });
     for (const bad of [null, { names: ["甲"] }, { names: [1], forms: {} }, { names: [], forms: { 甲: [1] } }]) expect(await put({ ...counts, joined: bad })).toBe(400);
+    const ranks = { 沈九爷: [0, 3], 沈九: [] };
+    expect(await put({ ...counts, joined, ranks })).toBe(200);
+    expect(await (await send(app, "GET", `/books/${ID}/people`)).json()).toEqual({ people: null, counts: { ...counts, joined, ranks } });
+    for (const bad of [null, [], { 沈九爷: [1] }]) expect(await put({ ...counts, ranks: bad })).toBe(400);
     const near = { people: ["甲\n阿甲", "乙"], rows: { "0": [0, 3], "0 1": [0, 3] } };
     expect(await put({ ...counts, joined, near })).toBe(200);
     expect(await (await send(app, "GET", `/books/${ID}/people`)).json()).toEqual({ people: null, counts: { ...counts, joined, near } });

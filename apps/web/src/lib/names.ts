@@ -169,6 +169,38 @@ export function countJoined(chapters: readonly string[], names: readonly string[
   );
 }
 
+/** 常见的姓。不收「费」：多半是译名的开头。 */
+export const SURNAMES =
+  "王李张刘陈杨黄赵周吴徐孙朱马胡郭林何高梁郑罗宋谢唐韩曹许邓萧冯曾程蔡彭潘袁于董余苏叶吕魏蒋田杜丁沈姜范江傅钟卢汪戴崔任陆廖姚方金邱夏谭韦贾邹石熊孟秦阎薛侯雷白龙段郝孔邵史毛常万顾赖武康贺严尹钱施牛洪龚肖文欧裴柳花宁乔朴全权曲易颜柯温莫冷苗路凌童季柴车焦纪舒霍岳齐沐宫冉项祝鲍葛房鲁殷简楚阮墨洛慕卓翁华宗蓝关詹申游梅盛聂桂邢佟";
+/** 排行后面接的称呼。 */
+const RANK_TITLES = "哥爷叔弟姐妹少";
+const RANKS = "二三四五六七八九十";
+
+/** 「九哥」「老九」「沈九爷」这样的排行；不是时为 null。「沈九」可能就是姓名，不算。 */
+export function parseRank(word: string): { surname?: string; rank: string; title: string } | null {
+  const match = new RegExp(`^(?:[老小阿]|([${SURNAMES}])(?=..))?([${RANKS}])([${RANK_TITLES}]?)$`).exec(word);
+  return match && word.length > 1 ? { surname: match[1], rank: match[2]!, title: match[3]! } : null;
+}
+
+/** 「沈九」：姓加排行。 */
+export const isRanked = (word: string) => word.length === 2 && SURNAMES.includes(word[0]!) && RANKS.includes(word[1]!);
+
+/** 各章里姓加排行的叫法：「沈九爷」「沈九」各几次 → [章节序号, 次数, …]。带称呼的总共不到 min 次的不要：「周三」多半是星期。 */
+export function countRanks(chapters: readonly string[], min = 3): Record<string, number[]> {
+  const pattern = new RegExp(`([${SURNAMES}][${RANKS}])(?:([${RANK_TITLES}])|(?![${RANKS}百千万]))`, "g");
+  const rows: Record<string, number[]> = {};
+  const titled = new Map<string, number>();
+  chapters.forEach((text, order) => {
+    for (const { 0: word, 1: short, 2: title } of text.matchAll(pattern)) {
+      if (title) titled.set(short!, (titled.get(short!) ?? 0) + 1);
+      const row = (rows[word] ??= []);
+      if (row.at(-2) === order) row[row.length - 1]!++;
+      else row.push(order, 1);
+    }
+  });
+  return Object.fromEntries(Object.entries(rows).filter(([word]) => (titled.get(word.slice(0, 2)) ?? 0) >= min));
+}
+
 const escape = (word: string) => word.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
 /** 匹配同一个人的任何一个名字。长的在前；「洛维安·格雷」的两部分都是他的名字时只算一次。 */
 export function namePattern(words: readonly string[]): RegExp {

@@ -3258,6 +3258,72 @@ test("reading progress reported by a client shows in the library and on the book
   await page.request.delete(`/api/admin/tokens/${created.token.id}`);
 });
 
+test("all the names of one character are merged at once, including one missing from the list (#451)", async ({ page }) => {
+  await login(page);
+  const { options } = await (await page.request.get("/api/admin/settings/process-options")).json();
+  // 前 5 章只有姓名和「老九」；「沈九爷」从第 6 章起，在那之前不能提示。
+  const bodies = Array.from({ length: 10 }, (_, i) => `　　沈砚秋推开门。\n　　老九笑了。\n${i < 5 ? "" : "　　沈九爷坐下。\n　　沈会长点头。\n　　沈先生起身。\n　　沈九走了。\n"}`);
+  const [id, versionId] = [crypto.randomUUID(), crypto.randomUUID()];
+  await page.request.put(`/api/admin/books/${id}/original`, { data: Buffer.from("原稿") });
+  await page.request.put(`/api/admin/books/${id}/versions/${versionId}/text`, { data: Buffer.from(bodies.join("")) });
+  let byteOffset = 0;
+  const chapters = bodies.map((body, order) => {
+    const byteLength = Buffer.byteLength(body);
+    byteOffset += byteLength;
+    return { order, title: `第${order + 1}章 标题`, number: order + 1, byteOffset: byteOffset - byteLength, byteLength };
+  });
+  expect((await page.request.post("/api/admin/books", { data: { id, versionId, title: "叫法测试", originalName: "a.txt", options, chapters } })).status()).toBe(201);
+  const url = `/api/admin/books/${id}/people`;
+  const names = ["沈砚秋", "九爷", "老九", "沈会长", "沈先生"];
+  const people = { words: Object.fromEntries(names.map((n) => [n, "person"])), added: [], removed: [], merged: {} };
+  await page.request.put(url, { data: { people, base: null } });
+  // #451 之前数过的书：没有 ranks，打开时补数。
+  await page.request.put(`${url}/counts`, { data: { versionId, rows: {}, joined: { names, forms: {} } } });
+  const created = await (await page.request.post("/api/admin/tokens", { data: { name: "叫法测试" } })).json();
+  await page.request.post(`/api/source/books/${id}/progress`, { headers: JSON.parse(created.bookSource.header), data: { order: 4, title: "第5章 标题" } });
+
+  const name = (n: string) => page.getByRole("button", { name: new RegExp(`^${n}`) }).and(page.locator("[aria-expanded]:not([aria-haspopup])"));
+  const row = (n: string) => page.getByRole("listitem").filter({ has: name(n) });
+  const hint = page.getByRole("region", { name: "可能是同一个人" });
+  await page.goto(`/books/${id}/people`);
+  await expect(row("老九")).toContainText("5 次");
+  await expect.poll(async () => (await (await page.request.get(url)).json()).counts.ranks).toEqual({ 沈九爷: [5, 1, 6, 1, 7, 1, 8, 1, 9, 1], 沈九: [5, 1, 6, 1, 7, 1, 8, 1, 9, 1] });
+  await expect(hint).toHaveCount(0);
+
+  await page.getByRole("button", { name: "显示全书" }).click();
+  await hint.getByRole("button", { name: "1 个角色可能还有别的叫法" }).click();
+  const group = hint.getByRole("listitem", { name: "沈砚秋" });
+  const ranked = group.getByRole("group", { name: "正文里有「沈九爷」这类叫法 5 次，名单里姓沈的只有「沈砚秋」。" });
+  await expect(ranked.getByRole("checkbox")).toHaveCount(3);
+  await expect(ranked.locator("label", { hasText: "名单里没有" })).toContainText("沈九");
+  for (const box of await group.getByRole("checkbox").all()) await box.uncheck();
+  await expect(group.getByRole("button", { name: "合并 0 个" })).toBeDisabled();
+  for (const box of await group.getByRole("checkbox").all()) await box.check();
+  await group.getByRole("checkbox", { name: "沈先生" }).uncheck();
+  await expect(group.getByText("没勾选的会记为不是同一个人", { exact: false })).toBeVisible();
+  await group.getByRole("button", { name: /^选择/ }).click();
+  await expect(group.getByRole("button", { name: "合并为「沈先生」" })).toHaveCount(0);
+  // 自己起的名字不能和没勾选的人相同。
+  await group.getByRole("button", { name: "自定义…" }).click();
+  await group.getByRole("textbox", { name: "合并后显示的名字" }).fill("沈先生");
+  await expect(group.getByRole("alert")).toHaveText("「沈先生」是名单里另一个人的名字。");
+  await group.getByRole("button", { name: "取消" }).click();
+  await group.getByRole("button", { name: "合并 4 个" }).click();
+  await expect(page.getByRole("status")).toContainText("合并为「沈砚秋」。没勾选的「沈先生」记为不是同一个人，不再提示。");
+  await expect(hint).toHaveCount(0);
+  // 沈砚秋、老九各 10 次，沈九爷、沈会长、沈九各 5 次；「沈九爷」只算一次。
+  await expect(row("沈砚秋")).toContainText("35 次");
+
+  await expect.poll(async () => Object.keys((await (await page.request.get(url)).json()).counts.rows)).toContain("沈九");
+  let downloads = 0;
+  page.on("request", (request) => void (request.url().endsWith("/text") && downloads++));
+  await page.reload();
+  await expect(row("沈砚秋")).toContainText("35 次");
+  await expect(row("沈先生")).toContainText("5 次");
+  await expect(hint).toHaveCount(0);
+  expect(downloads).toBe(0);
+});
+
 test("the people page finds names, tracks them by chapter and opens the marked chapter (#438)", async ({ page }) => {
   await login(page);
   const { options } = await (await page.request.get("/api/admin/settings/process-options")).json();
@@ -3373,7 +3439,7 @@ test("the people page finds names, tracks them by chapter and opens the marked c
     // 已经手动合并的不提示。
     await expect(hint).toHaveCount(0);
     await add("格雷");
-    await hint.getByRole("button", { name: "1 组名字可能是同一个人" }).click();
+    await hint.getByRole("button", { name: "1 个角色可能还有别的叫法" }).click();
     await expect(pair).toContainText("原文把两个名字连写成「洛维安·格雷」，共 80 次，占「格雷」出现次数的 66%。");
     await pair.getByRole("button", { name: "合并", exact: true }).click();
     await expect(page.getByRole("status")).toContainText("合并为「洛维安·格雷」");
@@ -3424,7 +3490,7 @@ test("the people page finds names, tracks them by chapter and opens the marked c
     // 分开后，自己起的名字也去掉。
     await add("格雷");
     await expect(name("沈砚秋")).toHaveCount(1);
-    await hint.getByRole("button", { name: "1 组名字" }).click();
+    await hint.getByRole("button", { name: "1 个角色" }).click();
     await expect(row("洛维安")).toContainText("160 次");
     await pair.getByRole("button", { name: "不是" }).click();
     await expect(page.getByRole("status")).toHaveText("已记下「格雷」和「洛维安」不是同一个人，不再提示。");
