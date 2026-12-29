@@ -68,22 +68,27 @@ export function suggestGroups(listed: Person[], { joined = {}, ranks = {} }: { j
   // 名单里已经有的、并进别人的和移除过的，不算「名单里没有」。
   const known = new Set([...allNames(people), ...Object.keys(people.merged), ...Object.values(people.merged), ...people.removed]);
   const hints = new Map<string, Hint>();
-  for (const hint of [...byRank(listed, ranks, known, end), ...byTitle(listed), ...byGivenName(listed), ...byFullName(listed, joined, end, isApart)]) {
+  for (const hint of [...byRank(listed, ranks, known, end, isApart), ...byTitle(listed), ...byGivenName(listed), ...byFullName(listed, joined, end, isApart)]) {
     // 一个叫法只提示一次；两行互相指着时，用先找到的。
     if (!isApart(hint.from, hint.to) && !hints.has(hint.from.main) && hints.get(hint.to.main)?.to !== hint.from) hints.set(hint.from.main, hint);
   }
-  const groups = new Map<Person, Alias[]>();
-  for (const { from: person, to: direct, ...hint } of hints.values()) {
-    // 「砚秋先生」是砚秋，砚秋是沈砚秋：都归到沈砚秋。绕回来的不提示。
-    let to = direct;
-    const seen = new Set([person.main]);
+  // 「砚秋先生」是砚秋，砚秋是沈砚秋：都归到沈砚秋。绕回来的不提示。
+  const chains = [...hints.values()].flatMap((hint) => {
+    let to = hint.to;
+    const seen = new Set([hint.from.main]);
     while (hints.has(to.main) && !seen.has(to.main)) {
       seen.add(to.main);
       to = hints.get(to.main)!.to;
     }
+    return seen.has(to.main) ? [] : [{ hint, to, depth: seen.size }];
+  });
+  const groups = new Map<Person, Alias[]>();
+  for (const { hint: { from: person, to: direct, ...hint }, to } of chains.sort((a, b) => a.depth - b.depth)) {
     const group = groups.get(to) ?? [];
+    // 中间那个叫法没进组，靠它连上的也不进。
+    if (direct !== to && !group.some((a) => a.person === direct)) continue;
     // 说过不是同一个人的，也不能一起并进第三个人。
-    if (seen.has(to.main) || isApart(person, to) || group.some((a) => isApart(person, a.person))) continue;
+    if (isApart(person, to) || group.some((a) => isApart(person, a.person))) continue;
     groups.set(to, [...group, { person, ...hint }]);
   }
   return [...groups]
@@ -136,7 +141,7 @@ const FEMALE = "姐妹";
 const genderOf = (title: string) => [MALE, FEMALE].find((t) => title && t.includes(title));
 
 /** 「九哥」「老九」「沈九爷」：正文里有「沈九爷」，名单里姓沈的只有一个。 */
-function byRank(people: Person[], ranks: Record<string, number[]>, known: Set<string>, end: number): Hint[] {
+function byRank(people: Person[], ranks: Record<string, number[]>, known: Set<string>, end: number, isApart: Apart): Hint[] {
   const counts = new Map(Object.entries(ranks).map(([word, row]) => [word, countUntil(row, end)] as const));
   const words = new Set(people.flatMap((p) => p.words));
   const found = people.flatMap((from) => {
@@ -158,7 +163,8 @@ function byRank(people: Person[], ranks: Record<string, number[]>, known: Set<st
     const isMatch = (w: string) => w.length >= 2 && w.length <= 4 && w[0] === best.short[0] && isFullName(w, words);
     const hits = listed.length > 0 ? listed : people.filter((p) => p.words.some(isMatch));
     const [to] = hits;
-    if (hits.length !== 1 || !to) return [];
+    // 说过不是的，不再算进下面的冲突。
+    if (hits.length !== 1 || !to || isApart(from, to)) return [];
     const start = `正文里有「${best.form}」这类叫法 ${best.count} 次，名单里`;
     const reason = listed.length > 0 ? `${start}有「${best.short}」。` : `${start}姓${best.short[0]}的只有「${to.words.find(isMatch)}」。`;
     const hints: Hint[] = to === from || from.words.some(isPlain) ? [] : [{ from, to, reason }];
@@ -184,7 +190,7 @@ function byTitle(people: Person[]): Hint[] {
     const title = titleOf(name);
     if (rest.length === 1 && GENERIC.includes(title)) return [];
     const kin = [[...MOTHER, ...WIFE, "阿姨"], FATHER].find((k) => k.includes(title));
-    if (kin && !(title === "夫人" && words.has(rest)) && title !== "阿姨") return byKin(people, from, rest, kin, words);
+    if (kin && !(title === "夫人" && words.has(rest))) return byKin(people, from, rest, kin, words);
     // 「林叔」和「林同学」只有姓，谁也说明不了谁。以它结尾、只多一个字时要是姓：「安娜小姐」不是「丽安娜」。
     const isPart = (w: string) => w.startsWith(rest) || (!!title && rest.length > 1 && w.endsWith(rest) && (w.length > rest.length + 1 || hasSurname(w)));
     const isMatch = (w: string) => w === rest || (isPart(w) && withoutTitle(w) !== rest && isFullName(w, words));
@@ -192,9 +198,8 @@ function byTitle(people: Person[]): Hint[] {
     const exact = people.filter((p) => p !== from && p.words.includes(rest));
     const hits = exact.length > 0 ? exact : people.filter((p) => p !== from && p.words.some(isMatch)).sort((a, b) => b.total - a.total);
     const [to, ...others] = hits;
-    if (!to) return byKin(people, from, rest, kin, words);
     // 同姓的不止一个时猜不准，不提示。
-    if (others.length > 0 && !(PEER.includes(title) && to.total > CLEAR_PEER * others.reduce((sum, p) => sum + p.total, 0))) return [];
+    if (!to || (others.length > 0 && !(PEER.includes(title) && to.total > CLEAR_PEER * others.reduce((sum, p) => sum + p.total, 0)))) return [];
     const part = title ? "称呼" : "「老」";
     if (to.words.includes(rest)) return [{ from, to, reason: `去掉${part}就是「${rest}」。` }];
     const full = to.words.find(isMatch)!;
@@ -203,8 +208,8 @@ function byTitle(people: Person[]): Hint[] {
 }
 
 /** 「白石母亲」和「白石太太」：同一家的同一类亲属称呼。「林晚母亲」和「林晚太太」不是，那里的名字是一个人的全名。 */
-function byKin(people: Person[], from: Person, rest: string, kin: string[] | undefined, words: Set<string>): Hint[] {
-  if (!kin || rest.length < 2 || words.has(rest)) return [];
+function byKin(people: Person[], from: Person, rest: string, kin: string[], words: Set<string>): Hint[] {
+  if (rest.length < 2 || words.has(rest)) return [];
   const [to, ...others] = people.filter((p) => p !== from && p.words.some((w) => kin.includes(titleOf(w)) && withoutTitle(w) === rest));
   return to && others.length === 0 && to.total >= from.total ? [{ from, to, reason: `两个名字去掉称呼都是「${rest}」。` }] : [];
 }

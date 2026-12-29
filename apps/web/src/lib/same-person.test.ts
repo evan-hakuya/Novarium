@@ -58,6 +58,7 @@ describe("称呼", () => {
   it("亲属称呼不提示给本人，只和同类的配", () => {
     expect(brief(suggest([person("白石凛", 900), person("白石太太", 50), person("白石母亲", 30), person("白石父亲", 20)]))).toEqual(["白石母亲→白石太太"]);
     expect(suggest([person("林晚", 900), person("林太太", 50), person("林晚母亲", 30), person("林晚太太", 20)])).toEqual([]);
+    for (const kin of ["白石阿姨", "白石太太"]) expect(brief(suggest([person("白石凛", 900), person(kin, 50), person("白石母亲", 30)]))).toEqual([`白石母亲→${kin}`]);
     expect(brief(suggest([person("罗兰", 900), person("罗兰夫人", 50)]))).toEqual(["罗兰夫人→罗兰"]);
   });
 
@@ -141,6 +142,14 @@ describe("排行", () => {
     expect(brief(suggestGroups([person("沈砚秋", 900), person("三叔", 50), person("沈三", 9)], { ranks: elder }, NONE, 9))).toEqual(["三叔→沈三"]);
     for (const [name, form] of [["九姐", "沈九姐"], ["六哥", "沈六哥"]] as const)
       expect(suggestGroups([person("沈砚秋", 900), person("九哥", 50), person(name, 30)], { ranks: { ...ranks, [form]: [0, 5] } }, NONE, 9)).toEqual([]);
+  });
+
+  it("说过不是的不算冲突；它没进组时，靠它连上的也不进", () => {
+    const rows = [person("沈砚秋", 900), person("九哥", 50), person("六哥", 30)];
+    const clash = { ranks: { 沈九哥: [0, 9], 沈六哥: [0, 5] } };
+    expect(brief(suggestGroups(rows, clash, { ...NONE, apart: [["六哥", "沈砚秋"]] }, 9))).toEqual(["九哥→沈砚秋"]);
+    const chained = [person("沈砚秋", 900), person("九哥", 50), person("砚秋", 40), person("砚秋先生", 9)];
+    expect(brief(suggestGroups(chained, { ranks: { 沈九哥: [0, 9] } }, { ...NONE, apart: [["九哥", "砚秋"]] }, 9))).toEqual(["九哥→沈砚秋"]);
   });
 
   it("名单里就有「沈九」时，「九爷」说的是他", () => {
