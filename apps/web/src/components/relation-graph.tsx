@@ -11,7 +11,7 @@ import { cn } from "@/lib/utils";
 /** 窄于这个宽度按手机画：人少一些，点小一些。 */
 const NARROW = 500;
 const SHOWN_NARROW = 14;
-/** 选中一个人时，除了平时的两条，再画多少条连线。 */
+/** 选中一个人时，另外画出和他同段最多的几条连线。 */
 const MORE_LINES = 10;
 const num = (n: number) => n.toLocaleString("zh-CN");
 const EASE = "transition-opacity duration-200 motion-reduce:transition-none";
@@ -24,8 +24,14 @@ export interface RelationSearch {
 }
 
 const pairKey = (people: Person[], r: Relation) => `${people[r.a]!.words[0]}\n${people[r.b]!.words[0]}`;
+/** 切换「显示全书」或读到后面时，两人的先后和第一个名字都可能变，所以按任一名字、不分先后来认。 */
+function isPair(people: Person[], r: Relation, key = ""): boolean {
+  const [one, two] = key.split("\n");
+  const has = (i: number, word?: string) => word !== undefined && people[i]!.words.includes(word);
+  return (has(r.a, one) && has(r.b, two)) || (has(r.a, two) && has(r.b, one));
+}
 
-/** 角色关系图（ADR 0018）：谁常和谁在同一段里出现。people 按出现次数排，relations 按紧密程度排。 */
+/** 角色关系图（ADR 0018）：谁常和谁在同一段里出现。people 按出现次数排，relations 按紧密程度排，不能是空的。 */
 export function RelationGraph({
   bookId,
   people,
@@ -42,7 +48,8 @@ export function RelationGraph({
   setSearch: (next: RelationSearch) => void;
 }) {
   const [ref, width] = useWidth();
-  const narrow = width < NARROW;
+  // 量到宽度之前按宽的算：先按手机画会丢掉选中的第 15～20 人，列表也会滚回开头。
+  const narrow = width > 0 && width < NARROW;
   const height = narrow ? 460 : 520;
   const from = search.rest ? 1 : 0;
   const count = Math.min(people.length, from + (narrow ? SHOWN_NARROW : RELATED));
@@ -55,7 +62,7 @@ export function RelationGraph({
   const at = search.name === undefined ? -1 : people.findIndex((p) => p.words.includes(search.name!));
   const picked = shown.includes(at) ? at : null;
   const list = useMemo(() => (picked === null ? inside : inside.filter((r) => involves(r, picked)).sort((x, y) => y.shared - x.shared)), [inside, picked]);
-  const open = list.find((r) => pairKey(people, r) === search.pair) ?? null;
+  const open = list.find((r) => isPair(people, r, search.pair)) ?? null;
   // 指着的一对优先，其次是点开的。
   const [pointed, setPointed] = useState<Relation | null>(null);
   const choose = (i: number | null) => {
@@ -63,7 +70,6 @@ export function RelationGraph({
     setSearch({ name: i === null ? undefined : people[i]!.words[0], pair: undefined });
   };
 
-  if (relations.length === 0) return <p className="text-sm text-muted-foreground">还没有两个角色常在同一段里出现。</p>;
   return (
     <div className="flex flex-col gap-3">
       <label className="flex w-fit items-center gap-2 text-sm pointer-coarse:min-h-11">
@@ -277,6 +283,7 @@ function RelationList({
   onClear: () => void;
 }) {
   const box = useRef<HTMLUListElement>(null);
+  const heading = useRef<HTMLHeadingElement>(null);
   // 换人后从头看；第一次打开时不动，点开的那一行由 reveal 滚出来。
   const last = useRef(picked);
   useEffect(() => {
@@ -288,14 +295,20 @@ function RelationList({
   return (
     <section aria-label="关系列表" className="flex min-w-0 flex-col gap-2 text-sm md:max-h-(--graph-h)" style={{ "--graph-h": `${height}px` } as CSSProperties}>
       <div className="flex min-h-7 items-center justify-between gap-2">
-        <h2 className="min-w-0 truncate font-medium">
+        <h2 ref={heading} tabIndex={-1} className="min-w-0 truncate font-medium outline-none">
           {picked === null ? "最紧密的在前" : `和「${people[picked]!.name}」一起出现`}
           <span className="ml-2 text-xs font-normal text-muted-foreground tabular-nums">
             {list.length} {picked === null ? "对" : "人"}
           </span>
         </h2>
         {picked !== null && (
-          <Button size="xs" variant="ghost" className="shrink-0 pointer-coarse:h-11" onClick={onClear}>
+          <Button size="xs" variant="ghost" className="shrink-0 pointer-coarse:h-11"
+            onClick={() => {
+              onClear();
+              // 按钮随后消失，焦点留在列表这里。
+              heading.current?.focus({ preventScroll: true });
+            }}
+          >
             看全部
           </Button>
         )}

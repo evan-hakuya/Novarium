@@ -3564,8 +3564,9 @@ test("the relation graph shows who shares paragraphs, selects a character and hi
     await dot("陆青崖").press("Enter");
     await expect(list).toContainText("5 对");
     await dot("洛维安").click();
-    await list.getByRole("button", { name: "看全部" }).click();
+    await list.getByRole("button", { name: "看全部" }).press("Enter");
     await expect(list).toContainText("5 对");
+    await expect(list.getByRole("heading")).toBeFocused();
   });
 
   await test.step("pointing at, focusing or opening a row highlights only that pair", async () => {
@@ -3620,6 +3621,16 @@ test("the relation graph shows who shares paragraphs, selects a character and hi
     await dot("洛维安").click();
     await expect(list.getByRole("listitem")).toHaveCount(2);
     expect(await page.evaluate(() => document.documentElement.scrollWidth - innerWidth)).toBe(0);
+    await page.getByRole("button", { name: "显示全书" }).click();
+    await expect(dot("白鹿")).toBeVisible();
+    // 地址里两人的先后和现在的排名不同，也认得出。
+    await page.goto(`/books/${id}/people?view=relations&whole=true&pair=${encodeURIComponent("白鹿\n陆青崖")}`);
+    await expect(pair("陆青崖 和 白鹿")).toHaveAttribute("aria-expanded", "true");
+    // 只读了一章：没有常同段的两人，显示说明而不是出错，切到全书再画图。
+    await page.request.put(`/api/admin/books/${id}/reading`, { data: { status: "unread" } });
+    await page.request.post(`/api/source/books/${id}/progress`, { headers: JSON.parse(created.bookSource.header), data: { order: 0, title: "第1章 标题" } });
+    await page.goto(`/books/${id}/people?view=relations`);
+    await expect(page.getByText("还没有两个角色常在同一段里出现。")).toBeVisible();
     await page.getByRole("button", { name: "显示全书" }).click();
     await expect(dot("白鹿")).toBeVisible();
     await page.request.delete(`/api/admin/tokens/${created.token.id}`);

@@ -255,6 +255,12 @@ function People({ data: { book, version, chapters, reading }, people }: { data: 
   const busy = save.isPending || add.isPending || again.isPending;
   const error = save.error ?? add.error;
 
+  const retry = (query: { refetch: () => unknown }) => {
+    // 书可能在别处换了版本，正文要按新版本读。
+    void queryClient.invalidateQueries({ queryKey: ["books", book.id] });
+    void query.refetch();
+  };
+
   if (!people || !groups) return <Start ai={ai} identify={identify} />;
 
   return (
@@ -299,11 +305,7 @@ function People({ data: { book, version, chapters, reading }, people }: { data: 
         </p>
       )}
       {counted.isError ? (
-        <Failure error={counted.error} busy={counted.isFetching} onRetry={() => {
-          // 书可能在别处换了版本，正文要按新版本读。
-          void queryClient.invalidateQueries({ queryKey: ["books", book.id] });
-          void counted.refetch();
-        }} />
+        <Failure error={counted.error} busy={counted.isFetching} onRetry={() => retry(counted)} />
       ) : !ranked ? (
         <Loading>正在统计…</Loading>
       ) : ranked.length === 0 ? (
@@ -335,9 +337,21 @@ function People({ data: { book, version, chapters, reading }, people }: { data: 
           </div>
           {graph ? (
             near.data ? (
-              <RelationGraph bookId={book.id} people={cast} relations={relations} chapters={chapters} search={search} setSearch={setSearch} />
+              relations.length > 0 ? (
+                <RelationGraph
+                  bookId={book.id}
+                  people={cast}
+                  relations={relations}
+                  chapters={chapters}
+                  search={search}
+                  // 换了人，「出场」里选中的章节就不是这个人的了。
+                  setSearch={(next) => setSearch("name" in next ? { ...next, at: undefined } : next)}
+                />
+              ) : (
+                <p className="text-sm text-muted-foreground">还没有两个角色常在同一段里出现。</p>
+              )
             ) : near.isError ? (
-              <Failure error={near.error} busy={near.isFetching} onRetry={() => void near.refetch()} />
+              <Failure error={near.error} busy={near.isFetching} onRetry={() => retry(near)} />
             ) : (
               <Loading>正在统计…</Loading>
             )
