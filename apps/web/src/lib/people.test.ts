@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import type { BookPeople } from "@/api/people";
-import { addName, binCounts, bodyRanges, classify, countPeople, groupPeople, mergeName, rankPeople, removeName } from "./people";
+import { addName, allNames, binCounts, bodyRanges, classify, countPeople, groupPeople, mergeAs, mergeName, rankPeople, removeName } from "./people";
 
 const people: BookPeople = { words: { 甲: "person", 乙: "unknown", 长安: "place", 丙: "person" }, added: [], removed: [], merged: {} };
 
@@ -19,6 +19,25 @@ describe("人物名单", () => {
     expect(twice.merged).toEqual({ 甲: "丙", 乙: "丙" });
     expect(groupPeople(twice)).toEqual([["丙", "甲", "乙"]]);
     expect(groupPeople(addName(twice, "甲"))).toEqual([["甲"], ["丙", "乙"]]);
+  });
+});
+
+describe("mergeAs", () => {
+  it("合并成书里的全名或自己起的名字，带上已有的别名；再加一次就分开", () => {
+    const full = mergeAs(mergeName(people, "长安", "乙"), ["甲", "乙"], "甲·乙");
+    expect(groupPeople(full)).toEqual([["丙"], ["甲·乙", "长安", "甲", "乙"]]);
+    expect(groupPeople(mergeAs(full, ["甲·乙", "丙"], "先生"))).toEqual([["先生", "长安", "甲", "乙", "甲·乙", "丙"]]);
+    expect(groupPeople(addName(full, "甲"))).toEqual([["甲"], ["丙"], ["甲·乙", "长安", "乙"]]);
+    // 不留下「主名又是别名」的名单，服务端不收。
+    expect(mergeAs(full, ["甲·乙", "丙"], "甲").merged).toEqual({ 长安: "甲", 乙: "甲", "甲·乙": "甲", 丙: "甲" });
+  });
+
+  it("合并成移除过的名字时，那一行要显示出来", () => {
+    expect(groupPeople(mergeAs(removeName(people, "丙"), ["甲", "乙"], "丙"))).toEqual([["丙", "甲", "乙"]]);
+  });
+
+  it("单个的名字不随移除与合并变化", () => {
+    expect(allNames(removeName(mergeAs(people, ["甲", "乙"], "先生"), "丙"))).toEqual(["甲", "乙", "丙"]);
   });
 });
 
@@ -59,6 +78,13 @@ describe("rankPeople", () => {
     expect(rankPeople(counted, 1)[0]).toMatchObject({ main: "真名", name: "化名", words: ["化名"] });
     expect(rankPeople(counted, 2)[0]).toMatchObject({ main: "真名", name: "真名", words: ["真名", "化名"] });
   });
+});
+
+it("自己起的主名书里没有，照样显示；书里后面才有的不透露", async () => {
+  const counted = await countPeople([["先生", "化名"], ["甲·乙", "甲"]], 2, {}, async (people) =>
+    people.map((words) => (words.length > 1 ? [1, 1] : words[0] === "先生" ? [0, 0] : words[0] === "甲·乙" ? [0, 1] : [1, 0])),
+  );
+  expect(rankPeople(counted, 1).map((p) => [p.name, p.words])).toEqual([["先生", ["先生", "化名"]], ["甲", ["甲"]]]);
 });
 
 describe("bodyRanges", () => {

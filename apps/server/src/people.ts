@@ -31,6 +31,8 @@ export interface BookPeople {
   removed: string[];
   /** 同一个人：别名 → 主名。 */
   merged: Record<string, string>;
+  /** 所有者说过不是同一个人的，不再提示合并。#445 之前存的名单没有这一项。 */
+  apart?: [string, string][];
 }
 
 /** 按一个版本数好的次数。 */
@@ -38,16 +40,22 @@ export interface PeopleCounts {
   versionId: string;
   /** 一组名字（用换行连接）→ 有出现的章节：[序号, 次数, 序号, 次数, …]。 */
   rows: Record<string, number[]>;
+  /** 正文里「洛维安·格雷」这样连写的全名，按 names 这些名字找。#445 之前存的没有这一项。 */
+  joined?: { names: string[]; forms: Record<string, number[]> };
 }
 
 /** D1 一行最多 2 MB。 */
 const MAX_COUNTS_CHARS = 1_500_000;
 
 function parseCounts(value: unknown): PeopleCounts | null {
-  const { versionId, rows } = (value ?? {}) as Record<string, unknown>;
-  if (typeof versionId !== "string" || !isUuid(versionId) || typeof rows !== "object" || rows === null || Array.isArray(rows)) return null;
-  const valid = Object.values(rows).every((row) => Array.isArray(row) && row.length % 2 === 0 && row.every((n) => Number.isSafeInteger(n) && n >= 0));
-  return valid ? { versionId, rows: rows as PeopleCounts["rows"] } : null;
+  const { versionId, rows, joined } = (value ?? {}) as Record<string, unknown>;
+  const isRows = (v: unknown): v is PeopleCounts["rows"] =>
+    typeof v === "object" && v !== null && !Array.isArray(v) && Object.values(v).every((row) => Array.isArray(row) && row.length % 2 === 0 && row.every((n) => Number.isSafeInteger(n) && n >= 0));
+  if (typeof versionId !== "string" || !isUuid(versionId) || !isRows(rows)) return null;
+  if (joined === undefined) return { versionId, rows };
+  const { names, forms } = (joined ?? {}) as Record<string, unknown>;
+  if (!Array.isArray(names) || !names.every((n) => typeof n === "string") || !isRows(forms)) return null;
+  return { versionId, rows, joined: { names, forms } };
 }
 
 const MAX_WORDS = 1000;
@@ -57,7 +65,7 @@ const MAX_EXAMPLE_CHARS = 80;
 /** 校验人物名单；无效时返回 null。备份恢复也用它。 */
 export function parsePeople(value: unknown): BookPeople | null {
   if (typeof value !== "object" || value === null) return null;
-  const { words, added, removed, merged } = value as Record<string, unknown>;
+  const { words, added, removed, merged, apart } = value as Record<string, unknown>;
   const isWord = (w: unknown): w is string => typeof w === "string" && !!w.trim() && w.length <= MAX_WORD_CHARS;
   const isList = (v: unknown): v is string[] => Array.isArray(v) && v.length <= MAX_WORDS && v.every(isWord);
   const entries = (v: unknown) => (typeof v === "object" && v !== null && !Array.isArray(v) ? Object.entries(v) : null);
@@ -68,7 +76,9 @@ export function parsePeople(value: unknown): BookPeople | null {
   const names = new Set(aliases?.map(([alias]) => alias));
   // 主名不能又是别人的别名，否则这个人哪一行都不显示。
   if (!aliases || aliases.length > MAX_WORDS || !aliases.every(([alias, main]) => isWord(alias) && isWord(main) && !names.has(main))) return null;
-  return { words: Object.fromEntries(kinds), added, removed, merged: Object.fromEntries(aliases) } as BookPeople;
+  if (apart !== undefined && !(Array.isArray(apart) && apart.length <= MAX_WORDS && apart.every((pair) => isList(pair) && pair.length === 2))) return null;
+  // 没有 apart 时不补上：保存时按 JSON 比较，要和存着的旧名单一样。
+  return { words: Object.fromEntries(kinds), added, removed, merged: Object.fromEntries(aliases), ...(apart && { apart }) } as BookPeople;
 }
 
 export const getPeople = async (db: AppDeps["db"], bookId: string): Promise<BookPeople | null> =>

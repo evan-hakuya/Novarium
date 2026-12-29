@@ -35,9 +35,14 @@ export async function classify(candidates: NameCandidate[], batchSize: number | 
   return Object.assign({}, ...(await Promise.all(batches.map(classifyNames))));
 }
 
+const isPerson = (kind: BookPeople["words"][string]) => kind === "person" || kind === "unknown";
+
+/** 所有单个的名字，包括移除的：在这里面找连写的全名，移除或合并后不用重找。 */
+export const allNames = ({ words, added }: BookPeople): string[] => [...new Set([...Object.keys(words).filter((w) => isPerson(words[w]!)), ...added])];
+
 /** 名单里的每个人：主名在前，后面是并进来的别名。 */
 export function groupPeople({ words, added, removed, merged }: BookPeople): string[][] {
-  const found = Object.entries(words).flatMap(([word, kind]) => (kind === "person" || kind === "unknown" ? [word] : []));
+  const found = Object.entries(words).flatMap(([word, kind]) => (isPerson(kind) ? [word] : []));
   // 主名可能不在重新识别的结果里，并进它的别名还在，要留着这一行。
   return [...new Set([...found, ...added, ...Object.values(merged)])].filter((w) => !removed.includes(w) && !Object.hasOwn(merged, w)).map((w) => [w, ...Object.keys(merged).filter((alias) => merged[alias] === w)]);
 }
@@ -60,12 +65,19 @@ export const mergeName = (people: BookPeople, word: string, main: string): BookP
   merged: { ...Object.fromEntries(Object.entries(people.merged).map(([alias, to]) => [alias, to === word ? main : to])), [word]: main },
 });
 
+/** 把几个名字（连同它们的别名）合并成一行，显示为 name；name 可以是书里没有的名字。 */
+export function mergeAs(people: BookPeople, words: string[], name: string): BookPeople {
+  const { [name]: _, ...merged } = people.merged;
+  const aliases = [...words, ...Object.keys(merged).filter((alias) => words.includes(merged[alias]!))].filter((w) => w !== name);
+  return { ...people, removed: people.removed.filter((w) => w !== name), merged: { ...merged, ...Object.fromEntries(aliases.map((w) => [w, name])) } };
+}
+
 export interface Person {
   /** 名单里的主名，编辑名单时用它。 */
   main: string;
-  /** 显示的名字：主名还没出现过时用别名，不剧透。 */
+  /** 显示的名字：主名在后面才出现时用别名，不剧透；书里没有的主名是所有者自己起的，照样显示。 */
   name: string;
-  /** 出现过的名字，主名在前。 */
+  /** 出现过的名字和自己起的主名，主名在前。 */
   words: string[];
   counts: number[];
   total: number;
@@ -102,7 +114,7 @@ export function rankPeople({ groups, counts, firstOf }: Pick<Awaited<ReturnType<
       const own = counts[i]!.slice(0, end);
       const first = own.findIndex((n) => n > 0);
       if (first < 0) return [];
-      const seen = words.length > 1 ? words.filter((w) => firstOf.get(w)! >= 0 && firstOf.get(w)! < end) : words;
+      const seen = words.length > 1 ? words.filter((w, k) => (firstOf.get(w)! >= 0 ? firstOf.get(w)! < end : k === 0)) : words;
       return [{ main: words[0]!, name: seen[0]!, words: seen, counts: own, total: own.reduce((a, b) => a + b, 0), first, peak: own.indexOf(Math.max(...own)) }];
     })
     .sort((a, b) => b.total - a.total);

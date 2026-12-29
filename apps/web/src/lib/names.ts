@@ -15,7 +15,7 @@ const FUNCTION =
 const MAX_LENGTH = 6;
 const EXAMPLE_CHARS = 14;
 /** 「洛维安·格雷」中间的点；有的文稿写成句点。 */
-const DOTS = "·•‧・.．";
+export const DOTS = "·•‧・.．";
 /** 名字后面常接的动作。 */
 const ACTION = /^(?:(?:低声|轻声|沉声|冷声|微微|连忙|立刻|缓缓|轻轻)?(?:说|问|笑|答|喊|叹|道[：:，,。])|点了?点?头|摇了?摇?头|皱了?皱?眉|看着|看了|望着|沉默|愣了|抬起|转过|走到|站在|坐在)/;
 
@@ -139,6 +139,24 @@ function example(text: string, word: string, at: number): string {
   const from = text.indexOf(word, Math.floor(text.length * at));
   const i = from < 0 ? text.indexOf(word) : from;
   return text.slice(Math.max(0, i - EXAMPLE_CHARS), i + word.length + EXAMPLE_CHARS).replace(/\s+/g, " ");
+}
+
+/** 各章里由两个名字用点连成的全名，例如「洛维安·格雷」：全名 → [章节序号, 次数, …]。总共不到 min 次的不要。 */
+export function countJoined(chapters: readonly string[], names: readonly string[], min = 3): Record<string, number[]> {
+  if (names.length < 2) return {};
+  const any = `(${[...names].sort((a, b) => b.length - a.length).map(escape).join("|")})`;
+  // 只向前看，「甲·乙·丙」里的「甲·乙」和「乙·丙」都算。
+  const pattern = new RegExp(`(?=(${any}[${DOTS}]${any}))`, "g");
+  const forms = new Map<string, number[]>();
+  chapters.forEach((text, order) => {
+    for (const [, form] of text.matchAll(pattern)) {
+      const row = forms.get(form!) ?? [];
+      if (row.at(-2) === order) row[row.length - 1]!++;
+      else row.push(order, 1);
+      forms.set(form!, row);
+    }
+  });
+  return Object.fromEntries([...forms].filter(([, row]) => row.reduce((n, v, i) => (i % 2 ? n + v : n), 0) >= min));
 }
 
 const escape = (word: string) => word.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");

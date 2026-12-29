@@ -22,7 +22,7 @@ describe("人物名单", () => {
     expect(await (await send(app, "GET", `/books/${ID}/people`)).json()).toEqual({ people: null, counts: null });
     const put = async (people: unknown, base: unknown) => (await send(app, "PUT", `/books/${ID}/people`, { people, base })).status;
     expect(await put(PEOPLE, null)).toBe(200);
-    const next = { ...PEOPLE, added: [] };
+    const next = { ...PEOPLE, added: [], apart: [["甲", "乙"]] };
     expect(await put(next, PEOPLE)).toBe(200);
     // 别的页面还拿着旧名单，或还停在「识别人物」：不覆盖。
     expect(await put(PEOPLE, PEOPLE)).toBe(409);
@@ -46,6 +46,10 @@ describe("人物名单", () => {
     expect(parsePeople({ ...PEOPLE, added: ["长".repeat(31)] })).toBeNull();
     expect(parsePeople({ ...PEOPLE, removed: [" "] })).toBeNull();
     expect(parsePeople(null)).toBeNull();
+    // 旧名单没有 apart，不能补上：保存时按 JSON 比较。
+    expect(parsePeople(PEOPLE)).not.toHaveProperty("apart");
+    expect(parsePeople({ ...PEOPLE, apart: [["甲", "乙"]] })).toEqual({ ...PEOPLE, apart: [["甲", "乙"]] });
+    for (const apart of [null, ["甲"], [["甲"]], [["甲", ""]]]) expect(parsePeople({ ...PEOPLE, apart })).toBeNull();
   });
 
   it("次数存下后读回，再存就覆盖；无效与过大的不收", async () => {
@@ -61,6 +65,10 @@ describe("人物名单", () => {
     expect(await put({ ...counts, rows: {} })).toBe(200);
     expect(await put(counts)).toBe(200);
     expect(await (await send(app, "GET", `/books/${ID}/people`)).json()).toEqual({ people: null, counts });
+    const joined = { names: ["甲", "乙"], forms: { "甲·乙": [0, 3] } };
+    expect(await put({ ...counts, joined })).toBe(200);
+    expect(await (await send(app, "GET", `/books/${ID}/people`)).json()).toEqual({ people: null, counts: { ...counts, joined } });
+    for (const bad of [null, { names: ["甲"] }, { names: [1], forms: {} }, { names: [], forms: { 甲: [1] } }]) expect(await put({ ...counts, joined: bad })).toBe(400);
     for (const bad of [null, { versionId: "x", rows: {} }, { versionId: ID, rows: [] }, { versionId: ID, rows: { 甲: [1] } }, { versionId: ID, rows: { 甲: [0, -1] } }]) expect(await put(bad)).toBe(400);
     expect(await put({ versionId: ID, rows: { 甲: Array(800_000).fill(1) } })).toBe(413);
     app.deps.db.run(sql`drop table book_people_counts`);

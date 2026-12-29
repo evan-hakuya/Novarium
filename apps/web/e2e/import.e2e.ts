@@ -3361,11 +3361,67 @@ test("the people page finds names, tracks them by chapter and opens the marked c
     await expect(row("沈砚秋")).toContainText("120 次");
   });
 
+  await test.step("names written as one are suggested with a reason and merged under a chosen name; 不是 is remembered (#445)", async () => {
+    const add = async (n: string) => {
+      await page.getByRole("button", { name: "加名字" }).click();
+      await page.getByRole("textbox", { name: "名字或别的词" }).fill(n);
+      await page.getByRole("button", { name: "加上" }).click();
+      await expect(row(n)).toBeVisible();
+    };
+    const hint = page.getByRole("region", { name: "可能是同一个人" });
+    const pair = hint.getByRole("listitem");
+    // 已经手动合并的不提示。
+    await expect(hint).toHaveCount(0);
+    await add("格雷");
+    await hint.getByRole("button", { name: "1 组名字可能是同一个人" }).click();
+    await expect(pair).toContainText("原文把两个名字连写成「洛维安·格雷」，共 80 次，占「格雷」出现次数的 66%。");
+    await pair.getByRole("button", { name: "合并", exact: true }).click();
+    await expect(page.getByRole("status")).toContainText("合并为「洛维安·格雷」");
+    await expect(hint).toHaveCount(0);
+    await expect(row("洛维安·格雷")).toContainText("200 次");
+
+    await add("格雷");
+    await add("洛维安");
+    await expect(name("洛维安·格雷")).toHaveCount(0);
+    // 展开过就一直展开。
+    await pair.getByRole("button", { name: /^选择/ }).hover();
+    await pair.getByRole("button", { name: "合并为「洛维安」" }).click();
+    await expect(row("洛维安")).toContainText("200 次");
+
+    await add("格雷");
+    await pair.getByRole("button", { name: /^选择/ }).press("Enter");
+    await pair.getByRole("button", { name: "自定义…" }).press("Enter");
+    const input = pair.getByRole("textbox", { name: "合并后显示的名字" });
+    await expect(input).toHaveValue("洛维安·格雷");
+    await input.fill("旅人先生");
+    await input.press("Enter");
+    await expect(row("旅人先生")).toContainText("200 次");
+    // 刚才加上的「格雷」展开着，合并后还是；书里没有的名字也能点。
+    await name("旅人先生").click();
+    await expect(name("旅人先生")).toHaveAttribute("aria-expanded", "false");
+    await name("旅人先生").click();
+    await expect(row("旅人先生").getByText("首次出场")).toBeVisible();
+
+    await add("格雷");
+    await add("洛维安");
+    await pair.getByRole("button", { name: "不是" }).click();
+    await expect(page.getByRole("status")).toHaveText("已记下「格雷」和「洛维安」不是同一个人，不再提示。");
+    await page.reload();
+    await expect(row("格雷")).toContainText("120 次");
+    await expect(hint).toHaveCount(0);
+    // 仍可手动合并。
+    await more("格雷");
+    await page.getByRole("menuitem", { name: "是同一个人，合并到…" }).press("ArrowRight");
+    await page.getByRole("menuitem", { name: "洛维安", exact: true }).click();
+    await expect(row("洛维安")).toContainText("200 次");
+  });
+
   await test.step("another visit and removing a name do not download the text; finding names again keeps the owner's edits (#440)", async () => {
     let downloads = 0;
     const count = (request: import("@playwright/test").Request) => void (request.url().endsWith("/text") && downloads++);
-    const saved = async () => (await (await page.request.get(`/api/admin/books/${id}/people`)).json()) as { people: { merged: object; removed: string[] }; counts: { rows: object } };
+    const saved = async () => (await (await page.request.get(`/api/admin/books/${id}/people`)).json()) as { people: { merged: object; removed: string[] }; counts: { rows: object; joined?: { names: string[] } } };
     await expect.poll(async () => Object.keys((await saved()).counts.rows)).toContain("沈砚秋");
+    await expect.poll(async () => (await saved()).counts.joined?.names).toContain("沈砚秋");
     page.on("request", count);
     await page.reload();
     await expect(row("洛维安")).toContainText("200 次");

@@ -6,11 +6,14 @@ import { getRouteApi, Link } from "@tanstack/react-router";
 import { aiFailureReason, aiStatusQueryKey, fetchAiStatus, type AiStatus } from "@/api/ai";
 import { fetchVersionText } from "@/api/backup";
 import { ApiError, describeError, fetchBook, type BookDetail } from "@/api/books";
-import { fetchPeople, peopleQueryKey, savePeople, savePeopleCounts, type BookPeople, type PeopleData } from "@/api/people";
+import { fetchPeople, peopleQueryKey, savePeople, savePeopleCounts, type BookPeople, type PeopleCounts, type PeopleData } from "@/api/people";
+import { SamePerson } from "@/components/same-person";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
-import { addName, binCounts, bodyRanges, CANDIDATES, classify, countPeople, groupPeople, mergeName, rankPeople, removeName, scanNames, type Person } from "@/lib/people";
+import { DOTS } from "@/lib/names";
+import { addName, allNames, binCounts, bodyRanges, CANDIDATES, classify, countPeople, groupPeople, mergeAs, mergeName, rankPeople, removeName, scanNames, type Person } from "@/lib/people";
 import { WORKER_STALE } from "@/lib/process";
+import { keepApart, suggestPairs } from "@/lib/same-person";
 import { cn } from "@/lib/utils";
 
 const route = getRouteApi("/owner/books/$bookId/people");
@@ -76,21 +79,29 @@ function People({ data: { book, version, chapters, reading }, people }: { data: 
     queryFn: ({ signal }: { signal: AbortSignal }) => fetchVersionText(book.id, version.id, signal),
     staleTime: Infinity,
   };
-  const scan = async (request: { limit?: number; people?: string[][] }) => scanNames(await queryClient.fetchQuery(text), { chapters: bodyRanges(chapters), ...request });
+  const scan = async (request: { limit?: number; people?: string[][]; joined?: string[] }) => scanNames(await queryClient.fetchQuery(text), { chapters: bodyRanges(chapters), ...request });
+
+  const storedCounts = () => {
+    const counts = queryClient.getQueryData<PeopleData>(peopleQueryKey(book.id))?.counts;
+    return counts?.versionId === version.id ? counts : null;
+  };
+  const storing = useRef(Promise.resolve());
+  const storeCounts = (part: Partial<Omit<PeopleCounts, "versionId">>) => {
+    const counts = { versionId: version.id, rows: {}, ...storedCounts(), ...part };
+    queryClient.setQueryData<PeopleData>(peopleQueryKey(book.id), (old) => old && { ...old, counts });
+    // 一个一个存，先发的不会盖掉后发的。没存上只是下次再数一遍，不打扰所有者。
+    storing.current = storing.current.then(() => savePeopleCounts(book.id, counts)).then(
+      () => {},
+      (error: unknown) => console.warn("人物次数没有存上", error),
+    );
+  };
 
   const groups = useMemo(() => people && groupPeople(people), [people]);
   const counted = useQuery({
     queryKey: ["name-counts", version.id, groups],
     queryFn: async () => {
-      const key = peopleQueryKey(book.id);
-      const saved = queryClient.getQueryData<PeopleData>(key)?.counts;
-      const result = await countPeople(groups!, chapters.length, saved?.versionId === version.id ? saved.rows : {}, async (people) => (await scan({ people })).counts);
-      if (result.changed) {
-        const counts = { versionId: version.id, rows: result.rows };
-        queryClient.setQueryData<PeopleData>(key, (old) => old && { ...old, counts });
-        // 没存上只是下次再数一遍，不打扰所有者。
-        savePeopleCounts(book.id, counts).catch((error: unknown) => console.warn("人物次数没有存上", error));
-      }
+      const result = await countPeople(groups!, chapters.length, storedCounts()?.rows ?? {}, async (people) => (await scan({ people })).counts);
+      if (result.changed) storeCounts({ rows: result.rows });
       return result;
     },
     enabled: !!groups,
@@ -99,9 +110,33 @@ function People({ data: { book, version, chapters, reading }, people }: { data: 
     placeholderData: keepPreviousData,
   });
 
+  // 连写的全名只用来提示合并：没找成时少几条提示，不影响名单。
+  const names = useMemo(() => people && allNames(people), [people]);
+  const joined = useQuery({
+    queryKey: ["joined-names", version.id, names],
+    queryFn: async () => {
+      const saved = storedCounts()?.joined;
+      if (saved && names!.every((name) => saved.names.includes(name))) return saved.forms;
+      const { joined: forms } = await scan({ joined: names! });
+      storeCounts({ joined: { names: names!, forms } });
+      return forms;
+    },
+    enabled: !!names,
+    staleTime: Infinity,
+    placeholderData: keepPreviousData,
+  });
+
   const readTo = reading?.status === "reading" ? Math.min(reading.order + 1, chapters.length) : null;
   const end = readTo !== null && !search.whole ? readTo : chapters.length;
   const ranked = useMemo(() => counted.data && rankPeople(counted.data, end), [counted.data, end]);
+
+  const pairs = useMemo(() => {
+    if (!people || !ranked || joined.isPending) return [];
+    // 重新统计完之前，列出的还是改动前的行：已经合并或移除的不再提示。
+    const now = (word: string) => people.merged[word] ?? word;
+    const listed = ranked.filter((p) => !people.removed.includes(now(p.main)));
+    return suggestPairs(listed, joined.data ?? {}, people.apart, end).filter(({ from, to }) => now(from.main) !== now(to.main));
+  }, [people, ranked, joined.isPending, joined.data, end]);
 
   const [message, setMessage] = useState("");
   const [adding, setAdding] = useState(false);
@@ -130,6 +165,8 @@ function People({ data: { book, version, chapters, reading }, people }: { data: 
   });
   // 改完名单那一行可能不在了，焦点移到「加名字」。
   const edit = (next: BookPeople, done: string) => save.mutate({ next, done }, { onSuccess: () => addButton.current?.focus() });
+  // 处理合并提示：焦点留在提示那里，处理完最后一组才移到「加名字」。
+  const settle = (next: BookPeople, done: string) => save.mutate({ next, done }, { onSuccess: () => pairs.length === 1 && addButton.current?.focus({ preventScroll: true }) });
   const add = useMutation({
     mutationFn: async (name: string) => {
       if (ranked?.some((p) => p.main === name && p.words.includes(name))) return { text: `「${name}」已经在名单里。`, added: false };
@@ -239,24 +276,37 @@ function People({ data: { book, version, chapters, reading }, people }: { data: 
       ) : ranked.length === 0 ? (
         <p className="text-sm text-muted-foreground">{groups.length > 0 && end < chapters.length ? "读到的部分里还没有人物出场。" : "没有找到人物。可以用「加名字」自己加。"}</p>
       ) : (
-        <Tracks
-          bookId={book.id}
-          people={ranked}
-          chapters={chapters}
-          end={end}
-          search={search}
-          setSearch={setSearch}
-          menu={(p) => (
-            <PersonMenu
-              name={p.name}
-              others={ranked.filter((x) => x !== p)}
-              // 统计完之前列出的还是改动前的行，不能接着改。
-              disabled={busy || counted.isPlaceholderData}
-              onMerge={(to) => edit(mergeName(people, p.main, to.main), `已把「${p.name}」并入「${to.name}」。要分开，用「加名字」再加一次「${p.name}」。`)}
-              onRemove={() => edit(removeName(people, p.main), `已移除「${p.name}」。`)}
-            />
-          )}
-        />
+        <>
+          <SamePerson
+            pairs={pairs}
+            disabled={busy}
+            onMerge={({ from, to }, name) =>
+              settle(
+                mergeAs(people, [from, to].map((p) => people.merged[p.main] ?? p.main), name),
+                `已把「${from.name}」和「${to.name}」合并为「${name}」。要分开，用「加名字」再加一次其中一个。`,
+              )
+            }
+            onApart={(pair) => settle(keepApart(people, pair), `已记下「${pair.from.name}」和「${pair.to.name}」不是同一个人，不再提示。`)}
+          />
+          <Tracks
+            bookId={book.id}
+            people={ranked}
+            chapters={chapters}
+            end={end}
+            search={search}
+            setSearch={setSearch}
+            menu={(p) => (
+              <PersonMenu
+                name={p.name}
+                others={ranked.filter((x) => x !== p)}
+                // 统计完之前列出的还是改动前的行，不能接着改。
+                disabled={busy || counted.isPlaceholderData}
+                onMerge={(to) => edit(mergeName(people, p.main, to.main), `已把「${p.name}」并入「${to.name}」。要分开，用「加名字」再加一次「${p.name}」。`)}
+                onRemove={() => edit(removeName(people, p.main), `已移除「${p.name}」。`)}
+              />
+            )}
+          />
+        </>
       )}
     </>
   );
@@ -392,9 +442,12 @@ function Tracks({
                     title={p.words.join("、")}
                     aria-expanded={on}
                     onClick={() => setSearch({ name: on ? undefined : p.name, at: undefined })}
-                    className="group/name h-11 min-w-0 rounded-sm text-left outline-none focus-visible:ring-2 focus-visible:ring-ring"
+                    className="group/name min-h-11 min-w-0 rounded-sm text-left outline-none focus-visible:ring-2 focus-visible:ring-ring"
                   >
-                    <span className={cn("block truncate text-sm underline-offset-4 group-hover/name:underline", on && "font-medium")}>{p.name}</span>
+                    <span className={cn("line-clamp-2 text-sm leading-tight wrap-anywhere underline-offset-4 group-hover/name:underline", on && "font-medium")}>
+                      {/* 全名太长时在点后面换行。 */}
+                      {p.name.split(new RegExp(`(?<=[${DOTS}])`)).flatMap((part, i) => (i ? [<wbr key={i} />, part] : [part]))}
+                    </span>
                     <span className="block text-xs text-muted-foreground tabular-nums sm:hidden">{num(p.total)} 次</span>
                   </button>
                   <div
