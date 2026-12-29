@@ -176,6 +176,33 @@ export function namePattern(words: readonly string[]): RegExp {
   return new RegExp(`${any}(?:[${DOTS}]${any})*`, "g");
 }
 
+/**
+ * 每个人出现在几段里、每两个人同在几段里：键「0」是第 0 个人，「0 1」是两个人，值是 [章节序号, 段数, …]。
+ * others 是名单里其余的名字：「老格雷」不在 people 里时，也不把它算成「格雷」。
+ */
+export function countNear(chapters: readonly string[], people: readonly (readonly string[])[], others: readonly string[]): Record<string, number[]> {
+  const owner = new Map<string, number>(people.flatMap((words, i) => words.map((w) => [w, i] as const)));
+  const words = [...new Set([...owner.keys(), ...others])];
+  if (words.length === 0) return {};
+  const pattern = new RegExp(words.sort((a, b) => b.length - a.length).map(escape).join("|"), "g");
+  const rows: Record<string, number[]> = {};
+  const add = (key: string, order: number) => {
+    const row = (rows[key] ??= []);
+    if (row.at(-2) === order) row[row.length - 1]!++;
+    else row.push(order, 1);
+  };
+  chapters.forEach((text, order) => {
+    for (const paragraph of text.split("\n")) {
+      const seen = [...new Set((paragraph.match(pattern) ?? []).flatMap((w) => owner.get(w) ?? []))].sort((a, b) => a - b);
+      seen.forEach((i, k) => {
+        add(`${i}`, order);
+        for (const j of seen.slice(k + 1)) add(`${i} ${j}`, order);
+      });
+    }
+  });
+  return rows;
+}
+
 /** 每个人（一组名字）在每章出现几次。 */
 export function countNames(chapters: readonly string[], people: readonly (readonly string[])[]): number[][] {
   return people.map((words) => {

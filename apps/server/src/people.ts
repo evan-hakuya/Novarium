@@ -44,20 +44,24 @@ export interface PeopleCounts {
   rows: Record<string, number[]>;
   /** 正文里「洛维安·格雷」这样连写的全名，按 names 这些名字找。#445 之前存的没有这一项。 */
   joined?: { names: string[]; forms: Record<string, number[]> };
+  /** 角色关系（ADR 0018）：people 是几组名字；rows 的键「0」是第 0 组出现的段数，「0 1」是两组同段的段数。#449 之前存的没有这一项。 */
+  near?: { people: string[]; rows: Record<string, number[]> };
 }
 
 /** D1 一行最多 2 MB。 */
 const MAX_COUNTS_CHARS = 1_500_000;
 
 function parseCounts(value: unknown): PeopleCounts | null {
-  const { versionId, rows, joined } = (value ?? {}) as Record<string, unknown>;
+  const { versionId, rows, joined, near } = (value ?? {}) as Record<string, unknown>;
   const isRows = (v: unknown): v is PeopleCounts["rows"] =>
     typeof v === "object" && v !== null && !Array.isArray(v) && Object.values(v).every((row) => Array.isArray(row) && row.length % 2 === 0 && row.every((n) => Number.isSafeInteger(n) && n >= 0));
   if (typeof versionId !== "string" || !isUuid(versionId) || !isRows(rows)) return null;
-  if (joined === undefined) return { versionId, rows };
+  const isNames = (v: unknown): v is string[] => Array.isArray(v) && v.every((n) => typeof n === "string");
   const { names, forms } = (joined ?? {}) as Record<string, unknown>;
-  if (!Array.isArray(names) || !names.every((n) => typeof n === "string") || !isRows(forms)) return null;
-  return { versionId, rows, joined: { names, forms } };
+  if (joined !== undefined && (!isNames(names) || !isRows(forms))) return null;
+  const { people, rows: nearRows } = (near ?? {}) as Record<string, unknown>;
+  if (near !== undefined && (!isNames(people) || !isRows(nearRows))) return null;
+  return { versionId, rows, ...(joined !== undefined && { joined: { names, forms } }), ...(near !== undefined && { near: { people, rows: nearRows } }) } as PeopleCounts;
 }
 
 const MAX_WORDS = 1000;

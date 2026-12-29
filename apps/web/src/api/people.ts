@@ -23,6 +23,8 @@ export interface PeopleCounts {
   rows: Record<string, number[]>;
   /** 正文里「洛维安·格雷」这样连写的全名，按 names 这些名字找；没有这一项表示还没找过。 */
   joined?: { names: string[]; forms: Record<string, number[]> };
+  /** 角色关系：people 是几组名字；rows 的键「0」是第 0 组出现的段数，「0 1」是两组同段的段数。没有这一项表示还没数过。 */
+  near?: { people: string[]; rows: Record<string, number[]> };
 }
 
 export interface PeopleData {

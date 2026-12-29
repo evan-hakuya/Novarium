@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { countNames, findNameCandidates, namePattern } from "./names";
+import { countNames, countNear, findNameCandidates, namePattern } from "./names";
 
 /** 合成的正文：两个名字反复出现在不同的上下文里，混着常见的普通词。 */
 const verbs = ["推开门", "收起伞", "翻开书", "放下杯子", "看见一只猫", "听见雨声", "想起旧事", "沿着河边散步", "点亮灯", "合上窗"];
@@ -45,5 +45,19 @@ describe("countNames", () => {
     expect(countNames(["老格雷走了，格雷。"], [["格雷", "老格雷"]])).toEqual([[2]]);
     expect(countNames(["A.B 与 AxB"], [["A.B"]])).toEqual([[1]]);
     expect("甲乙".match(namePattern(["乙"]))).toHaveLength(1);
+  });
+});
+
+describe("countNear", () => {
+  const people = [["沈砚秋", "阿秋"], ["格雷"], ["洛维安"]];
+
+  it("数每人出现的段数与两人同段的段数，一段里出现几次都只算一段", () => {
+    const chapters = ["沈砚秋看着格雷，阿秋和格雷都没说话。\n格雷走了。\n沈砚秋", "没有人。", "洛维安、格雷和阿秋。"];
+    expect(countNear(chapters, people, [])).toEqual({ "0": [0, 2, 2, 1], "1": [0, 2, 2, 1], "2": [2, 1], "0 1": [0, 1, 2, 1], "0 2": [2, 1], "1 2": [2, 1] });
+  });
+
+  it("名单里其余的长名字不算成短名字", () => {
+    expect(countNear(["沈砚秋和老格雷。"], people, ["老格雷"])).toEqual({ "0": [0, 1] });
+    expect(countNear(["沈砚秋"], [], [])).toEqual({});
   });
 });
