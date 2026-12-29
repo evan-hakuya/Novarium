@@ -1,6 +1,6 @@
 import { PREFACE_TITLE } from "@novarium/core";
 import { classifyNames, type BookPeople, type PeopleCounts } from "@/api/people";
-import type { NameCandidate } from "@/lib/names";
+import { DOTS, type NameCandidate } from "@/lib/names";
 import type { NamesRequest, NamesResponse } from "@/workers/names.worker";
 import { WORKER_STALE } from "@/lib/process";
 
@@ -85,11 +85,28 @@ export function mergeAs(people: BookPeople, words: string[], main: string, label
   });
 }
 
+/** 把 word 从 person 里拆出来，单独一行，记为不是同一个人。拆的是主名时，换一个名字作主名（先用出现过的），显示名留在原来的行。 */
+export function splitName(people: BookPeople, { main, words }: Pick<Person, "main" | "words">, word: string): BookPeople {
+  const rest = [main, ...Object.keys(people.merged).filter((alias) => people.merged[alias] === main)].filter((w) => w !== word);
+  const kept = word === main ? (words.find((w) => w !== word) ?? rest[0]) : main;
+  if (!kept) return people;
+  const next = addName(kept === main ? people : mergeAs(people, [main], kept, people.labels?.[main]), word);
+  // 留下的名字可能不在名单里，以前靠别名撑着这一行。合并时才有的全名（「洛维安·格雷」）不用留：拆开后两个人各有一行。
+  const isJoined = [...DOTS].some((dot) => kept.split(dot).includes(word));
+  const added = allNames(next).includes(kept) || isJoined ? next.added : [...next.added, kept];
+  // 和留下的每个名字都记一对，以后主名换了也有效；旧主名记过的，新主名也要有。
+  const apart = [...(next.apart ?? []), ...rest.map((w): [string, string] => [word, w])];
+  if (kept !== main) for (const [a, b] of people.apart ?? []) if ([a, b].includes(main)) apart.push([a === main ? kept : a, b === main ? kept : b]);
+  return { ...next, added, apart: [...new Map(apart.map((pair) => [pair.join("\n"), pair])).values()] };
+}
+
 export interface Person {
   /** 名单里的主名，编辑名单时用它。 */
   main: string;
   /** 显示的名字：所有者起的显示名，没有时用主名；主名在后面才出现时用别名，不剧透。 */
   name: string;
+  /** name 是所有者起的显示名，不是正文里的名字（可能碰巧相同）。 */
+  labelled?: true;
   /** 出现过的名字，主名在前。 */
   words: string[];
   counts: number[];
@@ -128,7 +145,7 @@ export function rankPeople({ groups, counts, firstOf }: Pick<Awaited<ReturnType<
       const first = own.findIndex((n) => n > 0);
       if (first < 0) return [];
       const seen = words.length > 1 ? words.filter((w) => firstOf.get(w)! >= 0 && firstOf.get(w)! < end) : words;
-      return [{ main: words[0]!, name: labels[words[0]!] ?? seen[0]!, words: seen, counts: own, total: own.reduce((a, b) => a + b, 0), first, peak: own.indexOf(Math.max(...own)) }];
+      return [{ main: words[0]!, name: labels[words[0]!] ?? seen[0]!, ...(labels[words[0]!] && { labelled: true as const }), words: seen, counts: own, total: own.reduce((a, b) => a + b, 0), first, peak: own.indexOf(Math.max(...own)) }];
     })
     .sort((a, b) => b.total - a.total);
 }

@@ -3322,6 +3322,40 @@ test("all the names of one character are merged at once, including one missing f
   await expect(row("沈先生")).toContainText("5 次");
   await expect(hint).toHaveCount(0);
   expect(downloads).toBe(0);
+
+  await test.step("the aliases are listed and one can be split out (#453)", async () => {
+    await expect(name("沈砚秋")).toContainText("4 个别称");
+    await name("沈砚秋").click();
+    const aliases = page.getByRole("group", { name: "沈砚秋的别称" });
+    await expect(aliases.getByRole("button")).toHaveCount(4);
+    await aliases.getByRole("button", { name: "把「老九」拆出来" }).click();
+    await expect(page.getByRole("status")).toHaveText("已把「老九」从「沈砚秋」拆出来，不再提示合并。");
+    await expect(name("老九")).toHaveCount(1);
+    await expect(row("老九")).toContainText("10 次");
+    await expect(row("沈砚秋")).toContainText("25 次");
+    await expect(name("沈砚秋")).toBeFocused();
+    await expect(name("沈砚秋")).toHaveAttribute("aria-expanded", "true");
+    await expect(hint).toHaveCount(0);
+    await page.reload();
+    await expect(name("沈砚秋")).toContainText("3 个别称");
+    await expect(hint).toHaveCount(0);
+    // 起过名字的行：原来的主名也能拆，展开的还是这一行。
+    const { people } = await (await page.request.get(url)).json();
+    expect((await page.request.put(url, { data: { people: { ...people, labels: { 沈砚秋: "旅人先生" } }, base: people } })).ok()).toBe(true);
+    await page.reload();
+    // 在读的书只列读到的别称：前 5 章没有沈九爷。
+    await page.getByRole("button", { name: "只看读过的" }).click();
+    await expect(name("旅人先生")).toContainText("1 个别称");
+    await expect(page.getByRole("group", { name: "旅人先生的别称" }).getByRole("button")).toHaveCount(1);
+    await page.getByRole("button", { name: "显示全书" }).click();
+    await page.getByRole("button", { name: "把「沈砚秋」拆出来" }).click();
+    await expect(row("沈砚秋")).toContainText("10 次");
+    await expect(row("旅人先生")).toContainText("15 次");
+    await expect(name("旅人先生")).toHaveAttribute("aria-expanded", "true");
+    await expect(name("旅人先生")).toBeFocused();
+    await page.getByRole("button", { name: "只看读过的" }).click();
+    await expect(name("旅人先生")).toHaveCount(0);
+  });
 });
 
 test("the people page finds names, tracks them by chapter and opens the marked chapter (#438)", async ({ page }) => {
