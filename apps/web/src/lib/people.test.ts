@@ -23,7 +23,7 @@ describe("人物名单", () => {
 });
 
 describe("mergeAs", () => {
-  it("合并成书里的全名或自己起的名字，带上已有的别名；再加一次就分开", () => {
+  it("合并成正文里的全名，带上已有的别名；再加一次就分开", () => {
     const full = mergeAs(mergeName(people, "长安", "乙"), ["甲", "乙"], "甲·乙");
     expect(groupPeople(full)).toEqual([["丙"], ["甲·乙", "长安", "甲", "乙"]]);
     expect(groupPeople(mergeAs(full, ["甲·乙", "丙"], "先生"))).toEqual([["先生", "长安", "甲", "乙", "甲·乙", "丙"]]);
@@ -80,20 +80,20 @@ describe("rankPeople", () => {
   });
 });
 
-it("自己起的名字书里就算有也不数，总是显示", async () => {
-  const merged = mergeAs(people, ["甲", "乙"], "队长", true);
-  expect(merged.custom).toEqual(["队长"]);
-  const asked: string[][][] = [];
-  const counted = await countPeople([["队长", "甲", "乙"]], 2, {}, async (list) => (asked.push(list), list.map(() => [1, 0])), merged.custom);
-  expect(asked).toEqual([[["甲", "乙"], ["甲"], ["乙"]]]);
-  expect(rankPeople(counted, 1)[0]).toMatchObject({ name: "队长", words: ["队长", "甲", "乙"], total: 1 });
-});
+describe("所有者起的显示名", () => {
+  const labelled = mergeAs(people, ["甲", "乙"], "乙", "丙");
+  it("总是显示；和名单里的真名相同时，真名那一行还在", async () => {
+    expect(groupPeople(labelled)).toEqual([["乙", "甲"], ["丙"]]);
+    const counted = await countPeople(groupPeople(labelled), 1, {}, async (list) => list.map(() => [1]));
+    expect(rankPeople(counted, 1, labelled.labels).map((p) => [p.main, p.name, p.words])).toEqual([["乙", "丙", ["乙", "甲"]], ["丙", "丙", ["丙"]]]);
+  });
 
-it("主名书里没有，照样显示；书里后面才有的不透露", async () => {
-  const counted = await countPeople([["先生", "化名"], ["甲·乙", "甲"]], 2, {}, async (people) =>
-    people.map((words) => (words.length > 1 ? [1, 1] : words[0] === "先生" ? [0, 0] : words[0] === "甲·乙" ? [0, 1] : [1, 0])),
-  );
-  expect(rankPeople(counted, 1).map((p) => [p.name, p.words])).toEqual([["先生", ["先生", "化名"]], ["甲", ["甲"]]]);
+  it("并入别人时带走；分开后去掉，以后加同名的人不受影响", () => {
+    expect(mergeAs(labelled, ["乙", "丁"], "丁").labels).toBeUndefined();
+    expect(mergeName(labelled, "丁", "乙").labels).toEqual({ 乙: "丙" });
+    expect(mergeName(labelled, "乙", "丁").labels).toBeUndefined();
+    expect(addName(labelled, "甲").labels).toBeUndefined();
+  });
 });
 
 describe("bodyRanges", () => {

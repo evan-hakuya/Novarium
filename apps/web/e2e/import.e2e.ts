@@ -3409,8 +3409,10 @@ test("the people page finds names, tracks them by chapter and opens the marked c
     await name("旅人先生").click();
     await expect(row("旅人先生").getByText("首次出场")).toBeVisible();
 
+    // 分开后，自己起的名字也去掉。
     await add("格雷");
-    await add("洛维安");
+    await expect(name("旅人先生")).toHaveCount(0);
+    await expect(row("洛维安")).toContainText("160 次");
     await pair.getByRole("button", { name: "不是" }).click();
     await expect(page.getByRole("status")).toHaveText("已记下「格雷」和「洛维安」不是同一个人，不再提示。");
     await page.reload();

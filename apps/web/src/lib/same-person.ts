@@ -22,6 +22,8 @@ export interface Pair {
   to: Person;
   /** 可以显示的名字，「合并」用第一个。 */
   names: string[];
+  /** 正文里连写的全名。 */
+  full?: string;
   reason: string;
 }
 
@@ -36,7 +38,11 @@ export function suggestPairs(people: Person[], forms: NonNullable<PeopleCounts["
   const isApart: Apart = (a, b) => !!apart?.some(([x, y]) => (all(a).includes(x) && all(b).includes(y)) || (all(a).includes(y) && all(b).includes(x)));
   const pairs: Pair[] = [];
   for (const pair of [...byTitle(people, isApart), ...byFullName(people, forms, end, isApart)]) {
-    if (!pairs.some((p) => [p.from, p.to].includes(pair.from) && [p.from, p.to].includes(pair.to))) pairs.push({ ...pair, names: [...new Set(pair.names)] });
+    if (!pairs.some((p) => [p.from, p.to].includes(pair.from) && [p.from, p.to].includes(pair.to))) {
+      // 所有者给哪一行起过名字，就先用它。
+      const labels = [pair.to, pair.from].filter((p) => !p.words.includes(p.name)).map((p) => p.name);
+      pairs.push({ ...pair, names: [...new Set([...labels, ...pair.names])] });
+    }
   }
   return pairs;
 }
@@ -44,7 +50,8 @@ export function suggestPairs(people: Person[], forms: NonNullable<PeopleCounts["
 /** 去掉称呼后，只对得上一个人。 */
 function byTitle(people: Person[], isApart: Apart): Pair[] {
   return people.flatMap((from) => {
-    const rest = withoutTitle(from.name);
+    const name = from.words[0]!;
+    const rest = withoutTitle(name);
     // 这一行已经有不带称呼的名字，不用再找。
     if (rest === null || from.words.some((w) => withoutTitle(w) === null)) return [];
     // 「林叔」和「林同学」只有姓，谁也说明不了谁；「林文君」虽然以「君」结尾，也算一个姓林的人。
@@ -53,7 +60,7 @@ function byTitle(people: Person[], isApart: Apart): Pair[] {
     // 同姓的不止一个时猜不准，不提示。
     const [to] = hits;
     if (hits.length !== 1 || !to || isApart(from, to)) return [];
-    const reason = to.words.includes(rest) ? `「${from.name}」去掉称呼就是「${rest}」。` : `「${from.name}」去掉称呼是「${rest}」，名单里以它开头的姓名只有「${to.name}」。`;
+    const reason = to.words.includes(rest) ? `「${name}」去掉称呼就是「${rest}」。` : `「${name}」去掉称呼是「${rest}」，名单里以它开头的姓名只有「${to.name}」。`;
     return [{ from, to, names: [to.name, from.name], reason }];
   });
 }
@@ -77,11 +84,13 @@ function byFullName(people: Person[], forms: Record<string, number[]>, end: numb
       const [to, from] = a.total >= b.total ? [a, b] : [b, a];
       if (taken || count / from.total < MIN_SHARE || isApart(a, b)) return [];
       const share = Math.min(100, Math.floor((count / from.total) * 100));
+      const full = form.length <= MAX_NAME_CHARS ? form : undefined;
       return [
         {
           from,
           to,
-          names: [...(form.length <= MAX_NAME_CHARS ? [form] : []), to.name, from.name],
+          full,
+          names: [...(full ? [full] : []), to.name, from.name],
           reason: `原文把两个名字连写成「${form}」，共 ${count.toLocaleString("zh-CN")} 次，占「${from.name}」出现次数的 ${share}%。`,
         },
       ];

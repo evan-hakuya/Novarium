@@ -54,6 +54,11 @@ describe("连写的全名", () => {
     expect(suggestPairs(people, { "洛维安·格雷": [0, 20], "安娜·格雷": [0, 15] }, [["格雷", "洛维安"]], 1)).toEqual([]);
   });
 
+  it("起过显示名的，先用它；称呼只看真名", () => {
+    const named = { ...people[0]!, name: "旅人先生" };
+    expect(suggestPairs([named, people[1]!, person("旅人", 5)], { "洛维安·格雷": [0, 20] }, undefined, 1).map((p) => p.names)).toEqual([["旅人先生", "洛维安·格雷", "格雷"]]);
+  });
+
   it("分开一个名字后，可选的名字不重复", () => {
     const rows = [person("洛维安·格雷", 90, ["洛维安·格雷", "洛维安"]), person("格雷", 40)];
     expect(suggestPairs(rows, { "洛维安·格雷": [0, 20] }, undefined, 1)[0]!.names).toEqual(["洛维安·格雷", "格雷"]);

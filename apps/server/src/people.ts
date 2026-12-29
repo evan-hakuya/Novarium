@@ -33,8 +33,8 @@ export interface BookPeople {
   merged: Record<string, string>;
   /** 所有者说过不是同一个人的，不再提示合并。#445 之前存的名单没有这一项。 */
   apart?: [string, string][];
-  /** 所有者自己起的主名，不在正文里找。#445 之前存的名单没有这一项。 */
-  custom?: string[];
+  /** 所有者给一行起的显示名：主名 → 显示名。#445 之前存的名单没有这一项。 */
+  labels?: Record<string, string>;
 }
 
 /** 按一个版本数好的次数。 */
@@ -67,7 +67,7 @@ const MAX_EXAMPLE_CHARS = 80;
 /** 校验人物名单；无效时返回 null。备份恢复也用它。 */
 export function parsePeople(value: unknown): BookPeople | null {
   if (typeof value !== "object" || value === null) return null;
-  const { words, added, removed, merged, apart, custom } = value as Record<string, unknown>;
+  const { words, added, removed, merged, apart, labels } = value as Record<string, unknown>;
   const isWord = (w: unknown): w is string => typeof w === "string" && !!w.trim() && w.length <= MAX_WORD_CHARS;
   const isList = (v: unknown): v is string[] => Array.isArray(v) && v.length <= MAX_WORDS && v.every(isWord);
   const entries = (v: unknown) => (typeof v === "object" && v !== null && !Array.isArray(v) ? Object.entries(v) : null);
@@ -79,9 +79,10 @@ export function parsePeople(value: unknown): BookPeople | null {
   // 主名不能又是别人的别名，否则这个人哪一行都不显示。
   if (!aliases || aliases.length > MAX_WORDS || !aliases.every(([alias, main]) => isWord(alias) && isWord(main) && !names.has(main))) return null;
   if (apart !== undefined && !(Array.isArray(apart) && apart.length <= MAX_WORDS && apart.every((pair) => isList(pair) && pair.length === 2))) return null;
-  if (custom !== undefined && !isList(custom)) return null;
-  // 没有 apart 和 custom 时不补上：保存时按 JSON 比较，要和存着的旧名单一样。
-  return { words: Object.fromEntries(kinds), added, removed, merged: Object.fromEntries(aliases), ...(apart && { apart }), ...(custom && { custom }) } as BookPeople;
+  const labelled = labels === undefined ? undefined : entries(labels);
+  if (labelled === null || (labelled && (labelled.length > MAX_WORDS || !labelled.flat().every(isWord)))) return null;
+  // 没有 apart 和 labels 时不补上：保存时按 JSON 比较，要和存着的旧名单一样。
+  return { words: Object.fromEntries(kinds), added, removed, merged: Object.fromEntries(aliases), ...(apart && { apart }), ...(labelled && { labels: Object.fromEntries(labelled) }) } as BookPeople;
 }
 
 export const getPeople = async (db: AppDeps["db"], bookId: string): Promise<BookPeople | null> =>

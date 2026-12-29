@@ -98,9 +98,9 @@ function People({ data: { book, version, chapters, reading }, people }: { data: 
 
   const groups = useMemo(() => people && groupPeople(people), [people]);
   const counted = useQuery({
-    queryKey: ["name-counts", version.id, groups, people?.custom],
+    queryKey: ["name-counts", version.id, groups],
     queryFn: async () => {
-      const result = await countPeople(groups!, chapters.length, storedCounts()?.rows ?? {}, async (people) => (await scan({ people })).counts, people?.custom);
+      const result = await countPeople(groups!, chapters.length, storedCounts()?.rows ?? {}, async (people) => (await scan({ people })).counts);
       if (result.changed) storeCounts({ rows: result.rows });
       return result;
     },
@@ -128,7 +128,7 @@ function People({ data: { book, version, chapters, reading }, people }: { data: 
 
   const readTo = reading?.status === "reading" ? Math.min(reading.order + 1, chapters.length) : null;
   const end = readTo !== null && !search.whole ? readTo : chapters.length;
-  const ranked = useMemo(() => counted.data && rankPeople(counted.data, end), [counted.data, end]);
+  const ranked = useMemo(() => counted.data && rankPeople(counted.data, end, people?.labels), [counted.data, end, people?.labels]);
 
   const pairs = useMemo(() => {
     if (!people || !ranked || joined.isPending) return [];
@@ -280,10 +280,11 @@ function People({ data: { book, version, chapters, reading }, people }: { data: 
           <SamePerson
             pairs={pairs}
             disabled={busy}
-            isTaken={({ from, to }, name) => ranked.some((p) => p !== from && p !== to && p.words.includes(name))}
-            onMerge={({ from, to, names }, name) => {
-              const custom = ![...names, ...from.words, ...to.words].includes(name);
-              const next = mergeAs(people, [from, to].map((p) => people.merged[p.main] ?? p.main), name, custom);
+            isTaken={({ from, to }, name) => ranked.some((p) => p !== from && p !== to && [p.name, ...p.words].includes(name))}
+            onMerge={({ from, to, full }, name) => {
+              const mains = [from, to].map((p) => people.merged[p.main] ?? p.main);
+              const isReal = [full, ...from.words, ...to.words].includes(name);
+              const next = isReal ? mergeAs(people, mains, name) : mergeAs(people, mains, mains[1]!, name);
               settle(next, `已把「${from.name}」和「${to.name}」合并为「${name}」。${howToSplit(next, [from.name, to.name, ...from.words, ...to.words])}`);
             }}
             onApart={(pair) => settle(keepApart(people, pair), `已记下「${pair.from.name}」和「${pair.to.name}」不是同一个人，不再提示。`)}
@@ -291,7 +292,6 @@ function People({ data: { book, version, chapters, reading }, people }: { data: 
           <Tracks
             bookId={book.id}
             people={ranked}
-            custom={people.custom}
             chapters={chapters}
             end={end}
             search={search}
@@ -316,9 +316,9 @@ function People({ data: { book, version, chapters, reading }, people }: { data: 
   );
 }
 
-/** 只有别名再加一次才会分开，主名和自己起的名字不行。 */
-function howToSplit({ merged, custom }: BookPeople, words: string[]): string {
-  const alias = words.find((w) => Object.hasOwn(merged, w) && !custom?.includes(w));
+/** 只有别名再加一次才会分开，主名和显示名不行。 */
+function howToSplit({ merged }: BookPeople, words: string[]): string {
+  const alias = words.find((w) => Object.hasOwn(merged, w));
   return alias ? `要分开，用「加名字」再加一次「${alias}」。` : "";
 }
 
@@ -402,7 +402,6 @@ type Search = { name?: string; at?: number; all?: true; whole?: true };
 function Tracks({
   bookId,
   people,
-  custom,
   chapters,
   end,
   search,
@@ -411,7 +410,6 @@ function Tracks({
 }: {
   bookId: string;
   people: Person[];
-  custom: BookPeople["custom"];
   chapters: Chapters;
   end: number;
   search: Search;
@@ -419,7 +417,7 @@ function Tracks({
   menu: (p: Person) => ReactNode;
 }) {
   const [ref, width] = useWidth();
-  const active = people.find((p) => search.name !== undefined && p.words.includes(search.name));
+  const active = people.find((p) => search.name !== undefined && [p.name, ...p.words].includes(search.name));
   // 展开的行总是列出来：刚加上的名字可能排在很后面。
   const shown = people.filter((p, i) => search.all || i < SHOWN || p === active);
   // 看完章节返回时，回到刚才展开的那一行。
@@ -496,7 +494,7 @@ function Tracks({
                 </div>
                 {on && (
                   <div className="py-2">
-                    <PersonDetail bookId={bookId} person={p} words={p.words.filter((w) => !custom?.includes(w))} chapters={chapters} at={at} />
+                    <PersonDetail bookId={bookId} person={p} chapters={chapters} at={at} />
                   </div>
                 )}
               </li>
@@ -515,7 +513,7 @@ function Tracks({
 }
 
 /** 展开的一行：先看清是哪一章，再决定去不去。 */
-function PersonDetail({ bookId, person, words, chapters, at }: { bookId: string; person: Person; /** 在正文里标出的名字。 */ words: string[]; chapters: Chapters; at: number | null }) {
+function PersonDetail({ bookId, person, chapters, at }: { bookId: string; person: Person; chapters: Chapters; at: number | null }) {
   const item = (label: string, order: number) => {
     const { title, volume } = chapters[order]!;
     return (
@@ -524,7 +522,7 @@ function PersonDetail({ bookId, person, words, chapters, at }: { bookId: string;
         <Link
           to="/books/$bookId"
           params={{ bookId }}
-          search={{ chapter: order, mark: words }}
+          search={{ chapter: order, mark: person.words }}
           // 书页自己滚到章节那里，不让路由滚回页面顶部。
           resetScroll={false}
           className="max-w-full truncate rounded-sm text-foreground underline underline-offset-4 outline-none focus-visible:ring-2 focus-visible:ring-ring pointer-coarse:py-2"

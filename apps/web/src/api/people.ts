@@ -13,8 +13,8 @@ export interface BookPeople {
   merged: Record<string, string>;
   /** 所有者说过不是同一个人的，不再提示合并。 */
   apart?: [string, string][];
-  /** 所有者自己起的主名，不在正文里找，总是显示。 */
-  custom?: string[];
+  /** 所有者给一行起的显示名：主名 → 显示名。不在正文里找，总是显示。 */
+  labels?: Record<string, string>;
 }
 
 /** 按一个版本数好的次数：一组名字（用换行连接）→ [章节序号, 次数, …]，只列有出现的章。 */
