@@ -85,6 +85,15 @@ export function mergeAs(people: BookPeople, words: string[], main: string, label
   });
 }
 
+/** 把 word 从 person 里拆出来，单独一行，记为不是同一个人。拆的是主名时，换出现过的下一个名字作主名，显示名留在原来的行。 */
+export function splitName(people: BookPeople, person: Pick<Person, "main" | "words">, word: string): BookPeople {
+  const main = word === person.main ? person.words.find((w) => w !== word) : person.main;
+  if (!main) return people;
+  const kept = main === person.main ? people : mergeAs(people, [person.main], main, people.labels?.[person.main]);
+  const next = addName(kept, word);
+  return { ...next, apart: [...(next.apart ?? []), [word, main]] };
+}
+
 export interface Person {
   /** 名单里的主名，编辑名单时用它。 */
   main: string;

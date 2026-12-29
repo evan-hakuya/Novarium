@@ -1,6 +1,6 @@
 import { useEffect, useMemo, useRef, useState, type KeyboardEvent, type MouseEvent, type ReactNode } from "react";
 import { DropdownMenu } from "radix-ui";
-import { ArrowLeftIcon, EllipsisIcon, PlusIcon, RefreshCwIcon } from "lucide-react";
+import { ArrowLeftIcon, EllipsisIcon, PlusIcon, RefreshCwIcon, XIcon } from "lucide-react";
 import { keepPreviousData, useMutation, useQuery, useQueryClient, type UseQueryResult } from "@tanstack/react-query";
 import { getRouteApi, Link } from "@tanstack/react-router";
 import { aiFailureReason, aiStatusQueryKey, fetchAiStatus, type AiStatus } from "@/api/ai";
@@ -14,7 +14,7 @@ import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Segmented } from "@/components/ui/segmented";
 import { DOTS } from "@/lib/names";
-import { addName, allNames, binCounts, bodyRanges, CANDIDATES, classify, countPeople, groupPeople, mergeAs, mergeName, rankPeople, removeName, scanNames, type Person } from "@/lib/people";
+import { addName, allNames, binCounts, bodyRanges, CANDIDATES, classify, countPeople, groupPeople, mergeAs, mergeName, rankPeople, removeName, scanNames, splitName, type Person } from "@/lib/people";
 import { WORKER_STALE } from "@/lib/process";
 import { relate, RELATED } from "@/lib/relations";
 import { keepApart, suggestGroups, unsettled } from "@/lib/same-person";
@@ -332,7 +332,7 @@ function People({ data: { book, version, chapters, reading }, people }: { data: 
               const isReal = [...rows.flatMap((p) => p.words), ...chosen.map((a) => a.full)].includes(name);
               const next = isReal ? mergeAs(people, mains, name) : mergeAs(people, mains, to.main, name);
               const apart = rest.length > 0 ? `没勾选的${quote(rest.map((a) => a.person.name))}记为不是同一个人，不再提示。` : "";
-              settle(keepApart(next, to, rest), `已把${quote(rows.map((p) => p.name))}合并为「${name}」。${apart}${howToSplit(next, [...rows.map((p) => p.name), ...rows.flatMap((p) => p.words)])}`);
+              settle(keepApart(next, to, rest), `已把${quote(rows.map((p) => p.name))}合并为「${name}」。${apart}${HOW_TO_SPLIT}`);
             }}
             onApart={({ to, aliases }) => settle(keepApart(people, to, aliases), `已记下${quote(aliases.map((a) => a.person.name))}和「${to.name}」不是同一个人，不再提示。`)}
           />
@@ -375,6 +375,13 @@ function People({ data: { book, version, chapters, reading }, people }: { data: 
               end={end}
               search={search}
               setSearch={setSearch}
+              // 统计完之前列出的还是改动前的行，不能接着改。
+              disabled={busy || counted.isPlaceholderData}
+              onSplit={(p, word) => {
+                // 拆的是地址里记着的名字时换一个，展开的还是原来这一行。
+                if (search.name === word) setSearch({ name: p.words.find((w) => w !== word) });
+                save.mutate({ next: splitName(people, p, word), done: `已把「${word}」从「${p.name}」拆出来，不再提示合并。` });
+              }}
               menu={(p) => (
                 <PersonMenu
                   name={p.name}
@@ -382,8 +389,7 @@ function People({ data: { book, version, chapters, reading }, people }: { data: 
                   // 统计完之前列出的还是改动前的行，不能接着改。
                   disabled={busy || counted.isPlaceholderData}
                   onMerge={(to) => {
-                    const next = mergeName(people, p.main, to.main);
-                    edit(next, `已把「${p.name}」并入「${to.name}」。${howToSplit(next, [p.name, ...p.words])}`);
+                    edit(mergeName(people, p.main, to.main), `已把「${p.name}」并入「${to.name}」。${HOW_TO_SPLIT}`);
                   }}
                   onRemove={() => edit(removeName(people, p.main), `已移除「${p.name}」。`)}
                 />
@@ -396,11 +402,9 @@ function People({ data: { book, version, chapters, reading }, people }: { data: 
   );
 }
 
-/** 只有别名再加一次才会分开，主名和显示名不行。 */
-function howToSplit({ merged }: BookPeople, words: string[]): string {
-  const alias = words.find((w) => Object.hasOwn(merged, w));
-  return alias ? `要分开，用「加名字」再加一次「${alias}」。` : "";
-}
+const HOW_TO_SPLIT = "合错了可以点开这一行，把别称拆出来。";
+/** 除了显示的名字，还出现过的名字。 */
+const aliasesOf = (p: Person) => p.words.filter((w) => w !== p.name);
 
 /** 还没识别过。identify 返回有没有找到词。 */
 function Start({ ai, identify }: { ai: UseQueryResult<AiStatus>; identify: () => Promise<boolean> }) {
@@ -481,6 +485,8 @@ function Tracks({
   end,
   search,
   setSearch,
+  disabled,
+  onSplit,
   menu,
 }: {
   bookId: string;
@@ -489,6 +495,8 @@ function Tracks({
   end: number;
   search: PeopleSearch;
   setSearch: (next: PeopleSearch) => void;
+  disabled: boolean;
+  onSplit: (p: Person, word: string) => void;
   menu: (p: Person) => ReactNode;
 }) {
   const [ref, width] = useWidth(600);
@@ -528,13 +536,14 @@ function Tracks({
                     title={p.words.join("、")}
                     aria-expanded={on}
                     onClick={() => setSearch({ name: on ? undefined : p.words[0], at: undefined })}
-                    className="group/name min-h-11 min-w-0 rounded-sm text-left outline-none focus-visible:ring-2 focus-visible:ring-ring"
+                    className="group/name min-h-11 min-w-0 max-sm:py-1.5 rounded-sm text-left outline-none focus-visible:ring-2 focus-visible:ring-ring"
                   >
                     <span className={cn("line-clamp-2 text-sm leading-tight wrap-anywhere underline-offset-4 group-hover/name:underline", on && "font-medium")}>
                       {/* 全名太长时在点后面换行。 */}
                       {p.name.split(new RegExp(`(?<=[${DOTS}])`)).flatMap((part, i) => (i ? [<wbr key={i} />, part] : [part]))}
                     </span>
                     <span className="block text-xs text-muted-foreground tabular-nums sm:hidden">{num(p.total)} 次</span>
+                    {aliasesOf(p).length > 0 && <span className="block text-xs text-muted-foreground tabular-nums">{aliasesOf(p).length} 个别称</span>}
                   </button>
                   <div
                     role="slider"
@@ -570,7 +579,18 @@ function Tracks({
                 </div>
                 {on && (
                   <div className="py-2">
-                    <PersonDetail bookId={bookId} person={p} chapters={chapters} at={at} />
+                    <PersonDetail
+                      bookId={bookId}
+                      person={p}
+                      chapters={chapters}
+                      at={at}
+                      disabled={disabled}
+                      onSplit={(word) => {
+                        // 叉会消失，焦点移到这一行的名字。
+                        activeRow.current?.querySelector("button")?.focus({ preventScroll: true });
+                        onSplit(p, word);
+                      }}
+                    />
                   </div>
                 )}
               </li>
@@ -589,7 +609,22 @@ function Tracks({
 }
 
 /** 展开的一行：先看清是哪一章，再决定去不去。 */
-function PersonDetail({ bookId, person, chapters, at }: { bookId: string; person: Person; chapters: Chapters; at: number | null }) {
+function PersonDetail({
+  bookId,
+  person,
+  chapters,
+  at,
+  disabled,
+  onSplit,
+}: {
+  bookId: string;
+  person: Person;
+  chapters: Chapters;
+  at: number | null;
+  disabled: boolean;
+  onSplit: (word: string) => void;
+}) {
+  const aliases = aliasesOf(person);
   const item = (label: string, order: number) => (
     <p className="flex min-w-0 items-baseline gap-2">
       <span className="shrink-0">{label}</span>
@@ -601,6 +636,26 @@ function PersonDetail({ bookId, person, chapters, at }: { bookId: string; person
       {item("首次出场", person.first)}
       {item(`最多 ${person.counts[person.peak]} 次`, person.peak)}
       {at === null ? <p>点图上的位置看是哪一章</p> : item(`选中 · ${person.counts[at]} 次`, at)}
+      {aliases.length > 0 && (
+        <div role="group" aria-label={`${person.name}的别称`} className="flex flex-wrap items-center gap-x-2 gap-y-1.5 sm:col-span-3">
+          <span>别称</span>
+          {aliases.map((word) => (
+            <span key={word} className="flex min-w-0 items-center rounded-md border bg-background pl-2 text-foreground pointer-coarse:min-h-11">
+              <span className="min-w-0 wrap-anywhere">{word}</span>
+              <button
+                type="button"
+                aria-label={`把「${word}」拆出来`}
+                title={`把「${word}」拆出来`}
+                disabled={disabled}
+                onClick={() => onSplit(word)}
+                className="ml-0.5 flex size-6 shrink-0 items-center justify-center rounded text-muted-foreground outline-none hover:bg-muted hover:text-foreground focus-visible:ring-2 focus-visible:ring-ring disabled:opacity-50 pointer-coarse:size-11"
+              >
+                <XIcon aria-hidden className="size-3.5" />
+              </button>
+            </span>
+          ))}
+        </div>
+      )}
     </div>
   );
 }

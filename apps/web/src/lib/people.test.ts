@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import type { BookPeople } from "@/api/people";
-import { addName, allNames, binCounts, bodyRanges, classify, countPeople, groupPeople, mergeAs, mergeName, rankPeople, removeName } from "./people";
+import { addName, allNames, binCounts, bodyRanges, classify, countPeople, groupPeople, mergeAs, mergeName, rankPeople, removeName, splitName } from "./people";
 
 const people: BookPeople = { words: { 甲: "person", 乙: "unknown", 长安: "place", 丙: "person" }, added: [], removed: [], merged: {} };
 
@@ -38,6 +38,23 @@ describe("mergeAs", () => {
 
   it("单个的名字不随移除与合并变化", () => {
     expect(allNames(removeName(mergeAs(people, ["甲", "乙"], "先生"), "丙"))).toEqual(["甲", "乙", "丙"]);
+  });
+});
+
+describe("splitName", () => {
+  const merged = mergeAs(people, ["甲", "乙", "丙"], "甲", "先生");
+
+  it("别名单独一行，记为不是同一个人，其余的不动", () => {
+    const next = splitName(merged, { main: "甲", words: ["甲", "乙", "丙"] }, "乙");
+    expect(groupPeople(next)).toEqual(expect.arrayContaining([["甲", "丙"], ["乙"]]));
+    expect(next).toMatchObject({ apart: [["乙", "甲"]], labels: { 甲: "先生" } });
+  });
+
+  it("拆主名时，换下一个出现过的名字作主名，显示名留下；只剩一个名字时去掉显示名", () => {
+    const next = splitName(merged, { main: "甲", words: ["甲", "丙"] }, "甲");
+    expect(groupPeople(next)).toEqual(expect.arrayContaining([["甲"], ["丙", "乙"]]));
+    expect(next).toMatchObject({ apart: [["甲", "丙"]], labels: { 丙: "先生" } });
+    expect(splitName(mergeAs(people, ["甲", "乙"], "甲", "先生"), { main: "甲", words: ["甲", "乙"] }, "甲").labels).toBeUndefined();
   });
 });
 
