@@ -1,17 +1,28 @@
 import { useEffect, useId, useRef, useState } from "react";
 import { ChevronDownIcon, ChevronRightIcon } from "lucide-react";
 import { Button, buttonVariants } from "@/components/ui/button";
+import { Badge } from "@/components/ui/badge";
+import { Checkbox } from "@/components/ui/checkbox";
 import { Input } from "@/components/ui/input";
-import { MAX_NAME_CHARS, type Pair } from "@/lib/same-person";
+import { MAX_NAME_CHARS, namesFor, type Alias, type Group } from "@/lib/same-person";
 import { cn } from "@/lib/utils";
 
 const num = (n: number) => n.toLocaleString("zh-CN");
 
-/** 名单上方的「N 组名字可能是同一个人」（ADR 0017）。处理完就消失。 */
-export function SamePerson({ pairs, disabled, isTaken, onMerge, onApart }: { pairs: Pair[]; disabled: boolean; /** 是不是另一行的名字。 */ isTaken: (pair: Pair, name: string) => boolean; onMerge: (pair: Pair, name: string) => void; onApart: (pair: Pair) => void }) {
+interface Props {
+  disabled: boolean;
+  /** 是不是名单里别人的名字。 */
+  isTaken: (group: Group, name: string) => boolean;
+  /** 合并勾选的；没勾选的记为不是同一个人。 */
+  onMerge: (group: Group, chosen: Alias[], name: string) => void;
+  onApart: (group: Group) => void;
+}
+
+/** 名单上方的「N 个角色可能还有别的叫法」（ADR 0017）。处理完就消失。 */
+export function SamePerson({ groups, onMerge, onApart, ...props }: Props & { groups: Group[] }) {
   const [open, setOpen] = useState(false);
   const toggle = useRef<HTMLButtonElement>(null);
-  if (pairs.length === 0) return null;
+  if (groups.length === 0) return null;
   // 处理完的一组会消失，焦点先移到标题上。不滚动，免得连着处理时页面跳回去。
   const keepFocus = () => toggle.current?.focus({ preventScroll: true });
   return (
@@ -24,32 +35,24 @@ export function SamePerson({ pairs, disabled, isTaken, onMerge, onApart }: { pai
         className="flex w-full items-center gap-1 rounded-xl px-3 py-2.5 text-left text-sm outline-none hover:bg-muted/50 focus-visible:ring-2 focus-visible:ring-ring pointer-coarse:py-3"
       >
         <ChevronRightIcon aria-hidden className={cn("size-4 shrink-0 transition-transform", open && "rotate-90")} />
-        {pairs.length} 组名字可能是同一个人
+        {groups.length} 个角色可能还有别的叫法
       </button>
       {open && (
         <ul className="divide-y border-t">
-          {pairs.map((pair) => (
-            <li key={`${pair.from.main}\n${pair.to.main}`} aria-label={`${pair.from.name}和${pair.to.name}`} className="flex flex-wrap items-center justify-between gap-x-4 gap-y-2 px-4 py-2 text-sm">
-              <div className="flex min-w-0 flex-1 basis-72 flex-col gap-1">
-                <span>
-                  「{pair.from.name}」<Count n={pair.from.total} /> 和「{pair.to.name}」<Count n={pair.to.total} />
-                </span>
-                <span className="text-xs text-muted-foreground">{pair.reason}</span>
-              </div>
-              <Actions
-                pair={pair}
-                disabled={disabled}
-                isTaken={(name) => isTaken(pair, name)}
-                onMerge={(name) => {
-                  keepFocus();
-                  onMerge(pair, name);
-                }}
-                onApart={() => {
-                  keepFocus();
-                  onApart(pair);
-                }}
-              />
-            </li>
+          {groups.map((group) => (
+            <GroupRow
+              key={group.to.main}
+              group={group}
+              {...props}
+              onMerge={(...args) => {
+                keepFocus();
+                onMerge(...args);
+              }}
+              onApart={(g) => {
+                keepFocus();
+                onApart(g);
+              }}
+            />
           ))}
         </ul>
       )}
@@ -58,9 +61,89 @@ export function SamePerson({ pairs, disabled, isTaken, onMerge, onApart }: { pai
 }
 
 const Count = ({ n }: { n: number }) => <span className="text-xs text-muted-foreground tabular-nums">{num(n)} 次</span>;
+const Unlisted = () => <Badge variant="outline">名单里没有</Badge>;
 
-/** 「合并」直接用第一个名字；旁边的箭头悬停或点开，改用别的名字。 */
-function Actions({ pair: { from, to, names }, disabled, isTaken, onMerge, onApart }: { pair: Pair; disabled: boolean; isTaken: (name: string) => boolean; onMerge: (name: string) => void; onApart: () => void }) {
+/** 一个角色：只有一个叫法时写成一句话，多个时按原因归类、逐个勾选。 */
+function GroupRow({ group, disabled, isTaken, onMerge, onApart }: Props & { group: Group }) {
+  const { to, aliases } = group;
+  const [off, setOff] = useState<string[]>([]);
+  const [first] = aliases;
+  const many = aliases.length > 1;
+  const isOff = (a: Alias) => many && off.includes(a.person.main);
+  const chosen = aliases.filter((a) => !isOff(a));
+  const reasons = [...new Set(aliases.map((a) => a.reason))];
+  return (
+    <li aria-label={many ? to.name : `${first!.person.name}和${to.name}`} className="flex flex-col gap-2 px-4 py-3 text-sm">
+      <div className="flex flex-wrap items-center justify-between gap-x-4 gap-y-2">
+        {many ? (
+          <span>
+            <span className="font-medium">{to.name}</span> <Count n={to.total} />
+          </span>
+        ) : (
+          <span>
+            「{first!.person.name}」<Count n={first!.person.total} /> {first!.unlisted && <Unlisted />} 和「{to.name}」<Count n={to.total} />
+          </span>
+        )}
+        <Actions
+          to={to.name}
+          count={many ? chosen.length : null}
+          names={namesFor(to, chosen)}
+          disabled={disabled}
+          isTaken={(name) => isTaken(group, name)}
+          onMerge={(name) => onMerge(group, chosen, name)}
+          onApart={() => onApart(group)}
+        />
+      </div>
+      {many ? (
+        <div className="flex flex-col gap-3">
+          {reasons.map((reason) => (
+            <div key={reason} role="group" aria-label={reason} className="flex flex-col gap-1.5">
+              <p className="text-xs text-muted-foreground">{reason}</p>
+              <div className="flex flex-wrap gap-2">
+                {aliases
+                  .filter((a) => a.reason === reason)
+                  .map((a) => {
+                    const { main, name, total } = a.person;
+                    return (
+                      <label key={main} className={cn("flex w-fit cursor-pointer items-center gap-2 rounded-lg border px-2.5 py-1 has-focus-visible:ring-2 has-focus-visible:ring-ring pointer-coarse:min-h-11", isOff(a) && "border-dashed")}>
+                        <Checkbox checked={!isOff(a)} onCheckedChange={() => setOff(isOff(a) ? off.filter((m) => m !== main) : [...off, main])} />
+                        <span className={cn("transition-opacity", isOff(a) && "opacity-50")}>{name}</span>
+                        <Count n={total} />
+                        {a.unlisted && <Unlisted />}
+                      </label>
+                    );
+                  })}
+              </div>
+            </div>
+          ))}
+        </div>
+      ) : (
+        <p className="text-xs text-muted-foreground">{reasons[0]}</p>
+      )}
+      {chosen.length > 0 && chosen.length < aliases.length && <p className="text-xs text-muted-foreground">合并后，没勾选的会记为不是同一个人，不再提示。</p>}
+    </li>
+  );
+}
+
+/** 「合并」直接用第一个名字；旁边的箭头悬停或点开，改用别的名字。count 是要合并几个叫法，只有一个叫法时为 null。 */
+function Actions({
+  to,
+  count,
+  names,
+  disabled: busy,
+  isTaken,
+  onMerge,
+  onApart,
+}: {
+  to: string;
+  count: number | null;
+  names: string[];
+  disabled: boolean;
+  isTaken: (name: string) => boolean;
+  onMerge: (name: string) => void;
+  onApart: () => void;
+}) {
+  const disabled = busy || count === 0;
   const [open, setOpen] = useState(false);
   const [custom, setCustom] = useState<string | null>(null);
   const arrow = useRef<HTMLButtonElement>(null);
@@ -112,7 +195,7 @@ function Actions({ pair: { from, to, names }, disabled, isTaken, onMerge, onApar
     <div className="flex shrink-0 items-center gap-2">
       <div className="flex">
         <Button size="xs" variant="outline" className={cn(tall, "rounded-r-none")} disabled={disabled} onClick={() => onMerge(names[0]!)}>
-          合并
+          {count === null ? "合并" : `合并 ${count} 个`}
         </Button>
         <div
           ref={menu}
@@ -128,7 +211,7 @@ function Actions({ pair: { from, to, names }, disabled, isTaken, onMerge, onApar
             ref={arrow}
             size="xs"
             variant="outline"
-            aria-label={`选择「${from.name}」和「${to.name}」合并后的名字`}
+            aria-label={`选择「${to}」合并后的名字`}
             aria-expanded={open}
             aria-controls={menuId}
             disabled={disabled}
@@ -138,8 +221,8 @@ function Actions({ pair: { from, to, names }, disabled, isTaken, onMerge, onApar
             <ChevronDownIcon aria-hidden />
           </Button>
           {/* pt-1 让鼠标从箭头移到菜单时不离开悬停区域。窄屏上按钮在左边，菜单向右展开。 */}
-          <div id={menuId} className={cn("absolute top-full z-20 pt-1 group-hover/as:visible max-sm:left-0 max-sm:-translate-x-12 sm:right-0", open ? "visible" : "invisible")}>
-            <div className="flex w-max max-w-[80vw] flex-col rounded-lg border bg-popover p-1 text-popover-foreground shadow-md">
+          <div id={menuId} className={cn("absolute top-full z-20 pt-1 group-hover/as:visible max-sm:left-0 max-sm:-translate-x-12 sm:right-0", open ? "visible" : "invisible", disabled && "hidden")}>
+            <div className="flex max-h-80 w-max max-w-[80vw] flex-col overflow-y-auto rounded-lg border bg-popover p-1 text-popover-foreground shadow-md">
               {names.map((name) => (
                 <button key={name} type="button" className={item} disabled={disabled} onClick={() => onMerge(name)}>
                   合并为「{name}」
@@ -159,8 +242,8 @@ function Actions({ pair: { from, to, names }, disabled, isTaken, onMerge, onApar
           </div>
         </div>
       </div>
-      <Button size="xs" variant="ghost" className={tall} disabled={disabled} onClick={onApart}>
-        不是
+      <Button size="xs" variant="ghost" className={tall} disabled={busy} onClick={onApart}>
+        {count === null ? "不是" : "都不是"}
       </Button>
     </div>
   );

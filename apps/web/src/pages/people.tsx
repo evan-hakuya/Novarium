@@ -17,7 +17,7 @@ import { DOTS } from "@/lib/names";
 import { addName, allNames, binCounts, bodyRanges, CANDIDATES, classify, countPeople, groupPeople, mergeAs, mergeName, rankPeople, removeName, scanNames, type Person } from "@/lib/people";
 import { WORKER_STALE } from "@/lib/process";
 import { relate, RELATED } from "@/lib/relations";
-import { keepApart, suggestPairs } from "@/lib/same-person";
+import { keepApart, suggestGroups } from "@/lib/same-person";
 import { useWidth } from "@/lib/use-width";
 import { cn } from "@/lib/utils";
 
@@ -29,6 +29,7 @@ const SERVICE_NAMES = { vercel: "Vercel AI Gateway", "workers-ai": "Cloudflare W
 type Chapters = BookDetail["chapters"];
 
 const num = (n: number) => n.toLocaleString("zh-CN");
+const quote = (names: string[]) => names.map((n) => `「${n}」`).join("");
 
 function describe(error: unknown): string {
   if (error instanceof ApiError && error.code.startsWith("ai_")) return `${aiFailureReason(error)}。`;
@@ -113,16 +114,17 @@ function People({ data: { book, version, chapters, reading }, people }: { data: 
     placeholderData: keepPreviousData,
   });
 
-  // 连写的全名只用来提示合并：没找成时少几条提示，不影响名单。
+  // 连写的全名和姓加排行的叫法只用来提示合并：没找成时少几条提示，不影响名单。
   const names = useMemo(() => people && allNames(people), [people]);
   const joined = useQuery({
     queryKey: ["joined-names", version.id, names],
     queryFn: async () => {
-      const saved = storedCounts()?.joined;
-      if (saved && names!.every((name) => saved.names.includes(name))) return saved.forms;
-      const { joined: forms } = await scan({ joined: names! });
-      storeCounts({ joined: { names: names!, forms } });
-      return forms;
+      const { joined: saved, ranks: counted } = storedCounts() ?? {};
+      // #451 之前数的没有 ranks，补数一次。
+      if (counted && saved && names!.every((name) => saved.names.includes(name))) return { joined: saved.forms, ranks: counted };
+      const { joined: forms, ranks } = await scan({ joined: names! });
+      storeCounts({ joined: { names: names!, forms }, ranks });
+      return { joined: forms, ranks };
     },
     enabled: !!names,
     staleTime: Infinity,
@@ -133,12 +135,11 @@ function People({ data: { book, version, chapters, reading }, people }: { data: 
   const end = readTo !== null && !search.whole ? readTo : chapters.length;
   const ranked = useMemo(() => counted.data && rankPeople(counted.data, end, people?.labels), [counted.data, end, people?.labels]);
 
-  const pairs = useMemo(() => {
+  const hints = useMemo(() => {
     if (!people || !ranked || joined.isPending) return [];
-    // 重新统计完之前，列出的还是改动前的行：已经合并或移除的不再提示。
-    const now = (word: string) => people.merged[word] ?? word;
-    const listed = ranked.filter((p) => !people.removed.includes(now(p.main)));
-    return suggestPairs(listed, joined.data ?? {}, people.apart, end).filter(({ from, to }) => now(from.main) !== now(to.main));
+    // 重新统计完之前，列出的还是改动前的行：已经并进别人或移除的不再提示。
+    const listed = ranked.filter((p) => !people.removed.includes(p.main) && !Object.hasOwn(people.merged, p.main));
+    return suggestGroups(listed, joined.data ?? {}, people, end);
   }, [people, ranked, joined.isPending, joined.data, end]);
 
   // 关系只数出现最多的这些人：读到的部分和全书各取一次，切换「显示全书」不用重数。
@@ -199,7 +200,7 @@ function People({ data: { book, version, chapters, reading }, people }: { data: 
   // 改完名单那一行可能不在了，焦点移到「加名字」。
   const edit = (next: BookPeople, done: string) => save.mutate({ next, done }, { onSuccess: () => addButton.current?.focus() });
   // 处理合并提示：焦点留在提示那里，处理完最后一组才移到「加名字」。
-  const settle = (next: BookPeople, done: string) => save.mutate({ next, done }, { onSuccess: () => pairs.length === 1 && addButton.current?.focus({ preventScroll: true }) });
+  const settle = (next: BookPeople, done: string) => save.mutate({ next, done }, { onSuccess: () => hints.length === 1 && addButton.current?.focus({ preventScroll: true }) });
   const add = useMutation({
     mutationFn: async (name: string) => {
       if (ranked?.some((p) => p.main === name && p.words.includes(name))) return { text: `「${name}」已经在名单里。`, added: false };
@@ -313,16 +314,19 @@ function People({ data: { book, version, chapters, reading }, people }: { data: 
       ) : (
         <>
           <SamePerson
-            pairs={pairs}
+            groups={hints}
             disabled={busy}
-            isTaken={({ from, to }, name) => ranked.some((p) => p !== from && p !== to && [p.name, ...p.words].includes(name))}
-            onMerge={({ from, to, full }, name) => {
-              const mains = [from, to].map((p) => people.merged[p.main] ?? p.main);
-              const isReal = [full, ...from.words, ...to.words].includes(name);
-              const next = isReal ? mergeAs(people, mains, name) : mergeAs(people, mains, mains[1]!, name);
-              settle(next, `已把「${from.name}」和「${to.name}」合并为「${name}」。${howToSplit(next, [from.name, to.name, ...from.words, ...to.words])}`);
+            isTaken={({ to, aliases }, name) => ranked.some((p) => p !== to && !aliases.some((a) => a.person === p) && [p.name, ...p.words].includes(name))}
+            onMerge={({ to, aliases }, chosen, name) => {
+              const rows = [...chosen.map((a) => a.person), to];
+              const mains = rows.map((p) => p.main);
+              const rest = aliases.filter((a) => !chosen.includes(a));
+              const isReal = [...rows.flatMap((p) => p.words), ...chosen.map((a) => a.full)].includes(name);
+              const next = isReal ? mergeAs(people, mains, name) : mergeAs(people, mains, to.main, name);
+              const apart = rest.length > 0 ? `没勾选的${quote(rest.map((a) => a.person.name))}记为不是同一个人，不再提示。` : "";
+              settle(keepApart(next, to, rest), `已把${quote(rows.map((p) => p.name))}合并为「${name}」。${apart}${howToSplit(next, [...rows.map((p) => p.name), ...rows.flatMap((p) => p.words)])}`);
             }}
-            onApart={(pair) => settle(keepApart(people, pair), `已记下「${pair.from.name}」和「${pair.to.name}」不是同一个人，不再提示。`)}
+            onApart={({ to, aliases }) => settle(keepApart(people, to, aliases), `已记下${quote(aliases.map((a) => a.person.name))}和「${to.name}」不是同一个人，不再提示。`)}
           />
           <div>
             <Segmented
