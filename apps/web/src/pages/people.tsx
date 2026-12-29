@@ -380,7 +380,7 @@ function People({ data: { book, version, chapters, reading }, people }: { data: 
               onSplit={(p, word) => {
                 // 拆的是地址里记着的名字时换一个，展开的还是原来这一行。
                 if (search.name === word) setSearch({ name: p.words.find((w) => w !== word) });
-                save.mutate({ next: splitName(people, p, word), done: `已把「${word}」从「${p.name}」拆出来，不再提示合并。` });
+                save.mutate({ next: splitName(people, p, word), done: `已把「${word}」从「${p.name}」拆出来，不再提示合并。${p.words.length === 1 ? `读到「${p.name}」的其他名字后，再列出这一行。` : ""}` });
               }}
               menu={(p) => (
                 <PersonMenu
@@ -402,9 +402,9 @@ function People({ data: { book, version, chapters, reading }, people }: { data: 
   );
 }
 
-const HOW_TO_SPLIT = "合错了可以点开这一行，把别称拆出来。";
+const HOW_TO_SPLIT = "合错了可以在「出场」里点开这个角色，把别称拆出来。";
 /** 除了显示的名字，还出现过的名字。 */
-const aliasesOf = (p: Person) => p.words.filter((w) => w !== p.name);
+const aliasesOf = (p: Person) => (p.labelled ? p.words : p.words.filter((w) => w !== p.name));
 
 /** 还没识别过。identify 返回有没有找到词。 */
 function Start({ ai, identify }: { ai: UseQueryResult<AiStatus>; identify: () => Promise<boolean> }) {
@@ -510,6 +510,13 @@ function Tracks({
   useEffect(() => {
     activeRow.current?.scrollIntoView({ block: "center" });
   }, []);
+  // 拆主名后，原来的行会换成新的一行：统计完再把焦点放回展开的那一行，除非所有者已经去了别处。
+  const splitFrom = useRef<HTMLElement | null>(null);
+  useEffect(() => {
+    if (disabled || !splitFrom.current) return;
+    if ([splitFrom.current, document.body].includes(document.activeElement as HTMLElement)) activeRow.current?.querySelector("button")?.focus({ preventScroll: true });
+    splitFrom.current = null;
+  }, [disabled]);
   const row = "grid grid-cols-[5.5rem_1fr_2.25rem] items-center gap-x-2 sm:grid-cols-[7rem_1fr_4rem_2.25rem] sm:gap-x-3";
   return (
     <div className="flex flex-col gap-3">
@@ -587,7 +594,8 @@ function Tracks({
                       disabled={disabled}
                       onSplit={(word) => {
                         // 叉会消失，焦点移到这一行的名字。
-                        activeRow.current?.querySelector("button")?.focus({ preventScroll: true });
+                        splitFrom.current = activeRow.current?.querySelector("button") ?? null;
+                        splitFrom.current?.focus({ preventScroll: true });
                         onSplit(p, word);
                       }}
                     />

@@ -3343,11 +3343,16 @@ test("all the names of one character are merged at once, including one missing f
     const { people } = await (await page.request.get(url)).json();
     expect((await page.request.put(url, { data: { people: { ...people, labels: { 沈砚秋: "旅人先生" } }, base: people } })).ok()).toBe(true);
     await page.reload();
+    // 在读的书只列读到的别称：前 5 章没有沈九爷。
+    await page.getByRole("button", { name: "只看读过的" }).click();
+    await expect(name("旅人先生")).toContainText("1 个别称");
+    await expect(page.getByRole("group", { name: "旅人先生的别称" }).getByRole("button")).toHaveCount(1);
+    await page.getByRole("button", { name: "显示全书" }).click();
     await page.getByRole("button", { name: "把「沈砚秋」拆出来" }).click();
     await expect(row("沈砚秋")).toContainText("10 次");
     await expect(row("旅人先生")).toContainText("15 次");
     await expect(name("旅人先生")).toHaveAttribute("aria-expanded", "true");
-    // 在读的书只列读到的别称：前 5 章没有沈九爷。
+    await expect(name("旅人先生")).toBeFocused();
     await page.getByRole("button", { name: "只看读过的" }).click();
     await expect(name("旅人先生")).toHaveCount(0);
   });
