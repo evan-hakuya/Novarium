@@ -241,6 +241,11 @@ describe("AI 找到的别称", () => {
     expect(via([link("林晚", "格雷"), link("格雷", "沈砚秋"), link("林晚", "沈砚秋")])).toEqual([["格雷", undefined], ["林晚", undefined]]);
   });
 
+  it("原文说的是规则找到的叫法时，也记下它", () => {
+    const groups = suggestGroups([person("沈砚秋", 900), person("砚秋", 90), person("洛维安", 80)], { found: [link("洛维安", "砚秋")] }, NONE, 9);
+    expect(groups[0]!.aliases.map((a) => [a.person.name, a.via?.name])).toEqual([["砚秋", undefined], ["洛维安", "砚秋"]]);
+  });
+
   it("规则已经列出的名单外叫法，AI 找到也不再列", () => {
     const found = [link("沈九", "沈砚秋", { row: [0, 20] })];
     const groups = suggestGroups([person("沈砚秋", 900), person("九哥", 50)], { ranks: { 沈九哥: [0, 9], 沈九: [0, 20] }, found }, NONE, 9);

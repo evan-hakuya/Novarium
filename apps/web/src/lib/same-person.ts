@@ -125,12 +125,12 @@ function withFound(groups: Map<Person, Alias[]>, listed: Person[], found: FoundA
     if (!rowB) continue;
     let from: Alias["person"];
     let to = rootOf(rowB);
-    let direct = unitOf(rowB);
+    let direct = rowB;
     if (rowA) {
       from = rootOf(rowA);
       if (from === to) continue;
       // 并进出现多的那个。
-      if (from.total > to.total) [from, to, direct] = [to, from as Person, unitOf(rowA)];
+      if (from.total > to.total) [from, to, direct] = [to, from as Person, rowA];
     } else {
       // 名单里有、但还没读到或移除过的，不提示。
       if (!row || known.has(a) || ruled.has(a) || parent.has(a)) continue;
@@ -144,7 +144,9 @@ function withFound(groups: Map<Person, Alias[]>, listed: Person[], found: FoundA
   const all = new Map(groups);
   for (const { to, direct, alias } of parent.values()) {
     const root = rootOf(to);
-    all.set(root, [...(all.get(root) ?? []), root === direct ? alias : { ...alias, via: direct }]);
+    // 原文说的那一行在别的整体里时，勾选的是那个整体。
+    const via = unitOf(direct) === root ? direct : unitOf(direct);
+    all.set(root, [...(all.get(root) ?? []), via === root ? alias : { ...alias, via }]);
   }
   return all;
 }
