@@ -242,7 +242,7 @@ export function createBookRoutes() {
       .where(eq(bookScrapeSources.bookId, bookId));
     const restricted = c.get("restricted");
     const [reading = null] = restricted ? [] : await db.select(readingFields).from(readingProgress).where(eq(readingProgress.bookId, bookId)).catch(beforeMigration);
-    // 阅读记录可能很长，只在备份时带上；人物名单另有接口，这里也只供备份。
+    // 阅读记录可能很长，只在备份时带上；角色名单另有接口，这里也只供备份。
     const log = !restricted && c.req.query("log") === "1" && {
       readingLog: await db
         .select({ quarter: readingLog.quarter, order: readingLog.ord, title: readingLog.title, finished: readingLog.finished })

@@ -21,7 +21,7 @@ const CRITERIA = {
 };
 export type NameKind = keyof typeof CRITERIA | "unknown";
 
-/** 一本书的人物名单（ADR 0017）。各章的次数另存，见 PeopleCounts。 */
+/** 一本书的角色名单（ADR 0017）。各章的次数另存，见 PeopleCounts。 */
 export interface BookPeople {
   /** 找出的词与分类，包括地名等现在不显示的。 */
   words: Record<string, NameKind>;
@@ -64,7 +64,7 @@ const MAX_WORDS = 1000;
 const MAX_WORD_CHARS = 30;
 const MAX_EXAMPLE_CHARS = 80;
 
-/** 校验人物名单；无效时返回 null。备份恢复也用它。 */
+/** 校验角色名单；无效时返回 null。备份恢复也用它。 */
 export function parsePeople(value: unknown): BookPeople | null {
   if (typeof value !== "object" || value === null) return null;
   const { words, added, removed, merged, apart, labels } = value as Record<string, unknown>;
@@ -115,7 +115,7 @@ const buildInput = (candidates: readonly Candidate[]) => ({
 
 type Answers = { answers?: Record<string, { choice?: unknown } | undefined> };
 
-// 人物（ADR 0017）。挂在 /api/admin 下，受限会话不能用。
+// 角色（ADR 0017）。挂在 /api/admin 下，受限会话不能用。
 export function createPeopleRoutes() {
   const app = new Hono<Env>();
 
@@ -176,7 +176,7 @@ export function createPeopleRoutes() {
         const kind = result.answers![`Q${i}`]?.choice;
         return typeof kind === "string" && Object.hasOwn(CRITERIA, kind) ? [[word, kind]] : [];
       });
-      // 一题都没答上时不当作「没有人物」，免得存下空名单。
+      // 一题都没答上时不当作「没有角色」，免得存下空名单。
       if (kinds.length === 0) throw new AiError("unavailable", "no usable answers");
       return c.json({ kinds: Object.fromEntries(kinds) as Record<string, NameKind> });
     } catch (error) {

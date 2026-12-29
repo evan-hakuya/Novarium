@@ -64,11 +64,11 @@ function BookDetail({ bookId, data }: { bookId: string; data: BookDetailData }) 
   const { book, version, chapters } = data;
   const search = route.useSearch();
   const [selected, setSelected] = useState(search.chapter ?? 0);
-  /** 从人物页来时要标出的名字；换到别的章就不再标。 */
+  /** 从角色页来时要标出的名字；换到别的章就不再标。 */
   const [mark, setMark] = useState(search.chapter === undefined ? undefined : search.mark);
   const [reveal, setReveal] = useState(0);
   const [scraping, setScraping] = useState(false);
-  // 从人物页来时直接到章节这里，不停在页面顶部。
+  // 从角色页来时直接到章节这里，不停在页面顶部。
   const browserRef = useRef<HTMLDivElement>(null);
   useEffect(() => {
     if (search.chapter !== undefined) browserRef.current?.scrollIntoView({ block: "start" });
@@ -163,7 +163,7 @@ function BookDetail({ bookId, data }: { bookId: string; data: BookDetailData }) 
             <Button size="sm" variant="outline" className="w-fit pointer-coarse:h-11" asChild>
               <Link to="/books/$bookId/people" params={{ bookId }}>
                 <UsersIcon aria-hidden />
-                人物
+                角色
               </Link>
             </Button>
           )

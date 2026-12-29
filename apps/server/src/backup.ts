@@ -264,7 +264,7 @@ function parseRecord(value: unknown) {
           readAt: r.readAt === null ? null : date(r, "readAt"),
         };
       }),
-      // 人物名单：无效时丢弃，可以重新识别；早期的备份没有。
+      // 角色名单：无效时丢弃，可以重新识别；早期的备份没有。
       people: parsePeople(record.people),
       // 阅读记录：无效的行丢弃；早期的备份没有。
       log: (Array.isArray(record.readingLog) ? record.readingLog : []).flatMap((e) =>

@@ -123,13 +123,13 @@ export const readingSpots = sqliteTable("reading_spots", {
   at: text("at").notNull(),
 });
 
-// 人物名单（ADR 0017），每本书一行；没有记录就是还没识别过。
+// 角色名单（ADR 0017），每本书一行；没有记录就是还没识别过。
 export const bookPeople = sqliteTable("book_people", {
   bookId: text("book_id").primaryKey(),
   data: text("data", { mode: "json" }).$type<BookPeople>().notNull(),
 });
 
-// 人物在各章的次数（ADR 0017），由浏览器数好存下。只是缓存：版本对不上就重数，不进备份。
+// 角色在各章的次数（ADR 0017），由浏览器数好存下。只是缓存：版本对不上就重数，不进备份。
 export const bookPeopleCounts = sqliteTable("book_people_counts", {
   bookId: text("book_id").primaryKey(),
   data: text("data", { mode: "json" }).$type<PeopleCounts>().notNull(),

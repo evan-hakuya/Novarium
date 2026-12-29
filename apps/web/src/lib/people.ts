@@ -4,7 +4,7 @@ import type { NameCandidate } from "@/lib/names";
 import type { NamesRequest, NamesResponse } from "@/workers/names.worker";
 import { WORKER_STALE } from "@/lib/process";
 
-/** 送给 AI 的候选词数。128 个会漏掉主要人物（实测见 docs/agents/workers-ai.md）。 */
+/** 送给 AI 的候选词数。128 个会漏掉主要角色（实测见 docs/agents/workers-ai.md）。 */
 export const CANDIDATES = 256;
 /** 没有 AI 时直接采用的词数：越靠后混进的普通词越多。 */
 const WITHOUT_AI = 40;
