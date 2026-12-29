@@ -18,6 +18,7 @@ import logoDarkUrl from "@/assets/logo-dark.svg";
 import logoSealUrl from "@/assets/logo-seal.svg";
 import logoUrl from "@/assets/logo.svg";
 import { fetchSession, logout, sessionQueryKey } from "./api/auth";
+import { ErrorPage } from "./components/error-page";
 import { Button } from "./components/ui/button";
 import { BookPage } from "./pages/book";
 import { BooksPage } from "./pages/books";
@@ -232,6 +233,7 @@ export function createAppRouter(queryClient: QueryClient) {
       ownerRoute.addChildren([booksRoute, importRoute, bookRoute, peopleRoute, reprocessRoute, statsRoute, tokensRoute, settingsRoute, trashRoute]),
     ]),
     context: { queryClient },
+    defaultErrorComponent: ErrorPage,
   });
 }
 
