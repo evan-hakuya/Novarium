@@ -3490,7 +3490,7 @@ test("the people page finds names, tracks them by chapter and opens the marked c
   const line = (name: string, i: number) => `　　${name}${verbs[i % 10]}。\n　　夜里很安静。\n　　${name}说道：“${verbs[(i * 3) % 10]}。”`;
   // 沈砚秋每章都在；洛维安从第 21 章起；格雷只跟在洛维安后面，或在第 41 章起单独出现。
   const bodies = Array.from({ length: 60 }, (_, i) =>
-    [...Array(40).fill("　　雨下了很久，街上没有行人。"), line("沈砚秋", i), ...(i >= 20 ? [line("洛维安·格雷", i), line("洛维安", i + 3)] : []), ...(i >= 40 ? [line("格雷", i + 5)] : [])].join("\n"),
+    [...Array(40).fill("　　雨下了很久，街上没有行人。"), line("沈砚秋", i), ...(i >= 20 ? [line("洛维安·格雷", i), line("洛维安", i + 3)] : []), ...(i >= 40 ? [line("格雷", i + 5)] : []), ...(i < 3 ? [`　　“${verbs[i]}。”林晚说道。`] : [])].join("\n"),
   );
   const [id, versionId] = [crypto.randomUUID(), crypto.randomUUID()];
   await page.request.put(`/api/admin/books/${id}/original`, { data: Buffer.from("原稿") });
@@ -3723,10 +3723,13 @@ test("the people page finds names, tracks them by chapter and opens the marked c
     await page.route("**/api/admin/settings/ai", (route) =>
       route.fulfill({ json: { configured: true, enabled: true, mode: null, gateway: true, metadata: false, lines: { service: "vercel", model: "m", batchSize: 128 } } }),
     );
-    let calls = 0;
-    await page.route("**/api/admin/ai/names", (route) =>
-      ++calls === 1 ? route.fulfill({ status: 502, json: { error: "ai_unavailable", kind: "busy" } }) : route.fulfill({ json: { kinds: { 沈砚秋: "person", 洛维安: "place" } } }),
-    );
+    const asked: string[][] = [];
+    await page.route("**/api/admin/ai/names", (route) => {
+      const words = (route.request().postDataJSON() as { candidates: { word: string }[] }).candidates.map((c) => c.word);
+      if (asked.push(words) === 1) return route.fulfill({ status: 502, json: { error: "ai_unavailable", kind: "busy" } });
+      const kinds = { 沈砚秋: "person", 洛维安: "place", 林晚: "person" };
+      return route.fulfill({ json: { kinds: Object.fromEntries(Object.entries(kinds).filter(([w]) => words.includes(w))) } });
+    });
     await page.goto(`/books/${id}/people`);
     await expect(page.getByText("发给 Vercel AI Gateway", { exact: false })).toBeVisible();
     await page.getByRole("button", { name: "识别角色" }).click();
@@ -3734,6 +3737,11 @@ test("the people page finds names, tracks them by chapter and opens the marked c
     await page.getByRole("button", { name: "重试" }).click();
     await expect(name("沈砚秋")).toBeVisible();
     await expect(name("洛维安")).toHaveCount(0);
+    // 只出现三次的配角是认出主要角色后补问的（#457）。
+    await expect(row("林晚")).toContainText("3 次");
+    expect(asked).toHaveLength(3);
+    expect(asked[1]).not.toContain("林晚");
+    expect(asked[2]).toContain("林晚");
   });
 
   await page.request.delete(`/api/admin/books/${id}`);

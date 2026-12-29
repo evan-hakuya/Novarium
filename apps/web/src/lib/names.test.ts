@@ -28,6 +28,15 @@ describe("findNameCandidates", () => {
     expect(findNameCandidates(text, 1)).toHaveLength(1);
   });
 
+  it("以虚字结尾的名字，那个字几乎总跟着时才算，而且不占名额", () => {
+    const more = `${text}\n${verbs.map((v, i) => `　　沈清如${v}。安静地${v}。安静${verbs[(i * 3) % 10]}。`).join("\n").repeat(9)}`;
+    const all = findNameCandidates(more, 100);
+    expect(all.find((c) => c.word === "沈清如")).toMatchObject({ count: 90, bound: true });
+    expect(all.map((c) => c.word)).not.toContain("安静地");
+    const two = findNameCandidates(more, 2);
+    expect(two.filter((c) => !c.bound).map((c) => c.word)).toEqual(all.filter((c) => !c.bound).slice(0, 2).map((c) => c.word));
+  });
+
   it("普通词标为词典认识；太短的正文没有候选", () => {
     expect(findNameCandidates(text, 100).find((c) => c.word === "虽然")?.known ?? true).toBe(true);
     expect(findNameCandidates("他推开门。", 10)).toEqual([]);

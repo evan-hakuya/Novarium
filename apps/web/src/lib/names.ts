@@ -7,23 +7,30 @@ export interface NameCandidate {
   examples: [string, string];
   /** 分词词典认识这个词：多半是普通词，也有恰好同形的名字。 */
   known: boolean;
+  /** 以虚字开头或结尾，但那个字是词的一部分：「沈清如」。不占名额。 */
+  bound?: true;
 }
 
-/** 含有这些字，或以这些字开头、结尾的，几乎都是半截句子。「当」常是名字的最后一个字，只管开头。 */
-const FUNCTION =
-  /[的了着是我你他她它们这那不没就也都很吗呢吧啊呀嘛哦过说道问把被让给什么怎]|^第|^[一二三四五六七八九十两几][个位只名]|^[在和与又再却但而若如当从对向为有要会能可还只将并已到上下来去个地得之所以及于]|[在与又再却但而若如从对向为有要会能可还只将并已到来去个地得以及于]$/;
+/** 含有这些字的几乎都是半截句子。 */
+const FUNCTION = /[的了着是我你他她它们这那不没就也都很吗呢吧啊呀嘛哦过说道问把被让给什么怎]|^第|^[一二三四五六七八九十两几][个位只名]/;
+/** 以这些字开头、结尾的也是，除非这个字几乎总跟着前后的词（见 isBound）。「当」常是名字的最后一个字，只管开头。 */
+const FUNCTION_START = /^[在和与又再却但而若如当从对向为有要会能可还只将并已到上下来去个地得之所以及于]/;
+const FUNCTION_END = /[在与又再却但而若如从对向为有要会能可还只将并已到来去个地得以及于]$/;
+export const isPhrase = (word: string) => FUNCTION.test(word) || FUNCTION_START.test(word) || FUNCTION_END.test(word);
+/** 词的一边这么多次都跟着同一个字，就是切错了位置，那个字也是词的一部分。 */
+export const BOUND = 0.9;
 const MAX_LENGTH = 6;
 const EXAMPLE_CHARS = 14;
 /** 「洛维安·格雷」中间的点；有的文稿写成句点。 */
 export const DOTS = "·•‧・.．";
 /** 名字后面常接的动作。 */
-const ACTION = /^(?:(?:低声|轻声|沉声|冷声|微微|连忙|立刻|缓缓|轻轻)?(?:说|问|笑|答|喊|叹|道[：:，,。])|点了?点?头|摇了?摇?头|皱了?皱?眉|看着|看了|望着|沉默|愣了|抬起|转过|走到|站在|坐在)/;
+export const ACTION = /^(?:(?:低声|轻声|沉声|冷声|微微|连忙|立刻|缓缓|轻轻)?(?:说|问|笑|答|喊|叹|道[：:，,。])|点了?点?头|摇了?摇?头|皱了?皱?眉|看着|看了|望着|沉默|愣了|抬起|转过|走到|站在|坐在)/;
 
-const isHan = (code: number) => code >= 0x4e00 && code <= 0x9fff;
+export const isHan = (code: number) => code >= 0x4e00 && code <= 0x9fff;
 
 let segmenter: Intl.Segmenter | null | undefined;
 /** 分词词典是否把它当作一个词。浏览器没有分词器时都算不认识。 */
-function isKnownWord(word: string): boolean {
+export function isKnownWord(word: string): boolean {
   segmenter ??= typeof Intl.Segmenter === "function" ? new Intl.Segmenter("zh", { granularity: "word" }) : null;
   return !!segmenter && [...segmenter.segment(word)].length === 1;
 }
@@ -31,6 +38,7 @@ function isKnownWord(word: string): boolean {
 interface Found {
   word: string;
   count: number;
+  bound: boolean;
   /** 前面不是汉字的次数：句首或引号后。 */
   starts: number;
   /** 前面或后面是名字中间的点的次数。 */
@@ -72,20 +80,25 @@ function frequentWords(text: string, min: number): Map<string, number>[] {
   return levels;
 }
 
-/** 找出最像人名的 limit 个词，最像的在前。 */
+/** 找出最像人名的 limit 个词，最像的在前；其中另有同样像的 bound 词。 */
 export function findNameCandidates(text: string, limit: number): NameCandidate[] {
   const total = text.length;
   const levels = frequentWords(text, Math.max(5, total / 45_000));
   const count = (word: string) => levels[word.length - 1]!.get(word) ?? 1;
 
+  /** 「沈清如」里的「如」不是虚字：「沈清」后面几乎总是它。 */
+  const isBound = (word: string, rest: string) => rest.length > 1 && count(word) >= count(rest) * BOUND;
+
   const found = new Map<string, Found>();
   for (const words of levels.slice(1)) {
     for (const [word, n] of words) {
       if (FUNCTION.test(word)) continue;
+      const [start, end] = [FUNCTION_START.test(word), FUNCTION_END.test(word)];
+      if ((start && !isBound(word, word.slice(1))) || (end && !isBound(word, word.slice(0, -1)))) continue;
       // 凝固度：各部分凑在一起的次数比随机相遇多多少倍。
       let bond = Infinity;
       for (let k = 1; k < word.length; k++) bond = Math.min(bond, (n * total) / (count(word.slice(0, k)) * count(word.slice(k))));
-      if (bond > 20) found.set(word, { word, count: n, starts: 0, dotted: 0, acts: 0, left: new Map(), right: new Map() });
+      if (bond > 20) found.set(word, { word, count: n, bound: start || end, starts: 0, dotted: 0, acts: 0, left: new Map(), right: new Map() });
     }
   }
   const add = (map: Map<string, number>, key: string) => map.set(key, (map.get(key) ?? 0) + 1);
@@ -123,6 +136,7 @@ export function findNameCandidates(text: string, limit: number): NameCandidate[]
     const acting = Math.min(1, (f.acts / f.count) * 10);
     return (f.starts * Math.sqrt(f.starts / f.count) + f.dotted * 3) * (known ? acting * acting * 0.5 : 0.2 + acting);
   };
+  let room = limit;
   return kept
     .filter((f) => !dropped.has(f.word))
     .map((f) => {
@@ -130,12 +144,12 @@ export function findNameCandidates(text: string, limit: number): NameCandidate[]
       return { f, known, score: score(f, known) };
     })
     .sort((a, b) => b.score - a.score)
-    .slice(0, limit)
-    .map(({ f, known }) => ({ word: f.word, count: f.count, known, examples: [example(text, f.word, 0.3), example(text, f.word, 0.7)] }));
+    .filter(({ f }) => room > 0 && (f.bound || room--))
+    .map(({ f, known }) => ({ word: f.word, count: f.count, known, ...(f.bound && { bound: true as const }), examples: [example(text, f.word, 0.3), example(text, f.word, 0.7)] }));
 }
 
 /** 全书 at 处（0～1）之后第一次出现的上下文；后面没有时从头找。 */
-function example(text: string, word: string, at: number): string {
+export function example(text: string, word: string, at: number): string {
   const from = text.indexOf(word, Math.floor(text.length * at));
   const i = from < 0 ? text.indexOf(word) : from;
   return text.slice(Math.max(0, i - EXAMPLE_CHARS), i + word.length + EXAMPLE_CHARS).replace(/\s+/g, " ");
@@ -201,7 +215,7 @@ export function countRanks(chapters: readonly string[], min = 3): Record<string,
   return Object.fromEntries(Object.entries(rows).filter(([word]) => (titled.get(word.slice(0, 2)) ?? 0) >= min));
 }
 
-const escape = (word: string) => word.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
+export const escape = (word: string) => word.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
 /** 匹配同一个人的任何一个名字。长的在前；「洛维安·格雷」的两部分都是他的名字时只算一次。 */
 export function namePattern(words: readonly string[]): RegExp {
   const any = `(?:${[...words].sort((a, b) => b.length - a.length).map(escape).join("|")})`;
