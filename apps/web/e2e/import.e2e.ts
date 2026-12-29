@@ -1620,6 +1620,29 @@ test("the library filters by scraped genre, status, platform, audience and tags"
   await expect(sortSelect).toHaveValue("title");
 });
 
+test("a page that throws offers a refresh and a way back to the library", async ({ page }) => {
+  await login(page);
+  const broken = "**/api/admin/books";
+  await page.route(broken, (route) => route.fulfill({ json: { books: {} } }));
+  await page.goto("/");
+  const alert = page.getByRole("alert");
+  await expect(alert.getByRole("heading", { name: "页面出错了" })).toBeVisible();
+  await alert.getByText("错误信息", { exact: true }).click();
+  await expect(alert.getByText(/^TypeError: /)).toBeVisible();
+  await page.setViewportSize({ width: 390, height: 844 });
+  expect(await page.evaluate(() => document.documentElement.scrollWidth - innerWidth)).toBe(0);
+  await page.unroute(broken);
+  await alert.getByRole("button", { name: "刷新页面" }).click();
+  await expect(page.getByRole("heading", { name: "书库", exact: true })).toBeVisible();
+  await expect(alert).toHaveCount(0);
+  await page.route(broken, (route) => route.fulfill({ json: { books: {} } }));
+  await page.goto("/stats");
+  await expect(alert).toBeVisible();
+  await page.unroute(broken);
+  await alert.getByRole("link", { name: "回书库" }).click();
+  await expect(page.getByRole("heading", { name: "书库", exact: true })).toBeVisible();
+});
+
 test("the statistics page links to books and to the filtered library", async ({ page, context }) => {
   const book = (id: string, title: string, author: string, released: string | null, tags: string[]) => ({
     id, title, author, aliases: [], chapterCount: 10, textSize: 1000, coverKey: null,
