@@ -26,7 +26,7 @@ DaoSearch is the first scraping source (ADR 0006). Endpoints, costs, fields and 
 
 ### AI review
 
-AI review uses Workers AI `clef-2` and `clairic` (ADR 0007). Request formats, prices, quota and test results are in `docs/agents/workers-ai.md`. Finding character names uses the same service (ADR 0017).
+AI review uses Workers AI `clef-2` and `clairic` (ADR 0007). Request formats, prices, quota and test results are in `docs/agents/workers-ai.md`. Finding character names and aliases uses the same service (ADR 0017).
 
 ### Import samples
 

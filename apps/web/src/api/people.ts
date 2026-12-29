@@ -1,3 +1,4 @@
+import type { AliasPair } from "@/lib/alias-pairs";
 import type { NameCandidate } from "@/lib/names";
 import { request } from "./books";
 
@@ -17,6 +18,15 @@ export interface BookPeople {
   labels?: Record<string, string>;
 }
 
+/** AI 判断是同一个人的两个名字，附一句原文和它在第几章。row 见 AliasPair。 */
+export interface FoundAlias {
+  a: string;
+  b: string;
+  quote: string;
+  order: number;
+  row?: number[];
+}
+
 /** 按一个版本数好的次数：一组名字（用换行连接）→ [章节序号, 次数, …]，只列有出现的章。 */
 export interface PeopleCounts {
   versionId: string;
@@ -27,6 +37,8 @@ export interface PeopleCounts {
   ranks?: Record<string, number[]>;
   /** 角色关系：people 是几组名字；rows 的键「0」是第 0 组出现的段数，「0 1」是两组同段的段数。没有这一项表示还没数过。 */
   near?: { people: string[]; rows: Record<string, number[]> };
+  /** AI 找到的别称。没有这一项表示还没查过。 */
+  found?: FoundAlias[];
 }
 
 export interface PeopleData {
@@ -51,3 +63,9 @@ export const classifyNames = (candidates: readonly NameCandidate[]) =>
   send<{ kinds: Record<string, NameKind> }>("POST", "/api/admin/ai/names", {
     candidates: candidates.map(({ word, examples }) => ({ word, examples })),
   }).then((r) => r.kinds);
+
+/** 让 AI 判断每一对是不是同一个人，返回有把握的那些。 */
+export const confirmAliases = (pairs: readonly AliasPair[]) =>
+  send<{ same: number[] }>("POST", "/api/admin/ai/aliases", {
+    pairs: pairs.map(({ a, b, quotes }) => ({ a, b, quotes: quotes.map((q) => q.text) })),
+  }).then(({ same }) => same.flatMap((i) => pairs[i] ?? []));
