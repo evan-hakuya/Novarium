@@ -49,6 +49,9 @@ describe("人物名单", () => {
     // 旧名单没有 apart，不能补上：保存时按 JSON 比较。
     expect(parsePeople(PEOPLE)).not.toHaveProperty("apart");
     expect(parsePeople({ ...PEOPLE, apart: [["甲", "乙"]] })).toEqual({ ...PEOPLE, apart: [["甲", "乙"]] });
+    expect(parsePeople(PEOPLE)).not.toHaveProperty("custom");
+    expect(parsePeople({ ...PEOPLE, custom: ["先生"] })).toEqual({ ...PEOPLE, custom: ["先生"] });
+    expect(parsePeople({ ...PEOPLE, custom: [""] })).toBeNull();
     for (const apart of [null, ["甲"], [["甲"]], [["甲", ""]]]) expect(parsePeople({ ...PEOPLE, apart })).toBeNull();
   });
 

@@ -141,22 +141,32 @@ function example(text: string, word: string, at: number): string {
   return text.slice(Math.max(0, i - EXAMPLE_CHARS), i + word.length + EXAMPLE_CHARS).replace(/\s+/g, " ");
 }
 
-/** 各章里由两个名字用点连成的全名，例如「洛维安·格雷」：全名 → [章节序号, 次数, …]。总共不到 min 次的不要。 */
+/** 各章里由两个名字用点连成的全名，例如「洛维安·格雷」：全名 → [章节序号, 次数, …]。总共不到 min 次的不要。点的写法不同算同一个，用最常见的写法。 */
 export function countJoined(chapters: readonly string[], names: readonly string[], min = 3): Record<string, number[]> {
   if (names.length < 2) return {};
   const any = `(${[...names].sort((a, b) => b.length - a.length).map(escape).join("|")})`;
   // 只向前看，「甲·乙·丙」里的「甲·乙」和「乙·丙」都算。
-  const pattern = new RegExp(`(?=(${any}[${DOTS}]${any}))`, "g");
-  const forms = new Map<string, number[]>();
+  const pattern = new RegExp(`(?=${any}([${DOTS}])${any})`, "g");
+  type Form = { row: number[]; total: number; dots: Map<string, number> };
+  const found = new Map<string, Form>();
   chapters.forEach((text, order) => {
-    for (const [, form] of text.matchAll(pattern)) {
-      const row = forms.get(form!) ?? [];
-      if (row.at(-2) === order) row[row.length - 1]!++;
-      else row.push(order, 1);
-      forms.set(form!, row);
+    let last = -1;
+    for (const { index, 1: a, 2: dot, 3: b } of text.matchAll(pattern)) {
+      // 同一个点前面已经找到更长的名字：「丽安娜·格雷」里没有「安娜·格雷」。
+      const at = index + a!.length;
+      if (at === last) continue;
+      last = at;
+      const form: Form = found.get(`${a}\n${b}`) ?? { row: [], total: 0, dots: new Map() };
+      if (form.row.at(-2) === order) form.row[form.row.length - 1]!++;
+      else form.row.push(order, 1);
+      form.total++;
+      form.dots.set(dot!, (form.dots.get(dot!) ?? 0) + 1);
+      found.set(`${a}\n${b}`, form);
     }
   });
-  return Object.fromEntries([...forms].filter(([, row]) => row.reduce((n, v, i) => (i % 2 ? n + v : n), 0) >= min));
+  return Object.fromEntries(
+    [...found].filter(([, { total }]) => total >= min).map(([names, { row, dots }]) => [names.replace("\n", [...dots].sort((x, y) => y[1] - x[1])[0]![0]), row]),
+  );
 }
 
 const escape = (word: string) => word.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");

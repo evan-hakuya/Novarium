@@ -9,9 +9,12 @@ const brief = (pairs: ReturnType<typeof suggestPairs>) => pairs.map((p) => [p.fr
 describe("countJoined", () => {
   it("按章数出用点连写的全名，不到 3 次的不要", () => {
     const chapters = ["洛维安·格雷来了。洛维安·格雷说。", "洛维安和格雷。", "洛维安.格雷。洛维安·格雷。", "安娜·格雷"];
-    expect(countJoined(chapters, ["格雷", "洛维安", "安娜"])).toEqual({ "洛维安·格雷": [0, 2, 2, 1] });
+    expect(countJoined(chapters, ["格雷", "洛维安", "安娜"])).toEqual({ "洛维安·格雷": [0, 2, 2, 2] });
     expect(countJoined(["甲·乙·丙"], ["甲", "乙", "丙"], 1)).toEqual({ "甲·乙": [0, 1], "乙·丙": [0, 1] });
     expect(countJoined(["甲·乙"], ["甲"], 1)).toEqual({});
+    // 点的写法不同合起来算；长名字里不找短名字。
+    expect(countJoined(["甲·乙甲・乙甲・乙"], ["甲", "乙"])).toEqual({ "甲・乙": [0, 3] });
+    expect(countJoined(["丽安娜·格雷"], ["丽安娜", "安娜", "格雷"], 1)).toEqual({ "丽安娜·格雷": [0, 1] });
   });
 });
 
@@ -29,6 +32,12 @@ describe("称呼", () => {
   });
 });
 
+it("已经有不带称呼的名字时不提示；「林文君」也算一个姓林的人", () => {
+  expect(suggestPairs([person("林同学", 20, ["林同学", "林晚"]), person("林早", 8)], {}, undefined, 1)).toEqual([]);
+  expect(suggestPairs([person("林同学", 20), person("林文君", 9), person("林早", 8)], {}, undefined, 1)).toEqual([]);
+  expect(brief(suggestPairs([person("林同学", 20), person("林叔", 9), person("林早", 8)], {}, undefined, 1)).map((p) => p[1])).toEqual(["林早", "林早"]);
+});
+
 describe("连写的全名", () => {
   const people = [person("洛维安", 80), person("格雷", 40), person("安娜", 30)];
 
@@ -37,6 +46,17 @@ describe("连写的全名", () => {
     expect(brief(pairs)).toEqual([["格雷", "洛维安", ["洛维安·格雷", "洛维安", "格雷"]]]);
     expect(pairs[0]!.reason).toBe("原文把两个名字连写成「洛维安·格雷」，共 20 次，占「格雷」出现次数的 50%。");
     expect(suggestPairs(people, { "洛维安·格雷": [0, 13] }, undefined, 1)).toEqual([]);
+  });
+
+  it("连写最多的那个不合适时，不换下一个", () => {
+    const forms = { "洛维安·格雷": [0, 100], "安娜·格雷": [0, 20] };
+    expect(suggestPairs([person("格雷", 1000), person("洛维安", 900), person("安娜", 30)], forms, undefined, 1)).toEqual([]);
+    expect(suggestPairs(people, { "洛维安·格雷": [0, 20], "安娜·格雷": [0, 15] }, [["格雷", "洛维安"]], 1)).toEqual([]);
+  });
+
+  it("分开一个名字后，可选的名字不重复", () => {
+    const rows = [person("洛维安·格雷", 90, ["洛维安·格雷", "洛维安"]), person("格雷", 40)];
+    expect(suggestPairs(rows, { "洛维安·格雷": [0, 20] }, undefined, 1)[0]!.names).toEqual(["洛维安·格雷", "格雷"]);
   });
 
   it("合并好的全名不再和同姓的人配对", () => {

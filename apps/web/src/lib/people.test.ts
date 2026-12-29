@@ -80,7 +80,16 @@ describe("rankPeople", () => {
   });
 });
 
-it("自己起的主名书里没有，照样显示；书里后面才有的不透露", async () => {
+it("自己起的名字书里就算有也不数，总是显示", async () => {
+  const merged = mergeAs(people, ["甲", "乙"], "队长", true);
+  expect(merged.custom).toEqual(["队长"]);
+  const asked: string[][][] = [];
+  const counted = await countPeople([["队长", "甲", "乙"]], 2, {}, async (list) => (asked.push(list), list.map(() => [1, 0])), merged.custom);
+  expect(asked).toEqual([[["甲", "乙"], ["甲"], ["乙"]]]);
+  expect(rankPeople(counted, 1)[0]).toMatchObject({ name: "队长", words: ["队长", "甲", "乙"], total: 1 });
+});
+
+it("主名书里没有，照样显示；书里后面才有的不透露", async () => {
   const counted = await countPeople([["先生", "化名"], ["甲·乙", "甲"]], 2, {}, async (people) =>
     people.map((words) => (words.length > 1 ? [1, 1] : words[0] === "先生" ? [0, 0] : words[0] === "甲·乙" ? [0, 1] : [1, 0])),
   );

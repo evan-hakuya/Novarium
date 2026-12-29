@@ -3389,10 +3389,17 @@ test("the people page finds names, tracks them by chapter and opens the marked c
     await expect(row("洛维安")).toContainText("200 次");
 
     await add("格雷");
-    await pair.getByRole("button", { name: /^选择/ }).press("Enter");
+    const arrow = pair.getByRole("button", { name: /^选择/ });
+    await arrow.click();
+    await page.getByRole("heading", { name: "人物" }).click();
+    await expect(arrow).toHaveAttribute("aria-expanded", "false");
+    await arrow.press("Enter");
     await pair.getByRole("button", { name: "自定义…" }).press("Enter");
     const input = pair.getByRole("textbox", { name: "合并后显示的名字" });
     await expect(input).toHaveValue("洛维安·格雷");
+    await input.fill("沈砚秋");
+    await expect(pair.getByRole("alert")).toHaveText("「沈砚秋」是名单里另一个人的名字。");
+    await expect(pair.getByRole("button", { name: "合并", exact: true })).toBeDisabled();
     await input.fill("旅人先生");
     await input.press("Enter");
     await expect(row("旅人先生")).toContainText("200 次");

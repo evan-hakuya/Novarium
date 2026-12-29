@@ -1,4 +1,4 @@
-import { useId, useRef, useState } from "react";
+import { useEffect, useId, useRef, useState } from "react";
 import { ChevronDownIcon, ChevronRightIcon } from "lucide-react";
 import { Button, buttonVariants } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
@@ -8,7 +8,7 @@ import { cn } from "@/lib/utils";
 const num = (n: number) => n.toLocaleString("zh-CN");
 
 /** 名单上方的「N 组名字可能是同一个人」（ADR 0017）。处理完就消失。 */
-export function SamePerson({ pairs, disabled, onMerge, onApart }: { pairs: Pair[]; disabled: boolean; onMerge: (pair: Pair, name: string) => void; onApart: (pair: Pair) => void }) {
+export function SamePerson({ pairs, disabled, isTaken, onMerge, onApart }: { pairs: Pair[]; disabled: boolean; /** 是不是另一行的名字。 */ isTaken: (pair: Pair, name: string) => boolean; onMerge: (pair: Pair, name: string) => void; onApart: (pair: Pair) => void }) {
   const [open, setOpen] = useState(false);
   const toggle = useRef<HTMLButtonElement>(null);
   if (pairs.length === 0) return null;
@@ -39,6 +39,7 @@ export function SamePerson({ pairs, disabled, onMerge, onApart }: { pairs: Pair[
               <Actions
                 pair={pair}
                 disabled={disabled}
+                isTaken={(name) => isTaken(pair, name)}
                 onMerge={(name) => {
                   keepFocus();
                   onMerge(pair, name);
@@ -59,37 +60,51 @@ export function SamePerson({ pairs, disabled, onMerge, onApart }: { pairs: Pair[
 const Count = ({ n }: { n: number }) => <span className="text-xs text-muted-foreground tabular-nums">{num(n)} 次</span>;
 
 /** 「合并」直接用第一个名字；旁边的箭头悬停或点开，改用别的名字。 */
-function Actions({ pair: { from, to, names }, disabled, onMerge, onApart }: { pair: Pair; disabled: boolean; onMerge: (name: string) => void; onApart: () => void }) {
+function Actions({ pair: { from, to, names }, disabled, isTaken, onMerge, onApart }: { pair: Pair; disabled: boolean; isTaken: (name: string) => boolean; onMerge: (name: string) => void; onApart: () => void }) {
   const [open, setOpen] = useState(false);
   const [custom, setCustom] = useState<string | null>(null);
   const arrow = useRef<HTMLButtonElement>(null);
+  const menu = useRef<HTMLDivElement>(null);
   const menuId = useId();
+  // Safari 点按钮不会让它得到焦点，只靠 onBlur 收不起来。
+  useEffect(() => {
+    if (!open) return;
+    const close = (e: PointerEvent) => !menu.current?.contains(e.target as Node) && setOpen(false);
+    document.addEventListener("pointerdown", close);
+    return () => document.removeEventListener("pointerdown", close);
+  }, [open]);
   const tall = "pointer-coarse:h-11";
   // transition-colors：默认的过渡带上 visibility，收起时文字会比底板晚消失。
   const item = cn(buttonVariants({ variant: "ghost", size: "sm" }), "justify-start transition-colors pointer-coarse:h-11");
   if (custom !== null) {
+    const taken = isTaken(custom.trim());
     const cancel = () => {
       setCustom(null);
       requestAnimationFrame(() => arrow.current?.focus());
     };
     return (
       <form
-        className="flex shrink-0 flex-wrap items-center gap-2"
+        className="flex max-w-full flex-wrap items-center gap-2"
         onSubmit={(e) => {
           e.preventDefault();
-          if (custom.trim() && !disabled) onMerge(custom.trim());
+          if (custom.trim() && !taken && !disabled) onMerge(custom.trim());
         }}
         onKeyDown={(e) => {
           if (e.key === "Escape" && !e.nativeEvent.isComposing) cancel();
         }}
       >
         <Input autoFocus aria-label="合并后显示的名字" placeholder="合并后显示的名字" maxLength={MAX_NAME_CHARS} value={custom} onChange={(e) => setCustom(e.target.value)} className="h-7 w-40 pointer-coarse:h-11" />
-        <Button type="submit" size="xs" variant="outline" className={tall} disabled={!custom.trim() || disabled}>
+        <Button type="submit" size="xs" variant="outline" className={tall} disabled={!custom.trim() || taken || disabled}>
           合并
         </Button>
         <Button type="button" size="xs" variant="ghost" className={tall} onClick={cancel}>
           取消
         </Button>
+        {taken && (
+          <p role="alert" className="basis-full text-xs text-destructive">
+            「{custom.trim()}」是名单里另一个人的名字。
+          </p>
+        )}
       </form>
     );
   }
@@ -100,6 +115,7 @@ function Actions({ pair: { from, to, names }, disabled, onMerge, onApart }: { pa
           合并
         </Button>
         <div
+          ref={menu}
           className="group/as relative"
           onBlur={(e) => !e.currentTarget.contains(e.relatedTarget) && setOpen(false)}
           onKeyDown={(e) => {

@@ -10,7 +10,7 @@ const OTHER = "22222222-2222-4222-8222-222222222222";
 const UPLOAD = "33333333-3333-4333-8333-333333333333";
 const VERSION = "44444444-4444-4444-8444-444444444444";
 const PNG = new Uint8Array([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a, 1, 2, 3, 4, 5]);
-const PEOPLE = { words: { 甲: "person" as const, 长安: "place" as const }, added: ["乙"], removed: [], merged: { 阿甲: "甲" }, apart: [["甲", "乙"] as [string, string]] };
+const PEOPLE = { words: { 甲: "person" as const, 长安: "place" as const }, added: ["乙"], removed: [], merged: { 阿甲: "甲" }, apart: [["甲", "乙"] as [string, string]], custom: ["先生"] };
 type App = ReturnType<typeof createTestApp>;
 
 let cookie: string;
