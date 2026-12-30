@@ -3414,7 +3414,7 @@ test("AI finds other names of a character, quotes the text and leaves merging to
   await page.reload();
   await button.click();
   await expect(page.getByRole("button", { name: "正在查找…" })).toBeDisabled();
-  await expect(page.getByRole("status")).toHaveText("正在把 3 对名字和例句发给 Vercel AI Gateway…");
+  await expect(page.getByRole("status")).toHaveText("正在把 3 组名字和例句发给 Vercel AI Gateway…");
   release();
   await expect(page.getByRole("status")).toHaveText("读到的部分里，AI 找到 2 个可能的别称，请在下面核对。");
   await expect(hint.getByRole("listitem", { name: "夜莺和沈砚秋" })).toContainText("“夜莺”沈砚秋推开门");
@@ -3479,6 +3479,66 @@ test("AI finds other names of a character, quotes the text and leaves merging to
   await page.route(`**${url}/counts`, (route) => route.fulfill({ status: 500, json: {} }));
   await button.click();
   await expect(page.getByRole("status")).toContainText("结果没有存上，离开后要重新查找。");
+  await page.request.delete(`/api/admin/tokens/${created.token.id}`);
+  await page.request.delete(`/api/admin/books/${id}`);
+});
+
+test("AI picks who a partial name means, and warns when it means several people (#459)", async ({ page }) => {
+  await login(page);
+  const { options } = await (await page.request.get("/api/admin/settings/process-options")).json();
+  // 「沈总」在前 5 章只和沈建一起出现，第 6 章起也和沈砚秋一起出现。
+  const bodies = Array.from({ length: 10 }, (_, i) => `　　沈父坐下。\n　　沈建点头。\n　　${i < 5 ? "沈建" : "沈砚秋"}说：“叫我沈总。”\n`);
+  const [id, versionId] = [crypto.randomUUID(), crypto.randomUUID()];
+  await page.request.put(`/api/admin/books/${id}/original`, { data: Buffer.from("原稿") });
+  await page.request.put(`/api/admin/books/${id}/versions/${versionId}/text`, { data: Buffer.from(bodies.join("")) });
+  let byteOffset = 0;
+  const chapters = bodies.map((body, order) => {
+    const byteLength = Buffer.byteLength(body);
+    byteOffset += byteLength;
+    return { order, title: `第${order + 1}章 标题`, number: order + 1, byteOffset: byteOffset - byteLength, byteLength };
+  });
+  expect((await page.request.post("/api/admin/books", { data: { id, versionId, title: "称呼测试", originalName: "a.txt", options, chapters } })).status()).toBe(201);
+  const url = `/api/admin/books/${id}/people`;
+  const people = { words: Object.fromEntries(["沈砚秋", "沈建", "沈总", "沈父"].map((n) => [n, "person"])), added: [], removed: [], merged: { 沈总: "沈建" } };
+  await page.request.put(url, { data: { people, base: null } });
+  await page.route("**/api/admin/settings/ai", (route) =>
+    route.fulfill({ json: { configured: true, enabled: true, mode: null, gateway: true, metadata: false, lines: { service: "vercel", model: "m", batchSize: 128 } } }),
+  );
+  await page.route("**/api/admin/ai/aliases", (route) => route.fulfill({ json: { same: [] } }));
+  await page.route("**/api/admin/ai/partial-names", (route) => {
+    const { partials } = route.request().postDataJSON() as { partials: { word: string; options: string[] }[] };
+    expect(partials.map((p) => p.word).sort()).toEqual(["沈总", "沈父"].sort());
+    return route.fulfill({ json: { picks: partials.map((p) => (p.word === "沈总" ? "mixed" : p.options.indexOf("沈建"))) } });
+  });
+  const created = await (await page.request.post("/api/admin/tokens", { data: { name: "称呼测试" } })).json();
+  await page.request.post(`/api/source/books/${id}/progress`, { headers: JSON.parse(created.bookSource.header), data: { order: 4, title: "第5章 标题" } });
+
+  const hint = page.getByRole("region", { name: "可能是同一个人" });
+  await page.goto(`/books/${id}/people`);
+  await page.getByRole("button", { name: "AI 查找别称" }).click();
+  // 只读到前 5 章：不透露「沈总」还指别人。
+  await expect(page.getByRole("status")).toHaveText("读到的部分里，AI 找到 1 个可能的别称，请在下面核对。");
+  await expect(hint.getByRole("listitem", { name: "沈父和沈建" })).toContainText("沈父坐下。 / 沈建点头。");
+  await expect(hint).not.toContainText("不同的角色");
+  await page.getByRole("button", { name: "显示全书" }).click();
+  await expect(hint.getByRole("button", { name: "1 个角色可能还有别的叫法，1 个叫法可能指不同的角色" })).toBeVisible();
+  const warning = hint.getByRole("listitem", { name: "沈总可能指不同的角色" });
+  await expect(warning).toContainText("已经合并进「沈建」");
+  await expect(warning.getByRole("listitem")).toHaveCount(2);
+  await page.setViewportSize({ width: 390, height: 844 });
+  expect(await page.evaluate(() => document.documentElement.scrollWidth - innerWidth)).toBe(0);
+  await page.setViewportSize({ width: 1280, height: 720 });
+
+  await hint.getByRole("button", { name: "合并", exact: true }).click();
+  await expect(page.getByRole("status")).toContainText("合并为「沈建」");
+  await page.reload();
+  await hint.getByRole("button", { name: "1 个叫法可能指不同的角色" }).click();
+  await warning.getByRole("button", { name: "不再提示" }).click();
+  await expect(page.getByRole("status")).toHaveText("「沈总」不再提示。");
+  await expect(hint).toHaveCount(0);
+  await page.reload();
+  await expect(page.getByRole("button", { name: /^沈建/ }).first()).toContainText("2 个别称");
+  await expect(hint).toHaveCount(0);
   await page.request.delete(`/api/admin/tokens/${created.token.id}`);
   await page.request.delete(`/api/admin/books/${id}`);
 });

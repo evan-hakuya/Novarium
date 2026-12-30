@@ -4,7 +4,7 @@ import { Button, buttonVariants } from "@/components/ui/button";
 import { Badge } from "@/components/ui/badge";
 import { Checkbox } from "@/components/ui/checkbox";
 import { Input } from "@/components/ui/input";
-import { MAX_NAME_CHARS, namesFor, type Alias, type Group } from "@/lib/same-person";
+import { MAX_NAME_CHARS, namesFor, type Alias, type Ambiguous, type Group } from "@/lib/same-person";
 import { cn } from "@/lib/utils";
 
 const num = (n: number) => n.toLocaleString("zh-CN");
@@ -19,9 +19,18 @@ interface Props {
 }
 
 /** 名单上方的「N 个角色可能还有别的叫法」（ADR 0017）。处理完就消失。 */
-export function SamePerson({ groups, open, onOpenChange, onMerge, onApart, ...props }: Props & { groups: Group[]; open: boolean; onOpenChange: (open: boolean) => void }) {
+export function SamePerson({
+  groups,
+  ambiguous,
+  open,
+  onOpenChange,
+  onMerge,
+  onApart,
+  onDismiss,
+  ...props
+}: Props & { groups: Group[]; ambiguous: Ambiguous[]; open: boolean; onOpenChange: (open: boolean) => void; onDismiss: (name: Ambiguous) => void }) {
   const toggle = useRef<HTMLButtonElement>(null);
-  if (groups.length === 0) return null;
+  if (groups.length + ambiguous.length === 0) return null;
   // 处理完的一组会消失，焦点先移到标题上。不滚动，免得连着处理时页面跳回去。
   const keepFocus = () => toggle.current?.focus({ preventScroll: true });
   return (
@@ -34,7 +43,7 @@ export function SamePerson({ groups, open, onOpenChange, onMerge, onApart, ...pr
         className="flex w-full items-center gap-1 rounded-xl px-3 py-2.5 text-left text-sm outline-none hover:bg-muted/50 focus-visible:ring-2 focus-visible:ring-ring pointer-coarse:py-3"
       >
         <ChevronRightIcon aria-hidden className={cn("size-4 shrink-0 transition-transform", open && "rotate-90")} />
-        {groups.length} 个角色可能还有别的叫法
+        {[groups.length > 0 && `${groups.length} 个角色可能还有别的叫法`, ambiguous.length > 0 && `${ambiguous.length} 个叫法可能指不同的角色`].filter(Boolean).join("，")}
       </button>
       {open && (
         <ul className="divide-y border-t">
@@ -50,6 +59,17 @@ export function SamePerson({ groups, open, onOpenChange, onMerge, onApart, ...pr
               onApart={(g) => {
                 keepFocus();
                 onApart(g);
+              }}
+            />
+          ))}
+          {ambiguous.map((name) => (
+            <AmbiguousRow
+              key={name.word}
+              name={name}
+              disabled={props.disabled}
+              onDismiss={() => {
+                keepFocus();
+                onDismiss(name);
               }}
             />
           ))}
@@ -80,6 +100,31 @@ const Quote = ({ a, b, quote }: NonNullable<Alias["found"]>) => (
     …」
   </>
 );
+
+/** 有时指不同的人的叫法：合并是整个词一起并，所以只提醒。 */
+function AmbiguousRow({ name: { word, mergedInto, options }, disabled, onDismiss }: { name: Ambiguous; disabled: boolean; onDismiss: () => void }) {
+  return (
+    <li aria-label={`${word}可能指不同的角色`} className="flex flex-col gap-2 px-4 py-3 text-sm">
+      <div className="flex flex-wrap items-center justify-between gap-x-4 gap-y-2">
+        <span>「{word}」可能指不同的角色</span>
+        <Button size="xs" variant="ghost" className="pointer-coarse:h-11" disabled={disabled} onClick={onDismiss}>
+          不再提示
+        </Button>
+      </div>
+      <p className="flex items-center gap-1.5 text-xs text-muted-foreground">
+        <Badge variant="secondary">AI</Badge>
+        {mergedInto ? `已经合并进「${mergedInto.name}」，不合适时可以在「出场」里点开它拆出来。` : "合并会把这个叫法全部算给一个人，请先核对。"}
+      </p>
+      <ul className="flex flex-col gap-1.5">
+        {options.map(({ person, name, quote }) => (
+          <li key={person.main} className="text-xs wrap-anywhere text-muted-foreground">
+            <span className="text-sm text-foreground">{person.name}</span> <Quote a={word} b={name} quote={quote} />
+          </li>
+        ))}
+      </ul>
+    </li>
+  );
+}
 
 /** 一个角色：只有一个叫法时写成一句话，多个时按原因归类、逐个勾选。AI 找到的默认不勾，每个附一句原文。 */
 function GroupRow({ group, disabled, isTaken, onMerge, onApart }: Props & { group: Group }) {

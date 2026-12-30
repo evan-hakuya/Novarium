@@ -6,7 +6,7 @@ import { getRouteApi, Link } from "@tanstack/react-router";
 import { aiFailureReason, aiStatusQueryKey, fetchAiStatus, type AiStatus } from "@/api/ai";
 import { fetchVersionText } from "@/api/backup";
 import { ApiError, describeError, fetchBook, type BookDetail } from "@/api/books";
-import { confirmAliases, fetchPeople, peopleQueryKey, savePeople, savePeopleCounts, type BookPeople, type PeopleCounts, type PeopleData } from "@/api/people";
+import { confirmAliases, fetchPeople, peopleQueryKey, resolvePartials, savePeople, savePeopleCounts, type BookPeople, type PeopleCounts, type PeopleData } from "@/api/people";
 import { ChapterLink, shortVolume } from "@/components/chapter-link";
 import { RelationGraph, type RelationSearch } from "@/components/relation-graph";
 import { SamePerson } from "@/components/same-person";
@@ -14,10 +14,11 @@ import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Segmented } from "@/components/ui/segmented";
 import { DOTS } from "@/lib/names";
+import { isOverruled } from "@/lib/partial-names";
 import { addName, allNames, binCounts, bodyRanges, CANDIDATES, classify, countPeople, groupPeople, MORE_CANDIDATES, mergeAs, mergeName, rankPeople, removeName, scanNames, splitName, type Person } from "@/lib/people";
 import { WORKER_STALE } from "@/lib/process";
 import { relate, RELATED } from "@/lib/relations";
-import { keepApart, suggestGroups, unsettled, type Alias } from "@/lib/same-person";
+import { findAmbiguous, keepApart, settleAmbiguous, suggestGroups, unsettled, type Alias } from "@/lib/same-person";
 import { useWidth } from "@/lib/use-width";
 import { cn } from "@/lib/utils";
 
@@ -27,6 +28,8 @@ const route = getRouteApi("/owner/books/$bookId/people");
 const SHOWN = 12;
 /** 查一次别称最多问 AI 几对。 */
 const MAX_PAIRS = 128;
+/** 最多问几个不完整的叫法：每个附的例句多。 */
+const MAX_PARTIALS = 32;
 const SERVICE_NAMES = { vercel: "Vercel AI Gateway", "workers-ai": "Cloudflare Workers AI" } as const;
 type Chapters = BookDetail["chapters"];
 
@@ -86,7 +89,7 @@ function People({ data: { book, version, chapters, reading }, people, counts }: 
     queryFn: ({ signal }: { signal: AbortSignal }) => fetchVersionText(book.id, version.id, signal),
     staleTime: Infinity,
   };
-  const scan = async (request: { limit?: number; more?: { people: string[]; asked: string[]; limit: number }; people?: string[][]; joined?: string[]; near?: { people: string[][]; others: string[] }; aliases?: { people: string[][]; limit: number } }) => scanNames(await queryClient.fetchQuery(text), { chapters: bodyRanges(chapters), ...request });
+  const scan = async (request: { limit?: number; more?: { people: string[]; asked: string[]; limit: number }; people?: string[][]; joined?: string[]; near?: { people: string[][]; others: string[] }; aliases?: { people: string[][]; limit: number; partials: number } }) => scanNames(await queryClient.fetchQuery(text), { chapters: bodyRanges(chapters), ...request });
 
   const storedCounts = () => {
     const counts = queryClient.getQueryData<PeopleData>(peopleQueryKey(book.id))?.counts;
@@ -159,6 +162,16 @@ function People({ data: { book, version, chapters, reading }, people, counts }: 
     if (counted.isPlaceholderData) return unsettled(suggestGroups(ranked, { ...joined.data, found }, counted.data!.people, end), people);
     return suggestGroups(ranked, { ...joined.data, found }, people, end);
   }, [people, ranked, counted.isPlaceholderData, counted.data, joined.isPending, joined.data, found, end]);
+  const mixed = counts?.versionId === version.id ? counts.mixed : undefined;
+  const ambiguous = useMemo(() => (people && ranked && mixed ? findAmbiguous(ranked, mixed, counted.isPlaceholderData ? { ...counted.data!.people, apart: people.apart } : people, end) : []), [people, ranked, counted.isPlaceholderData, counted.data, mixed, end]);
+  const addButton = useRef<HTMLButtonElement>(null);
+  // 提示都处理完，整块消失后，焦点移到「加名字」。
+  const hasHints = hints.length + ambiguous.length > 0;
+  const hadHints = useRef(false);
+  useEffect(() => {
+    if (hadHints.current && !hasHints && document.activeElement === document.body) addButton.current?.focus({ preventScroll: true });
+    hadHints.current = hasHints;
+  }, [hasHints]);
   const [showHints, setShowHints] = useState(false);
 
   // 关系只数出现最多的这些人：读到的部分和全书各取一次，切换「显示全书」不用重数。
@@ -194,7 +207,6 @@ function People({ data: { book, version, chapters, reading }, people, counts }: 
   const [message, setMessage] = useState("");
   const [adding, setAdding] = useState(false);
   const [word, setWord] = useState("");
-  const addButton = useRef<HTMLButtonElement>(null);
   async function store(next: BookPeople) {
     try {
       const saved = await savePeople(book.id, next, people);
@@ -220,7 +232,7 @@ function People({ data: { book, version, chapters, reading }, people, counts }: 
   // 改完名单那一行可能不在了，焦点移到「加名字」。
   const edit = (next: BookPeople, done: string) => save.mutate({ next, done }, { onSuccess: () => addButton.current?.focus() });
   // 处理合并提示：焦点留在提示那里，处理完最后一组才移到「加名字」。
-  const settle = (next: BookPeople, done: string) => save.mutate({ next, done }, { onSuccess: () => hints.length === 1 && addButton.current?.focus({ preventScroll: true }) });
+  const settle = (next: BookPeople, done: string) => save.mutate({ next, done });
   const add = useMutation({
     mutationFn: async (name: string) => {
       if (ranked?.some((p) => p.main === name && p.words.includes(name))) return { text: `「${name}」已经在名单里。`, added: false };
@@ -285,16 +297,30 @@ function People({ data: { book, version, chapters, reading }, people, counts }: 
   });
   const find = useMutation({
     mutationFn: async () => {
-      const { aliases: pairs } = await scan({ aliases: { people: groups!, limit: MAX_PAIRS } });
-      if (pairs.length > 0) setMessage(`正在把 ${pairs.length} 对名字和例句发给 ${SERVICE_NAMES[lines!.service]}…`);
+      const { aliases: pairs, partials } = await scan({ aliases: { people: groups!, limit: MAX_PAIRS, partials: MAX_PARTIALS } });
+      if (pairs.length + partials.length > 0) setMessage(`正在把 ${pairs.length + partials.length} 组名字和例句发给 ${SERVICE_NAMES[lines!.service]}…`);
       const same = [];
       for (let i = 0; i < pairs.length; i += lines!.batchSize) same.push(...(await confirmAliases(pairs.slice(i, i + lines!.batchSize))));
-      const found = same.map(({ a, b, quotes: [first], row }) => ({ a, b, quote: first!.text, order: first!.order, ...(row && { row }) }));
+      const picks = partials.length > 0 ? await resolvePartials(partials) : [];
+      const mixed = partials.flatMap(({ word, options, quotes }, i) => {
+        if (picks[i] !== "mixed") return [];
+        const quoted = options.flatMap((name, n) => quotes.filter((q) => q.options.includes(n)).slice(0, 1).map((q) => ({ name, quote: q.text, order: q.order })));
+        return quoted.length > 1 ? [{ word, options: quoted }] : [];
+      });
+      const picked = partials.flatMap(({ word, options, quotes }, i) => {
+        const quote = quotes.find((q) => q.options.includes(picks[i] as number));
+        // 已经合并过的叫法只看它是不是还指别人，不拿它把两个角色连起来。
+        const isMerged = groups!.some((words) => words.length > 1 && words.includes(word));
+        return quote && !isMerged ? [{ a: word, b: options[picks[i] as number]!, quote: quote.text, order: quote.order, full: true as const }] : [];
+      });
+      const paired = same.filter(({ a, b }) => !isOverruled(a, b, partials, picks, groups!)).map(({ a, b, quotes: [first], row }) => ({ a, b, quote: first!.text, order: first!.order, ...(row && { row }) }));
+      const found = [...picked, ...paired];
       await queryClient.cancelQueries({ queryKey: peopleQueryKey(book.id) });
-      const saved = await storeCounts({ found });
+      const saved = await storeCounts({ found, mixed });
       const count = suggestGroups(ranked!, { ...joined.data, found }, people!, end).flatMap((g) => g.aliases.filter((a) => a.found)).length;
+      const unsure = findAmbiguous(ranked!, mixed, people!, end).length;
       const where = end < chapters.length ? "读到的部分里，" : "";
-      return { count, text: `${where}${count > 0 ? `AI 找到 ${count} 个可能的别称，请在下面核对。` : "AI 没有找到新的别称。"}${saved ? "" : "结果没有存上，离开后要重新查找。"}` };
+      return { count: count + unsure, text: `${where}${count > 0 ? `AI 找到 ${count} 个可能的别称，请在下面核对。` : "AI 没有找到新的别称。"}${unsure > 0 ? `有 ${unsure} 个叫法可能指不同的角色。` : ""}${saved ? "" : "结果没有存上，离开后要重新查找。"}` };
     },
     onMutate: () => {
       setMessage("");
@@ -377,6 +403,8 @@ function People({ data: { book, version, chapters, reading }, people, counts }: 
         <>
           <SamePerson
             groups={hints}
+            ambiguous={ambiguous}
+            onDismiss={(name) => settle(settleAmbiguous(people, name), `「${name.word}」不再提示。`)}
             open={showHints}
             onOpenChange={setShowHints}
             disabled={busy || counted.isPlaceholderData}

@@ -80,10 +80,14 @@ describe("角色名单", () => {
     expect(await put({ ...counts, joined, near })).toBe(200);
     expect(await (await send(app, "GET", `/books/${ID}/people`)).json()).toEqual({ people: null, counts: { ...counts, joined, near } });
     for (const bad of [null, { people: ["甲"] }, { people: [1], rows: {} }, { people: [], rows: { "0": [1] } }]) expect(await put({ ...counts, near: bad })).toBe(400);
-    const found = [{ a: "乙", b: "甲", quote: "乙就是甲", order: 3 }, { a: "夜莺", b: "甲", quote: "“夜莺”甲", order: 0, row: [0, 2] }];
+    const found = [{ a: "乙", b: "甲", quote: "乙就是甲", order: 3, full: true }, { a: "夜莺", b: "甲", quote: "“夜莺”甲", order: 0, row: [0, 2] }];
     expect(await put({ ...counts, joined, found })).toBe(200);
     expect(await (await send(app, "GET", `/books/${ID}/people`)).json()).toEqual({ people: null, counts: { ...counts, joined, found } });
-    for (const bad of [null, {}, [null], [{ ...found[0], a: 1 }], [{ ...found[0], order: -1 }], [{ ...found[1], row: [1] }]]) expect(await put({ ...counts, found: bad })).toBe(400);
+    for (const bad of [null, {}, [null], [{ ...found[0], a: 1 }], [{ ...found[0], order: -1 }], [{ ...found[1], row: [1] }], [{ ...found[0], full: 1 }]]) expect(await put({ ...counts, found: bad })).toBe(400);
+    const mixed = [{ word: "丙", options: [{ name: "甲", quote: "丙和甲", order: 0 }] }];
+    expect(await put({ ...counts, joined, mixed })).toBe(200);
+    expect(await (await send(app, "GET", `/books/${ID}/people`)).json()).toEqual({ people: null, counts: { ...counts, joined, mixed } });
+    for (const bad of [null, [null], [{ word: 1, options: [] }], [{ word: "丙" }], [{ word: "丙", options: [{ name: "甲", quote: "例", order: -1 }] }]]) expect(await put({ ...counts, mixed: bad })).toBe(400);
     for (const bad of [null, { versionId: "x", rows: {} }, { versionId: ID, rows: [] }, { versionId: ID, rows: { 甲: [1] } }, { versionId: ID, rows: { 甲: [0, -1] } }]) expect(await put(bad)).toBe(400);
     expect(await put({ versionId: ID, rows: { 甲: Array(800_000).fill(1) } })).toBe(413);
     app.deps.db.run(sql`drop table book_people_counts`);
@@ -137,6 +141,36 @@ describe("判断别称", () => {
     await send(app, "PUT", "/settings/ai", { enabled: false });
     expect((await send(app, "POST", "/ai/aliases", { pairs: [pair("乙")] })).status).toBe(409);
     expect((await send(createTestApp(), "POST", "/ai/aliases", { pairs: [pair("乙")] })).status).toBe(503);
+  });
+});
+
+describe("判断不完整的叫法", () => {
+  const partial = (word: string, options = ["沈砚秋", "沈建"]) => ({ word, options, quotes: [`${word}来了`] });
+
+  it("返回第几个姓名或 mixed，把握不够时为 null", async () => {
+    let first: { instructions?: string; criteria?: Record<string, string> } = {};
+    let single: typeof first = {};
+    const app = await withGateway((input) => {
+      const questions = input.questions as Record<string, typeof first>;
+      [first, single] = [questions.Q0!, questions.Q6!];
+      return { answers: { Q0: { choice: "p1", confidence: 0.85 }, Q1: { choice: "p0", confidence: 0.84 }, Q2: { choice: "mixed", confidence: 0.4 }, Q3: { choice: "mixed", confidence: 0.39 }, Q4: { choice: "other", confidence: 1 }, Q5: { choice: "p9", confidence: 1 } } };
+    });
+    const partials = [..."甲乙丙丁戊己"].map((w) => partial(w));
+    const res = await send(app, "POST", "/ai/partial-names", { partials: [...partials, partial("庚", ["沈砚秋"])] });
+    expect(await res.json()).toEqual({ picks: [1, null, "mixed", null, null, null, null] });
+    expect(first.instructions).toBe("原文里的「甲」指的是哪一个人？例句1：甲来了");
+    expect(Object.keys(first.criteria!)).toEqual(["p0", "p1", "mixed", "other", "unclear"]);
+    expect(Object.keys(single.criteria!)).toEqual(["p0", "other", "unclear"]);
+  });
+
+  it("拒绝无效的请求；一题都没答上、没开启时返回原因", async () => {
+    const app = await withGateway(() => ({ answers: {} }));
+    const ok = partial("甲");
+    const bad = [undefined, [], [null], Array.from({ length: 129 }, () => ok), [{ ...ok, options: [] }], [{ ...ok, options: Array(7).fill("沈") }], [{ ...ok, quotes: [] }], [{ ...ok, quotes: Array(15).fill("例") }], [{ ...ok, quotes: ["长".repeat(251)] }]];
+    for (const partials of bad) expect((await send(app, "POST", "/ai/partial-names", { partials })).status).toBe(400);
+    expect((await send(app, "POST", "/ai/partial-names", { partials: [ok] })).status).toBe(502);
+    await send(app, "PUT", "/settings/ai", { enabled: false });
+    expect((await send(app, "POST", "/ai/partial-names", { partials: [ok] })).status).toBe(409);
   });
 });
 

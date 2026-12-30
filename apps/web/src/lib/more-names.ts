@@ -12,7 +12,7 @@ const SPEAKS_NEXT = new RegExp(`^(?![地着微刚]|道[^：:，,。])${SPEAKS}`)
 /** 段落开头、引号后面的「某某说」，和引号前面的「过了片刻，某某说：“」。 */
 const SPEAKERS = [new RegExp(`(?:^|[”」])([\\u4e00-\\u9fff]{2,6}?)(?=${SPEAKS})`, "g"), new RegExp(`[，。！？；]([\\u4e00-\\u9fff]{2,6}?)(?=${SPEAKS}[^，。！？“”「」]{0,12}[：:，][“「])`, "g")];
 /** 常见的复姓。「司马砚秋」不用列：「马砚秋」会补全。 */
-const DOUBLE_SURNAMES = "欧阳|上官|司徒|诸葛|慕容|端木|南宫|东方|西门|皇甫|令狐|夏侯|公孙|司空";
+export const DOUBLE_SURNAMES = "欧阳|上官|司徒|诸葛|慕容|端木|南宫|东方|西门|皇甫|令狐|夏侯|公孙|司空";
 const MIN_SPOKEN = 3;
 /** 「沈砚秋」这样的全名至少几次。 */
 const MIN_FULL = 5;
