@@ -105,8 +105,9 @@ export function ReadingCard({
           ref={chooseButton}
           size="sm"
           variant="outline"
-          className="pointer-coarse:h-11"
-          // 不用 disabled：弹窗关闭时进度还在刷新，禁用的按钮接不住焦点。
+          className="pointer-coarse:h-11 aria-disabled:opacity-50"
+          // 用 aria-disabled 而不是 disabled：弹窗关闭时进度还在刷新，禁用的按钮接不住焦点。
+          aria-disabled={mark.isPending || undefined}
           onClick={() => {
             if (mark.isPending) return;
             mark.reset();
@@ -190,10 +191,11 @@ function ChapterPicker({
             <button
               type="button"
               aria-current={c.order === current || undefined}
-              disabled={disabled}
-              onClick={() => onPick(c.order)}
+              // 用 aria-disabled 而不是 disabled：没有保存成功时，焦点还在这一章。
+              aria-disabled={disabled || undefined}
+              onClick={() => !disabled && onPick(c.order)}
               className={cn(
-                "flex w-full items-baseline justify-between gap-2 px-3 py-1.5 text-left outline-none hover:bg-muted focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-inset disabled:opacity-50 pointer-coarse:py-3",
+                "flex w-full items-baseline justify-between gap-2 px-3 py-1.5 text-left outline-none hover:bg-muted focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-inset aria-disabled:opacity-50 pointer-coarse:py-3",
                 c.order === current && "bg-muted font-medium",
               )}
             >

@@ -3257,8 +3257,10 @@ test("reading progress reported by a client shows in the library and on the book
     // 期间重新整理过：不写入，在弹窗里说明。
     await page.route("**/reading", (route) => route.fulfill({ status: 409, json: { error: "book_changed" } }), { times: 1 });
     await open.click();
-    await dialog.getByRole("button", { name: "第1章 标题" }).click();
+    const first = dialog.getByRole("button", { name: "第1章 标题" });
+    await first.press("Enter");
     await expect(dialog.getByRole("alert")).toContainText("请刷新页面后再试");
+    await expect(first).toBeFocused();
     await page.keyboard.press("Escape");
     await card.getByRole("button", { name: "标为未读" }).click();
     await expect(card).toContainText("未读");

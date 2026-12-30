@@ -5,7 +5,7 @@ import type { Facet, ScrapeSourceId } from "./scrape";
 /** 单个上传文件的上限，与服务端一致。 */
 export const MAX_UPLOAD_BYTES = 100 * 1024 * 1024;
 
-/** 阅读进度（GLOSSARY「阅读进度」），由阅读客户端上报；没有记录（未读）时是 null。 */
+/** 阅读进度（GLOSSARY「阅读进度」），由阅读客户端上报或所有者手动设置；没有记录（未读）时是 null。 */
 export interface Reading {
   status: "reading" | "finished";
   /** 最后读到的章节在当前版本中的序号与标题。 */
@@ -189,15 +189,8 @@ export const updateBook = (id: string, metadata: BookMetadata) =>
     body: JSON.stringify(metadata),
   });
 
-/** 设到某一章：order 是 versionId 这个版本中的序号，换过版本时返回 409。 */
-export interface ReadingSpot {
-  status: "reading";
-  versionId: string;
-  order: number;
-}
-
-/** 手动标为读完或未读，或设到某一章。 */
-export const markReading = (id: string, to: { status: "finished" | "unread" } | ReadingSpot) =>
+/** 手动标为读完或未读，或设到某一章：order 是 versionId 这个版本中的序号，换过版本时返回 409。 */
+export const markReading = (id: string, to: { status: "finished" | "unread" } | { status: "reading"; versionId: string; order: number }) =>
   request<{ ok: true }>(`/api/admin/books/${id}/reading`, {
     method: "PUT",
     headers: { "content-type": "application/json" },
