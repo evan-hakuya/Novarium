@@ -43,12 +43,12 @@ const savedSort = (): LibrarySort => {
   const v = sessionStorage.getItem(SORT_KEY);
   return LIBRARY_SORTS.some((s) => s.value === v) ? (v as LibrarySort) : "updated";
 };
-/** 书架或列表；默认列表，点过切换才记在这个浏览器里。 */
+/** 列表或书架；默认列表，点过切换才记在这个浏览器里。 */
 type LibraryView = "shelf" | "list";
 const VIEW_KEY = "novarium.library.layout";
 const VIEWS = [
-  { value: "shelf", label: <><LayoutGrid aria-hidden /><span className="sr-only">书架</span></> },
   { value: "list", label: <><List aria-hidden /><span className="sr-only">列表</span></> },
+  { value: "shelf", label: <><LayoutGrid aria-hidden /><span className="sr-only">书架</span></> },
 ] as const;
 /** 标签组默认只列书数最多的这么多个，其余收进「更多」。 */
 const TAG_LIMIT = 12;
