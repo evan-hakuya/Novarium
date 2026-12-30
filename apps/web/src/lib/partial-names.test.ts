@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { findPartialNames } from "./partial-names";
+import { findPartialNames, isOverruled } from "./partial-names";
 
 const find = (chapters: string[], people: string[][], limit = 9) => findPartialNames(chapters, people, limit);
 const brief = (...args: Parameters<typeof find>) => find(...args).map(({ word, options }) => `${word}：${options.join(" ")}`);
@@ -52,6 +52,23 @@ describe("不完整的叫法", () => {
     expect(find(["澄子、小野澄子、林澄子。"], [["小野澄子"], ["林澄子"], ["澄子"]])[0]!.options).toHaveLength(2);
     expect(find(["安娜小姐、安娜、丽安娜。"], [["安娜"], ["丽安娜"], ["安娜小姐"]]).find((q) => q.word === "安娜小姐")!.options).toHaveLength(2);
     expect(brief(["白石君、白石凛、白石遥。"], [["白石凛"], ["白石遥"], ["白石君"]])).toHaveLength(1);
+  });
+
+  it("复姓的全名也算；带称呼的长叫法不影响姓名", () => {
+    expect(brief(["小秋、砚秋、欧阳砚秋。"], [["小秋"], ["砚秋"], ["欧阳砚秋"]]).sort()).toEqual(["小秋：欧阳砚秋", "砚秋：欧阳砚秋"].sort());
+    expect(find(["沈总、沈文君、沈文君小姐、沈建。"], [["沈总"], ["沈文君"], ["沈文君小姐"], ["沈建"]]).find((q) => q.word === "沈总")!.options).toContain("沈文君");
+  });
+
+  it("单选回答过的叫法：和列出的人配对的不要，和别的叫法配对的留着", () => {
+    const people = [["沈砚秋", "沈九"], ["沈建", "沈总"], ["砚秋"], ["夜莺"]];
+    const partials = ["砚秋", "沈总"].map((word) => ({ word, options: ["沈砚秋", "沈建"], quotes: [] }));
+    const check = (a: string, b: string, picks: (number | "mixed" | null)[]) => isOverruled(a, b, partials, picks, people);
+    expect(check("夜莺", "砚秋", [0, null])).toBe(false);
+    expect(check("沈九", "砚秋", [1, null])).toBe(true);
+    // 已经合并进沈建的「沈总」，不能把沈砚秋连过来。
+    expect(check("沈总", "沈砚秋", [null, 1])).toBe(true);
+    expect(check("夜莺", "砚秋", ["mixed", null])).toBe(true);
+    expect(check("沈砚秋", "砚秋", [null, null])).toBe(false);
   });
 
   it("例句数和长度不超过服务端的上限；只取出现多的几个", () => {

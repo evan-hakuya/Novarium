@@ -14,6 +14,7 @@ import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Segmented } from "@/components/ui/segmented";
 import { DOTS } from "@/lib/names";
+import { isOverruled } from "@/lib/partial-names";
 import { addName, allNames, binCounts, bodyRanges, CANDIDATES, classify, countPeople, groupPeople, MORE_CANDIDATES, mergeAs, mergeName, rankPeople, removeName, scanNames, splitName, type Person } from "@/lib/people";
 import { WORKER_STALE } from "@/lib/process";
 import { relate, RELATED } from "@/lib/relations";
@@ -162,7 +163,7 @@ function People({ data: { book, version, chapters, reading }, people, counts }: 
     return suggestGroups(ranked, { ...joined.data, found }, people, end);
   }, [people, ranked, counted.isPlaceholderData, counted.data, joined.isPending, joined.data, found, end]);
   const mixed = counts?.versionId === version.id ? counts.mixed : undefined;
-  const ambiguous = useMemo(() => (people && ranked && mixed ? findAmbiguous(ranked, mixed, counted.isPlaceholderData ? counted.data!.people : people, end) : []), [people, ranked, counted.isPlaceholderData, counted.data, mixed, end]);
+  const ambiguous = useMemo(() => (people && ranked && mixed ? findAmbiguous(ranked, mixed, counted.isPlaceholderData ? { ...counted.data!.people, apart: people.apart } : people, end) : []), [people, ranked, counted.isPlaceholderData, counted.data, mixed, end]);
   const addButton = useRef<HTMLButtonElement>(null);
   // 提示都处理完，整块消失后，焦点移到「加名字」。
   const hasHints = hints.length + ambiguous.length > 0;
@@ -312,9 +313,7 @@ function People({ data: { book, version, chapters, reading }, people, counts }: 
         const isMerged = groups!.some((words) => words.length > 1 && words.includes(word));
         return quote && !isMerged ? [{ a: word, b: options[picks[i] as number]!, quote: quote.text, order: quote.order, full: true as const }] : [];
       });
-      // 问过它指谁的叫法，不再用两两比较的结果，免得把两个人连起来。
-      const settled = new Set([...mixed.map((m) => m.word), ...picked.map((p) => p.a)]);
-      const paired = same.filter(({ a, b }) => !settled.has(a) && !settled.has(b)).map(({ a, b, quotes: [first], row }) => ({ a, b, quote: first!.text, order: first!.order, ...(row && { row }) }));
+      const paired = same.filter(({ a, b }) => !isOverruled(a, b, partials, picks, groups!)).map(({ a, b, quotes: [first], row }) => ({ a, b, quote: first!.text, order: first!.order, ...(row && { row }) }));
       const found = [...picked, ...paired];
       await queryClient.cancelQueries({ queryKey: peopleQueryKey(book.id) });
       const saved = await storeCounts({ found, mixed });

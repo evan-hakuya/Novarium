@@ -1,4 +1,5 @@
 import { escape, parseRank, SURNAMES } from "@/lib/names";
+import { DOUBLE_SURNAMES } from "@/lib/more-names";
 import { withoutTitle } from "@/lib/same-person";
 
 // AI 查找别称（ADR 0017）：「沈总」「沈父」这样不完整的叫法，同姓有几个人时规则不敢猜，列出能对上的姓名让 AI 选。
@@ -18,6 +19,7 @@ export interface PartialQuote {
 }
 
 const KIN = /^(.{1,3}?)(?:父亲|母亲|爸爸|妈妈|老爸|老妈|父|母|爸|妈|警官|经理|秘书|司机)$/;
+const SURNAME = new RegExp(`^(?:[${SURNAMES}]|${DOUBLE_SURNAMES})$`);
 const MAX_OPTIONS = 6;
 /** 例句太少时，换几句把握就差很多（实测见 docs/agents/workers-ai.md）。由能对上的姓名平分。 */
 const MAX_NEAR_QUOTES = 12;
@@ -42,11 +44,11 @@ export function findPartialNames(chapters: readonly string[], people: readonly (
   const fulls = names.filter((w) => {
     if (w.length < 2 || parseRank(w)) return false;
     // 名单有「沈砚秋」时，「砚秋」只是名，不当作姓名。
-    if (others(w, (n) => n.length === w.length + 1 && n.endsWith(w) && hasSurname(n))) return false;
+    if (others(w, (n) => n.endsWith(w) && SURNAME.test(n.slice(0, -w.length)))) return false;
     // 「小野澄子」是姓名；有「沈砚秋」时，「小秋」不是。
     if (/^[小阿]/.test(w)) return !others(w, (n) => n.endsWith(w.slice(1)) || n.startsWith(w.slice(1)));
     // 「沈文君」是姓名；有「白石凛」时，「白石君」不是。
-    return coreOf(w) === null || (/^..君$/.test(w) && hasSurname(w) && !others(w, (n) => n.startsWith(w.slice(0, 2))));
+    return coreOf(w) === null || (/^..君$/.test(w) && hasSurname(w) && !others(w, (n) => n.startsWith(w.slice(0, 2)) && !n.startsWith(w)));
   });
   const asked = [...owner.keys()].flatMap((word) => {
     const core = coreOf(word) ?? (word.length === 2 ? word : null);
@@ -114,6 +116,15 @@ export function findPartialNames(chapters: readonly string[], people: readonly (
     .sort((a, b) => b.count - a.count)
     .slice(0, limit)
     .map(({ word, options, quotes }) => ({ word, options, quotes }));
+}
+
+/** 两两比较说 a、b 是同一个人，和单选的回答重复或冲突时为 true：免得把两个人连起来。和别的叫法配成的对照常用。 */
+export function isOverruled(a: string, b: string, partials: readonly PartialName[], picks: readonly (number | "mixed" | null)[], people: readonly (readonly string[])[]): boolean {
+  return partials.some(({ word, options }, i) => {
+    if (picks[i] === null || (word !== a && word !== b)) return false;
+    const other = word === a ? b : a;
+    return picks[i] === "mixed" || (people.find((words) => words.includes(other)) ?? [other]).some((w) => options.includes(w));
+  });
 }
 
 /** 同一段里的两个名字：离得近时取一整句，远时各取一截。 */
