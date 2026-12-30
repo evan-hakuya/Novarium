@@ -12,6 +12,8 @@ import { filterOptions, visibleTags } from "@/lib/library";
 import { cn } from "@/lib/utils";
 
 const TAG_LIMIT = 12;
+/** 书库页用它知道批量操作还在进行：这时不能退出选择模式，否则看不到失败的说明。 */
+export const batchMutationKey = ["library-batch"];
 
 /** 选择模式下的一行：点整行都算勾选。 */
 export function SelectableRow({ title, checked, onToggle, children }: { title: string; checked: boolean; onToggle: () => void; children: ReactNode }) {
@@ -81,6 +83,7 @@ export function LibraryBatchBar({
   const allShown = shown.length > 0 && n === shown.length;
 
   const run = useMutation({
+    mutationKey: batchMutationKey,
     mutationFn: ({ ids, action, extra }: { ids: string[]; action: BatchAction; extra?: Parameters<typeof batchBooks>[2]; done: string }) => batchBooks(ids, action, extra),
     onMutate: () => {
       setMessage(null);
@@ -186,7 +189,16 @@ export function LibraryBatchBar({
             {run.isPending ? "处理中…" : n > 0 ? `已选 ${n} 本` : "点书来选择"}
           </span>
           {restorable > 0 && (
-            <Button size="sm" variant="outline" className="pointer-coarse:h-11" disabled={busy} onClick={onRestore}>
+            <Button
+              size="sm"
+              variant="outline"
+              className="pointer-coarse:h-11"
+              disabled={busy}
+              onClick={() => {
+                onRestore();
+                focusBar();
+              }}
+            >
               <Undo2 aria-hidden />
               恢复刚才的 {restorable} 本
             </Button>

@@ -3054,8 +3054,14 @@ test("the shelf selects books by dragging, ranges and keys (#463)", async ({ pag
   await test.step("blank space clears and can be undone; Esc clears, then exits", async () => {
     await mouse.click(gap.x, gap.y);
     await expect(count).toHaveText("点书来选择");
-    await bar.getByRole("button", { name: "恢复刚才的 3 本" }).click();
+    // 作废的拖动不影响恢复。
+    await drag(left, mid(b5), false);
+    await expect(count).toHaveText("已选 6 本");
+    await page.keyboard.press("Escape");
+    await mouse.up();
+    await bar.getByRole("button", { name: "恢复刚才的 3 本" }).press("Enter");
     await expect(count).toHaveText("已选 3 本");
+    await expect(bar).toBeFocused();
     // 拖动中按 Esc 只作废这次，在同一本书上松手也不误点。
     await drag(mid(b5), { x: mid(b5).x + 20, y: mid(b5).y + 20 }, false);
     await expect(count).toHaveText("已选 4 本");
@@ -3077,6 +3083,7 @@ test("the shelf selects books by dragging, ranges and keys (#463)", async ({ pag
     await expect(count).toHaveText("点书来选择");
     await page.keyboard.press("Escape");
     await expect(bar).toHaveCount(0);
+    await expect(page.getByRole("button", { name: "选择", exact: true })).toBeFocused();
   });
 
   await test.step("the checkbox on a cover starts selecting; Shift picks a range; the shortcut picks all", async () => {
@@ -3088,14 +3095,21 @@ test("the shelf selects books by dragging, ranges and keys (#463)", async ({ pag
     await expect(count).toHaveText("已选 4 本");
     await page.keyboard.press("ControlOrMeta+a");
     await expect(count).toHaveText("已选 14 本");
-    // 清空只管看得到的书。
+    // 起点被「全不选」取消后，Shift 仍从那里勾选。
+    await bar.getByRole("button", { name: "全不选" }).click();
+    await books.nth(2).getByText("书架测试2").last().click({ modifiers: ["Shift"] });
+    await expect(count).toHaveText("已选 2 本");
+    await page.keyboard.press("ControlOrMeta+a");
+    // 清空和恢复都只管看得到的书。
     await page.getByLabel("搜索书库").fill("书架测试1");
     await expect(count).toHaveText("已选 5 本");
     await bar.focus();
     await page.keyboard.press("Escape");
     await expect(bar.getByRole("button", { name: "恢复刚才的 5 本" })).toBeVisible();
+    await page.getByLabel("搜索书库").fill("书架测试12");
+    await bar.getByRole("button", { name: "恢复刚才的 1 本" }).click();
     await page.getByLabel("搜索书库").fill("书架测试");
-    await expect(count).toHaveText("已选 9 本");
+    await expect(count).toHaveText("已选 10 本");
     await page.getByRole("button", { name: "完成", exact: true }).click();
   });
 

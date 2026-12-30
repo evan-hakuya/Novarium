@@ -1,12 +1,12 @@
 import { useEffect, useMemo, useRef, useState, type MouseEvent } from "react";
-import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
+import { useIsMutating, useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { Link, useNavigate, useSearch } from "@tanstack/react-router";
 import { Check, ChevronDown, Info, LayoutGrid, List, ListChecks, Trash2, TriangleAlert, Undo2, X } from "lucide-react";
 import { ApiError, batchBooks, booksQueryKey, describeError, fetchBooks, formatBytes, type BookSummary } from "@/api/books";
 import { formatDate } from "@/api/scrape";
 import { fetchTrash, trashQueryKey } from "@/api/trash";
 import { BookCover } from "@/components/book-metadata";
-import { LibraryBatchBar, SelectableRow } from "@/components/library-batch";
+import { batchMutationKey, LibraryBatchBar, SelectableRow } from "@/components/library-batch";
 import { ShelfBook } from "@/components/library-shelf";
 import { Notice } from "@/components/notice";
 import { LibraryReading } from "@/components/reading-progress";
@@ -94,16 +94,18 @@ export function BooksPage() {
   const [selected, setSelected] = useState<ReadonlySet<string> | null>(null);
   /** 点空白或按 Esc 清掉的勾选；再勾选别的书之前可以恢复。 */
   const [cleared, setCleared] = useState<ReadonlySet<string> | null>(null);
-  /** 上次单独点的书：按住 Shift 再点一本时，两本之间的一起处理。 */
-  const anchor = useRef<string | null>(null);
+  /** 上次单独点的书，和那次是勾选还是取消：按住 Shift 再点一本时，两本之间的一起处理。 */
+  const anchor = useRef<{ id: string; on: boolean } | null>(null);
+  const isBatching = useIsMutating({ mutationKey: batchMutationKey }) > 0;
   const select = (next: ReadonlySet<string> | null) => {
     setSelected(next);
     if (!next || next.size > 0) setCleared(null);
   };
   const toggleSelected = (id: string) => {
     const next = new Set(selected);
-    if (!next.delete(id)) next.add(id);
-    anchor.current = id;
+    const on = !next.delete(id);
+    if (on) next.add(id);
+    anchor.current = { id, on };
     select(next);
   };
   const [view, setView] = useState<LibraryView>(() => (localStorage.getItem(VIEW_KEY) === "list" ? "list" : "shelf"));
@@ -134,17 +136,21 @@ export function BooksPage() {
   };
   /** Shift 点选：从上次点的书到这一本，跟着上次那本勾选或取消。 */
   const selectRange = (e: MouseEvent, id: string) => {
-    if (!e.shiftKey || !selected) return;
-    const [from, to] = [anchor.current, id].map((v) => shown.findIndex((b) => b.id === v)) as [number, number];
+    if (!e.shiftKey || !selected || !anchor.current) return;
+    const [from, to] = [anchor.current.id, id].map((v) => shown.findIndex((b) => b.id === v)) as [number, number];
     if (from < 0) return;
     e.preventDefault();
     e.stopPropagation();
     const range = shown.slice(Math.min(from, to), Math.max(from, to) + 1).map((b) => b.id);
-    select(new Set(selected.has(anchor.current!) ? [...selected, ...range] : [...selected].filter((v) => !range.includes(v))));
+    select(new Set(anchor.current.on ? [...selected, ...range] : [...selected].filter((v) => !range.includes(v))));
   };
   const listRef = useRef<HTMLUListElement>(null);
   const selectButton = useRef<HTMLButtonElement>(null);
-  const marquee = useMarquee(listRef, selected, select, clearSelected);
+  const marquee = useMarquee(listRef, selected, {
+    onSelect: setSelected,
+    onDone: (next) => next.size > 0 && setCleared(null),
+    onBlank: clearSelected,
+  });
   useEffect(() => {
     if (!selected) return;
     const onKeyDown = (e: KeyboardEvent) => {
@@ -152,8 +158,9 @@ export function BooksPage() {
       if (e.defaultPrevented || document.querySelector("[role=dialog]") || target.closest("input, select, textarea")) return;
       if (e.key === "Escape") {
         if (selectedShown.length > 0) return clearSelected();
-        // 勾选框会随选择模式消失，焦点移到「选择」。
-        if (listRef.current?.contains(target)) selectButton.current?.focus({ preventScroll: true });
+        if (isBatching) return;
+        // 勾选框和操作栏会随选择模式消失，焦点移到「选择」。
+        if (listRef.current?.contains(target) || target.closest("[aria-label=批量操作]")) selectButton.current?.focus({ preventScroll: true });
         select(null);
       } else if (e.key.toLowerCase() === "a" && (e.metaKey || e.ctrlKey) && !e.shiftKey && !e.altKey) {
         e.preventDefault();
@@ -167,7 +174,7 @@ export function BooksPage() {
   const isSelecting = selected !== null;
   useEffect(() => {
     if (isSelecting && document.activeElement === document.body && anchor.current) {
-      listRef.current?.querySelector<HTMLElement>(`[data-book="${anchor.current}"] [role=checkbox]`)?.focus({ preventScroll: true });
+      listRef.current?.querySelector<HTMLElement>(`[data-book="${anchor.current.id}"] [role=checkbox]`)?.focus({ preventScroll: true });
     }
     if (!isSelecting) anchor.current = null;
   }, [isSelecting]);
@@ -259,7 +266,7 @@ export function BooksPage() {
               <ChevronDown className={cn("transition-transform", filtersOpen && "rotate-180")} aria-hidden />
             </Button>
           )}
-          <Button ref={selectButton} size="sm" variant="outline" className="pointer-coarse:h-11" onClick={() => select(selected ? null : new Set())}>
+          <Button ref={selectButton} size="sm" variant="outline" disabled={isBatching} className="pointer-coarse:h-11" onClick={() => select(selected ? null : new Set())}>
             <ListChecks aria-hidden />
             {selected ? "完成" : "选择"}
           </Button>
@@ -370,7 +377,7 @@ export function BooksPage() {
         </p>
       )}
       {shown.length > 0 && view === "shelf" && (
-        <ul ref={listRef} className="grid grid-cols-3 gap-x-3 gap-y-5 sm:grid-cols-[repeat(auto-fill,minmax(8.5rem,1fr))] sm:gap-x-5 sm:gap-y-7">
+        <ul ref={listRef} className="grid grid-cols-3 items-start gap-x-3 gap-y-5 sm:grid-cols-[repeat(auto-fill,minmax(8.5rem,1fr))] sm:gap-x-5 sm:gap-y-7">
           {shown.map((book) => (
             <li key={book.id} {...bookProps(book.id)}>
               <ShelfBook book={book} checked={selected?.has(book.id)} onToggle={() => toggleSelected(book.id)} />
@@ -427,7 +434,7 @@ export function BooksPage() {
           selected={selected}
           onSelect={select}
           cleared={cleared}
-          onRestore={() => cleared && selected && select(new Set([...selected, ...cleared]))}
+          onRestore={() => cleared && selected && select(new Set([...selected, ...shown.filter((b) => cleared.has(b.id)).map((b) => b.id)]))}
           trashed={deleted}
           onTrashed={(ids, text) => setDeleted({ ids, text })}
           onStart={undo.reset}
