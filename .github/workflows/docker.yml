@@ -1,12 +1,12 @@
 name: Docker
 
-# 把自部署镜像发布到 GHCR：main 的每次提交发布 latest 与 sha-<短哈希>，v* 标签发布对应版本号。
-# PR 改动镜像内容时，amd64 与 arm64 各在原生 runner 上构建并启动容器做冒烟检查，不推送。
+# 把自部署镜像发布到 GHCR：main 上改动镜像内容的提交发布 latest 与 sha-<短哈希>，v* 标签发布对应版本号。
+# PR 改动服务端、依赖或镜像配置时，amd64 与 arm64 各在原生 runner 上构建并启动容器做冒烟检查，不推送。
 on:
   push:
     branches: [main]
     tags: ["v*"]
-  pull_request:
+    # 镜像内容没变（例如只改文档）时不发布；推送标签不受 paths 限制，总会发布。
     paths:
       - Dockerfile
       - .dockerignore
@@ -17,6 +17,21 @@ on:
       - tsconfig.base.json
       - apps/**
       - packages/**
+      - "!**/*.md"
+  pull_request:
+    paths:
+      - Dockerfile
+      - .dockerignore
+      - .github/workflows/docker.yml
+      - package.json
+      - pnpm-lock.yaml
+      - pnpm-workspace.yaml
+      - tsconfig.base.json
+      # 只改网页时不跑：网页构建由 CI 的 check 检查，这里要验证的是 Node 服务端和依赖。
+      - apps/server/**
+      - apps/web/package.json
+      - packages/**
+      - "!**/*.md"
 
 concurrency:
   group: docker-${{ github.ref }}
