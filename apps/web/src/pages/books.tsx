@@ -148,7 +148,7 @@ export function BooksPage() {
   const selectButton = useRef<HTMLButtonElement>(null);
   const marquee = useMarquee(listRef, selected, {
     onSelect: setSelected,
-    onDone: (next) => next.size > 0 && setCleared(null),
+    onDone: (next) => shown.some((b) => next.has(b.id)) && setCleared(null),
     onBlank: clearSelected,
   });
   useEffect(() => {
