@@ -306,6 +306,15 @@ describe("可能指不同角色的叫法", () => {
     expect(find(settleAmbiguous(NONE, find()[0]!))).toEqual([]);
   });
 
+  it("叫法自己是主名时也写明已经合并；记下的名字并进别人后仍不提醒", () => {
+    const asMain = [rows[0]!, person("沈总", 120, ["沈总", "沈建"])];
+    const [name] = find({ merged: { 沈建: "沈总" } }, 9, asMain);
+    expect(name!.mergedInto!.name).toBe("沈总");
+    expect(settleAmbiguous(NONE, name!).apart).toEqual([["沈总", "沈砚秋"]]);
+    const listed = [person("沈砚秋", 950, ["沈砚秋", "沈惊鸿"]), ...rows.slice(1)];
+    expect(find({ merged: { 沈惊鸿: "沈砚秋" }, apart: [["沈总", "沈惊鸿"]] }, 9, listed)).toEqual([]);
+  });
+
   it("拆出来、移除，或两个人合并成一个后，不再提醒", () => {
     expect(find({ apart: [["沈总", "沈建"]] })).toEqual([]);
     expect(find({}, 9, rows.slice(0, 2))).toEqual([]);

@@ -162,7 +162,15 @@ function People({ data: { book, version, chapters, reading }, people, counts }: 
     return suggestGroups(ranked, { ...joined.data, found }, people, end);
   }, [people, ranked, counted.isPlaceholderData, counted.data, joined.isPending, joined.data, found, end]);
   const mixed = counts?.versionId === version.id ? counts.mixed : undefined;
-  const ambiguous = useMemo(() => (people && ranked && mixed ? findAmbiguous(ranked, mixed, people, end) : []), [people, ranked, mixed, end]);
+  const ambiguous = useMemo(() => (people && ranked && mixed ? findAmbiguous(ranked, mixed, counted.isPlaceholderData ? counted.data!.people : people, end) : []), [people, ranked, counted.isPlaceholderData, counted.data, mixed, end]);
+  const addButton = useRef<HTMLButtonElement>(null);
+  // 提示都处理完，整块消失后，焦点移到「加名字」。
+  const hasHints = hints.length + ambiguous.length > 0;
+  const hadHints = useRef(false);
+  useEffect(() => {
+    if (hadHints.current && !hasHints && document.activeElement === document.body) addButton.current?.focus({ preventScroll: true });
+    hadHints.current = hasHints;
+  }, [hasHints]);
   const [showHints, setShowHints] = useState(false);
 
   // 关系只数出现最多的这些人：读到的部分和全书各取一次，切换「显示全书」不用重数。
@@ -198,7 +206,6 @@ function People({ data: { book, version, chapters, reading }, people, counts }: 
   const [message, setMessage] = useState("");
   const [adding, setAdding] = useState(false);
   const [word, setWord] = useState("");
-  const addButton = useRef<HTMLButtonElement>(null);
   async function store(next: BookPeople) {
     try {
       const saved = await savePeople(book.id, next, people);
@@ -224,7 +231,7 @@ function People({ data: { book, version, chapters, reading }, people, counts }: 
   // 改完名单那一行可能不在了，焦点移到「加名字」。
   const edit = (next: BookPeople, done: string) => save.mutate({ next, done }, { onSuccess: () => addButton.current?.focus() });
   // 处理合并提示：焦点留在提示那里，处理完最后一组才移到「加名字」。
-  const settle = (next: BookPeople, done: string) => save.mutate({ next, done }, { onSuccess: () => hints.length + ambiguous.length === 1 && addButton.current?.focus({ preventScroll: true }) });
+  const settle = (next: BookPeople, done: string) => save.mutate({ next, done });
   const add = useMutation({
     mutationFn: async (name: string) => {
       if (ranked?.some((p) => p.main === name && p.words.includes(name))) return { text: `「${name}」已经在名单里。`, added: false };
@@ -296,16 +303,18 @@ function People({ data: { book, version, chapters, reading }, people, counts }: 
       const picks = partials.length > 0 ? await resolvePartials(partials) : [];
       const mixed = partials.flatMap(({ word, options, quotes }, i) => {
         if (picks[i] !== "mixed") return [];
-        return [{ word, options: options.flatMap((name, n) => quotes.filter((q) => q.option === n).slice(0, 1).map((q) => ({ name, quote: q.text, order: q.order }))) }];
+        const quoted = options.flatMap((name, n) => quotes.filter((q) => q.options.includes(n)).slice(0, 1).map((q) => ({ name, quote: q.text, order: q.order })));
+        return quoted.length > 1 ? [{ word, options: quoted }] : [];
       });
       const picked = partials.flatMap(({ word, options, quotes }, i) => {
-        const quote = quotes.find((q) => q.option === picks[i]);
+        const quote = quotes.find((q) => q.options.includes(picks[i] as number));
         // 已经合并过的叫法只看它是不是还指别人，不拿它把两个角色连起来。
         const isMerged = groups!.some((words) => words.length > 1 && words.includes(word));
         return quote && !isMerged ? [{ a: word, b: options[picks[i] as number]!, quote: quote.text, order: quote.order, full: true as const }] : [];
       });
-      const isMixed = (word: string) => mixed.some((m) => m.word === word);
-      const paired = same.filter(({ a, b }) => !isMixed(a) && !isMixed(b)).map(({ a, b, quotes: [first], row }) => ({ a, b, quote: first!.text, order: first!.order, ...(row && { row }) }));
+      // 问过它指谁的叫法，不再用两两比较的结果，免得把两个人连起来。
+      const settled = new Set([...mixed.map((m) => m.word), ...picked.map((p) => p.a)]);
+      const paired = same.filter(({ a, b }) => !settled.has(a) && !settled.has(b)).map(({ a, b, quotes: [first], row }) => ({ a, b, quote: first!.text, order: first!.order, ...(row && { row }) }));
       const found = [...picked, ...paired];
       await queryClient.cancelQueries({ queryKey: peopleQueryKey(book.id) });
       const saved = await storeCounts({ found, mixed });

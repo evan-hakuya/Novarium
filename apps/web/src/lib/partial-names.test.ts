@@ -28,8 +28,30 @@ describe("不完整的叫法", () => {
     const people = [["沈总"], ["沈砚秋"], ["沈总管"]];
     const [q] = find(["沈总管来了，沈砚秋。", "沈总笑了。\n沈砚秋点头。", "沈总。", "沈砚秋。"], people);
     expect(q!.word).toBe("沈总");
-    expect(q!.quotes.filter((x) => x.option !== undefined && q!.options[x.option] === "沈砚秋")).toEqual([{ text: "沈总笑了。 / 沈砚秋点头。", order: 1, option: q!.options.indexOf("沈砚秋") }]);
-    expect(q!.quotes.some((x) => x.option === undefined)).toBe(true);
+    expect(q!.quotes.filter((x) => x.options.some((n) => q!.options[n] === "沈砚秋"))).toEqual([{ text: "沈总笑了。 / 沈砚秋点头。", order: 1, options: [q!.options.indexOf("沈砚秋")] }]);
+    expect(q!.quotes.some((x) => x.options.length === 0)).toBe(true);
+  });
+
+  it("一句里有几个姓名时都记下", () => {
+    const [q] = find(["沈总来了。\n沈砚秋、沈建站起来。"], [["沈总"], ["沈砚秋"], ["沈建"]]);
+    expect(q!.quotes[0]).toEqual({ text: "沈总来了。 / 沈砚秋、沈建站起来。", order: 0, options: [0, 1] });
+  });
+
+  it("各章有一样的句子时，章节取第一次出现的", () => {
+    const [q] = find(Array(10).fill("沈父坐下。\n沈建点头。"), [["沈父"], ["沈建"]]);
+    expect(q!.quotes[0]).toEqual({ text: "沈父坐下。 / 沈建点头。", order: 0, options: [0] });
+  });
+
+  it("例句截在叫法自己那里，不截在包含它的长名字上", () => {
+    const [q] = find([`沈砚秋推开门。${"雨".repeat(120)}“砚秋，你来了。”`], [["沈砚秋"], ["砚秋"]]);
+    for (const { text } of q!.quotes) expect(text).toContain("“砚秋，你来了");
+  });
+
+  it("「沈文君」「小野澄子」是姓名；称呼去掉后正好是一个人时也列出", () => {
+    expect(brief(["沈总、沈建、沈文君。"], [["沈文君"], ["沈建"], ["沈总"]])[0]!.split("：")[1]!.split(" ").sort()).toEqual(["沈建", "沈文君"].sort());
+    expect(find(["澄子、小野澄子、林澄子。"], [["小野澄子"], ["林澄子"], ["澄子"]])[0]!.options).toHaveLength(2);
+    expect(find(["安娜小姐、安娜、丽安娜。"], [["安娜"], ["丽安娜"], ["安娜小姐"]]).find((q) => q.word === "安娜小姐")!.options).toHaveLength(2);
+    expect(brief(["白石君、白石凛、白石遥。"], [["白石凛"], ["白石遥"], ["白石君"]])).toHaveLength(1);
   });
 
   it("例句数和长度不超过服务端的上限；只取出现多的几个", () => {

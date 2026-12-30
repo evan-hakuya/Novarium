@@ -334,16 +334,18 @@ export interface Ambiguous {
 /** AI 认为有时指不同的人的叫法里，还要提醒的那些。只看前 end 章；说过不是的不算，剩下不到两个人就不提醒。 */
 export function findAmbiguous(listed: Person[], mixed: readonly MixedName[], people: BookPeople, end: number): Ambiguous[] {
   const rowOf = (word: string) => listed.find((p) => p.words.includes(word));
+  const isOf = (p: Person, word: string) => p.main === (people.merged[word] ?? word) || p.words.includes(word);
   return mixed.flatMap(({ word, options }) => {
     const row = rowOf(word);
     if (!row) return [];
-    const isApart = (name: string) => !!people.apart?.some((pair) => pair.includes(word) && pair.includes(name));
+    // 按人比较：记下的名字后来可能并进了别人。
+    const isApart = (person: Person) => person !== row && !!people.apart?.some(([a, b]) => (a === word && isOf(person, b)) || (b === word && isOf(person, a)));
     const left = new Map<Person, Ambiguous["options"][number]>();
     for (const { name, quote, order } of options) {
       const person = order < end ? rowOf(name) : undefined;
-      if (person && !isApart(name) && !left.has(person)) left.set(person, { person, name, quote });
+      if (person && !isApart(person) && !left.has(person)) left.set(person, { person, name, quote });
     }
-    return left.size > 1 ? [{ word, ...(Object.hasOwn(people.merged, word) && { mergedInto: row }), options: [...left.values()] }] : [];
+    return left.size > 1 ? [{ word, ...(row.words.length > 1 && { mergedInto: row }), options: [...left.values()] }] : [];
   });
 }
 
