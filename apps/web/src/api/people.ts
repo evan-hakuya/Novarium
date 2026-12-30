@@ -1,4 +1,5 @@
 import type { AliasPair } from "@/lib/alias-pairs";
+import type { PartialName } from "@/lib/partial-names";
 import type { NameCandidate } from "@/lib/names";
 import { request } from "./books";
 
@@ -25,6 +26,14 @@ export interface FoundAlias {
   quote: string;
   order: number;
   row?: number[];
+  /** b 是姓名，a 是不完整的叫法：合并时用 b，不看谁出现得多。 */
+  full?: true;
+}
+
+/** 有时指不同的人的叫法。options 是可能指的人，各附一句原文和它在第几章。 */
+export interface MixedName {
+  word: string;
+  options: { name: string; quote: string; order: number }[];
 }
 
 /** 按一个版本数好的次数：一组名字（用换行连接）→ [章节序号, 次数, …]，只列有出现的章。 */
@@ -39,6 +48,8 @@ export interface PeopleCounts {
   near?: { people: string[]; rows: Record<string, number[]> };
   /** AI 找到的别称。没有这一项表示还没查过。 */
   found?: FoundAlias[];
+  /** AI 认为有时指不同的人的叫法。 */
+  mixed?: MixedName[];
 }
 
 export interface PeopleData {
@@ -69,3 +80,9 @@ export const confirmAliases = (pairs: readonly AliasPair[]) =>
   send<{ same: number[] }>("POST", "/api/admin/ai/aliases", {
     pairs: pairs.map(({ a, b, quotes }) => ({ a, b, quotes: quotes.map((q) => q.text) })),
   }).then(({ same }) => same.flatMap((i) => pairs[i] ?? []));
+
+/** 让 AI 判断每个不完整的叫法指第几个姓名；"mixed" 是有时指不同的人，null 是拿不准。 */
+export const resolvePartials = (partials: readonly PartialName[]) =>
+  send<{ picks: (number | "mixed" | null)[] }>("POST", "/api/admin/ai/partial-names", {
+    partials: partials.map(({ word, options, quotes }) => ({ word, options, quotes: quotes.map((q) => q.text) })),
+  }).then((r) => r.picks);

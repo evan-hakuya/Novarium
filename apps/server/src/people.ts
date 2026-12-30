@@ -50,14 +50,16 @@ export interface PeopleCounts {
   /** 角色关系（ADR 0018）：people 是几组名字；rows 的键「0」是第 0 组出现的段数，「0 1」是两组同段的段数。#449 之前存的没有这一项。 */
   near?: { people: string[]; rows: Record<string, number[]> };
   /** AI 找到的别称：a 和 b 是同一个人，quote 是第 order 章的一句原文；a 是名单外的称号时，row 是它在各章的次数。#455 之前存的没有这一项。 */
-  found?: { a: string; b: string; quote: string; order: number; row?: number[] }[];
+  found?: { a: string; b: string; quote: string; order: number; row?: number[]; full?: true }[];
+  /** AI 认为有时指不同的人的叫法，和每个人的一句原文。#459 之前存的没有这一项。 */
+  mixed?: { word: string; options: { name: string; quote: string; order: number }[] }[];
 }
 
 /** D1 一行最多 2 MB。 */
 const MAX_COUNTS_CHARS = 1_500_000;
 
 function parseCounts(value: unknown): PeopleCounts | null {
-  const { versionId, rows, joined, ranks, near, found } = (value ?? {}) as Record<string, unknown>;
+  const { versionId, rows, joined, ranks, near, found, mixed } = (value ?? {}) as Record<string, unknown>;
   const isRows = (v: unknown): v is PeopleCounts["rows"] =>
     typeof v === "object" && v !== null && !Array.isArray(v) && Object.values(v).every((row) => Array.isArray(row) && row.length % 2 === 0 && row.every((n) => Number.isSafeInteger(n) && n >= 0));
   if (typeof versionId !== "string" || !isUuid(versionId) || !isRows(rows)) return null;
@@ -68,11 +70,20 @@ function parseCounts(value: unknown): PeopleCounts | null {
   const { people, rows: nearRows } = (near ?? {}) as Record<string, unknown>;
   if (near !== undefined && (!isNames(people) || !isRows(nearRows))) return null;
   const isFound = (v: unknown) => {
-    const { a, b, quote, order, row } = (v ?? {}) as Record<string, unknown>;
-    return isNames([a, b, quote]) && Number.isSafeInteger(order) && (order as number) >= 0 && (row === undefined || isRows({ row }));
+    const { a, b, quote, order, row, full } = (v ?? {}) as Record<string, unknown>;
+    return isNames([a, b, quote]) && Number.isSafeInteger(order) && (order as number) >= 0 && (row === undefined || isRows({ row })) && (full === undefined || full === true);
   };
   if (found !== undefined && !(Array.isArray(found) && found.every(isFound))) return null;
-  return { versionId, rows, ...(joined !== undefined && { joined: { names, forms } }), ...(ranks !== undefined && { ranks }), ...(near !== undefined && { near: { people, rows: nearRows } }), ...(found !== undefined && { found }) } as PeopleCounts;
+  const isOption = (v: unknown) => {
+    const { name, quote, order } = (v ?? {}) as Record<string, unknown>;
+    return isNames([name, quote]) && Number.isSafeInteger(order) && (order as number) >= 0;
+  };
+  const isMixed = (v: unknown) => {
+    const { word, options } = (v ?? {}) as Record<string, unknown>;
+    return typeof word === "string" && Array.isArray(options) && options.every(isOption);
+  };
+  if (mixed !== undefined && !(Array.isArray(mixed) && mixed.every(isMixed))) return null;
+  return { versionId, rows, ...(joined !== undefined && { joined: { names, forms } }), ...(ranks !== undefined && { ranks }), ...(near !== undefined && { near: { people, rows: nearRows } }), ...(found !== undefined && { found }), ...(mixed !== undefined && { mixed }) } as PeopleCounts;
 }
 
 const MAX_WORDS = 1000;
@@ -171,6 +182,45 @@ const buildPairInput = (pairs: readonly Pair[]) => ({
   ),
 });
 
+interface PartialName {
+  word: string;
+  options: string[];
+  quotes: string[];
+}
+const MAX_OPTIONS = 6;
+const MAX_PARTIAL_QUOTES = 14;
+const MAX_PARTIAL_QUOTE_CHARS = 250;
+/** 选中一个人、认为指不同的人，各要多大把握（实测见 docs/agents/workers-ai.md）。提醒不会合并什么，可以低一些。 */
+const MIN_PICK = 0.85;
+const MIN_MIXED = 0.4;
+
+function parsePartials(value: unknown, max: number): PartialName[] | null {
+  if (!Array.isArray(value) || value.length === 0 || value.length > max) return null;
+  const ok = (s: unknown, length: number) => typeof s === "string" && !!s.trim() && s.length <= length;
+  const list = (v: unknown, most: number, length: number) => Array.isArray(v) && v.length > 0 && v.length <= most && v.every((s) => ok(s, length));
+  const valid = (value as (Partial<PartialName> | null)[]).every((p) => p && ok(p.word, MAX_WORD_CHARS) && list(p.options, MAX_OPTIONS, MAX_WORD_CHARS) && list(p.quotes, MAX_PARTIAL_QUOTES, MAX_PARTIAL_QUOTE_CHARS));
+  return valid ? (value as PartialName[]) : null;
+}
+
+const buildPartialInput = (partials: readonly PartialName[]) => ({
+  state: "下面每题给出一本中文网络小说里的一个称呼和几段原文（/ 表示换段）。请根据原文判断这个称呼指的是哪一个人。称呼和姓名同姓，不代表是同一个人。",
+  questions: Object.fromEntries(
+    partials.map(({ word, options, quotes }, i) => [
+      `Q${i}`,
+      {
+        type: "choice",
+        instructions: `原文里的「${word}」指的是哪一个人？${quotes.map((q, n) => `例句${n + 1}：${q}`).join("；")}`,
+        criteria: {
+          ...Object.fromEntries(options.map((name, n) => [`p${n}`, `就是「${name}」本人`])),
+          ...(options.length > 1 && { mixed: "有时指其中一个人，有时指另一个人" }),
+          other: "另一个人，例如上面某人的父母、亲戚或同姓的人",
+          unclear: "原文看不出来",
+        },
+      },
+    ]),
+  ),
+});
+
 // 角色（ADR 0017）。挂在 /api/admin 下，受限会话不能用。
 export function createPeopleRoutes() {
   const app = new Hono<Env>();
@@ -250,6 +300,29 @@ export function createPeopleRoutes() {
       // 一题都没答上时不当作「没有别称」。
       if (!all.some((answer) => typeof answer?.choice === "string")) throw new AiError("unavailable", "no usable answers");
       return c.json({ same: all.flatMap((answer, i) => (answer?.choice === "same" && typeof answer.confidence === "number" && answer.confidence >= MIN_CONFIDENCE ? [i] : [])) });
+    } catch (error) {
+      return aiErrorResponse(c, error);
+    }
+  });
+
+  // 判断「沈总」这样不完整的叫法指哪一个人：第几个姓名、"mixed"（有时指不同的人），拿不准时为 null。
+  app.post("/ai/partial-names", async (c) => {
+    const body = (await c.req.json().catch(() => null)) as { partials?: unknown } | null;
+    const allowed = await requireAi(c, "lines");
+    if (allowed instanceof Response) return allowed;
+    const partials = parsePartials(body?.partials, allowed.lines!.batchSize);
+    if (!partials) return c.json({ error: "invalid_body" }, 400);
+    try {
+      const answers = await decide(c.get("deps"), allowed.lines!, buildPartialInput(partials));
+      const all = partials.map((_, i) => answers[`Q${i}`]);
+      if (!all.some((answer) => typeof answer?.choice === "string")) throw new AiError("unavailable", "no usable answers");
+      const picks = all.map((answer, i) => {
+        const confidence = typeof answer?.confidence === "number" ? answer.confidence : 0;
+        if (answer?.choice === "mixed") return confidence >= MIN_MIXED ? "mixed" : null;
+        const pick = partials[i]!.options.findIndex((_, n) => answer?.choice === `p${n}`);
+        return pick >= 0 && confidence >= MIN_PICK ? pick : null;
+      });
+      return c.json({ picks });
     } catch (error) {
       return aiErrorResponse(c, error);
     }

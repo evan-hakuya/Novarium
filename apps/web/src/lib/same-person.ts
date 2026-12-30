@@ -1,4 +1,4 @@
-import type { BookPeople, FoundAlias, PeopleCounts } from "@/api/people";
+import type { BookPeople, FoundAlias, MixedName, PeopleCounts } from "@/api/people";
 import { DOTS, isRanked, parseRank, SURNAMES } from "@/lib/names";
 import { allNames, type Person } from "@/lib/people";
 
@@ -120,7 +120,7 @@ function withFound(groups: Map<Person, Alias[]>, listed: Person[], found: FoundA
   // 名单外的叫法，规则已经列出的不再列。
   const ruled = new Set([...groups.values()].flat().map((a) => a.person.main));
   // 先连出现多的，少绕一个中间的叫法。
-  for (const { a, b, quote, row } of [...found].sort((x, y) => totalOf(y) - totalOf(x))) {
+  for (const { a, b, quote, row, full } of [...found].sort((x, y) => totalOf(y) - totalOf(x))) {
     const [rowA, rowB] = [rowOf(a), rowOf(b)];
     if (!rowB) continue;
     let from: Alias["person"];
@@ -129,8 +129,8 @@ function withFound(groups: Map<Person, Alias[]>, listed: Person[], found: FoundA
     if (rowA) {
       from = rootOf(rowA);
       if (from === to) continue;
-      // 并进出现多的那个。
-      if (from.total > to.total) [from, to, direct] = [to, from as Person, rowA];
+      // 并进出现多的那个；知道哪个是姓名时，并进姓名。
+      if (!(full && from === rowA) && from.total > to.total) [from, to, direct] = [to, from as Person, rowA];
     } else {
       // 名单里有、但还没读到或移除过的，不提示。
       if (!row || known.has(a) || ruled.has(a) || parent.has(a)) continue;
@@ -322,6 +322,36 @@ function byFullName(people: Person[], forms: Record<string, number[]>, end: numb
       ];
     });
 }
+
+/** 可能指不同角色的叫法，和它可能指的人。 */
+export interface Ambiguous {
+  word: string;
+  /** 已经合并进这个人。 */
+  mergedInto?: Person;
+  options: { person: Person; name: string; quote: string }[];
+}
+
+/** AI 认为有时指不同的人的叫法里，还要提醒的那些。只看前 end 章；说过不是的不算，剩下不到两个人就不提醒。 */
+export function findAmbiguous(listed: Person[], mixed: readonly MixedName[], people: BookPeople, end: number): Ambiguous[] {
+  const rowOf = (word: string) => listed.find((p) => p.words.includes(word));
+  return mixed.flatMap(({ word, options }) => {
+    const row = rowOf(word);
+    if (!row) return [];
+    const isApart = (name: string) => !!people.apart?.some((pair) => pair.includes(word) && pair.includes(name));
+    const left = new Map<Person, Ambiguous["options"][number]>();
+    for (const { name, quote, order } of options) {
+      const person = order < end ? rowOf(name) : undefined;
+      if (person && !isApart(name) && !left.has(person)) left.set(person, { person, name, quote });
+    }
+    return left.size > 1 ? [{ word, ...(Object.hasOwn(people.merged, word) && { mergedInto: row }), options: [...left.values()] }] : [];
+  });
+}
+
+/** 不再提醒：记下这个叫法不专指其中任何一个人；已经合并的，只和另外的人分开。 */
+export const settleAmbiguous = (people: BookPeople, { word, mergedInto, options }: Ambiguous): BookPeople => ({
+  ...people,
+  apart: [...(people.apart ?? []), ...options.filter((o) => o.person !== mergedInto).map(({ name }): [string, string] => [word, name])],
+});
 
 /** 记下这些叫法和 to 不是同一个人。 */
 export const keepApart = (people: BookPeople, to: Person, aliases: readonly Alias[]): BookPeople =>

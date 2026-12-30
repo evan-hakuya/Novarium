@@ -1,8 +1,8 @@
 import { describe, expect, it } from "vitest";
 import { countJoined, countRanks, parseRank } from "./names";
-import type { BookPeople, FoundAlias } from "@/api/people";
+import type { BookPeople, FoundAlias, MixedName } from "@/api/people";
 import type { Person } from "./people";
-import { keepApart, namesFor, suggestGroups, unsettled, withoutTitle, type Group } from "./same-person";
+import { findAmbiguous, keepApart, namesFor, settleAmbiguous, suggestGroups, unsettled, withoutTitle, type Group } from "./same-person";
 
 const person = (name: string, total: number, words = [name]): Person => ({ main: name, name, words, counts: [total], total, first: 0, peak: 0 });
 const NONE: BookPeople = { words: {}, added: [], removed: [], merged: {} };
@@ -222,6 +222,14 @@ describe("AI 找到的别称", () => {
     expect(brief(withAi([link("沈砚秋", "林晚"), link("林晚", "沈砚秋")]))).toEqual(["林晚→沈砚秋"]);
   });
 
+  it("知道哪个是姓名时并进姓名，即使叫法出现得多", () => {
+    const listed = [person("沈父", 300), person("沈建", 100), person("沈老板", 50)];
+    const found = [link("沈父", "沈建", { full: true }), link("沈老板", "沈建", { full: true })];
+    const [group, ...rest] = suggestGroups(listed, { found }, NONE, 9);
+    expect(rest).toEqual([]);
+    expect([group!.to.name, ...group!.aliases.map((a) => [a.person.name, a.via])]).toEqual(["沈建", ["沈父", undefined], ["沈老板", undefined]]);
+  });
+
   it("规则已经认出的算一个整体，它们自己那一组还在", () => {
     // 线索说的是格雷，也归到整体的主名。
     const groups = withAi([link("格雷", "沈砚秋")], {}, 9, joined);
@@ -272,5 +280,35 @@ describe("AI 找到的别称", () => {
     expect(brief(withAi([link("洛维安", "沈砚秋")], { apart: [["格雷", "沈砚秋"]] }, 9, joined))).toEqual(["格雷→洛维安"]);
     const [group] = withAi([link("夜莺", "沈砚秋", { row: [0, 5] })]);
     expect(withAi([link("夜莺", "沈砚秋", { row: [0, 5] })], keepApart(NONE, group!.to, group!.aliases))).toEqual([]);
+  });
+});
+
+describe("可能指不同角色的叫法", () => {
+  const rows = [person("沈砚秋", 900), person("沈建", 80), person("沈总", 40)];
+  const mixed: MixedName[] = [{ word: "沈总", options: [{ name: "沈砚秋", quote: "沈总，沈砚秋", order: 3 }, { name: "沈建", quote: "沈总，沈建", order: 6 }] }];
+  const find = (people: Partial<BookPeople> = {}, end = 9, listed = rows) => findAmbiguous(listed, mixed, { ...NONE, ...people }, end);
+
+  it("列出可能指的人；读到两个人的线索之前不提醒", () => {
+    expect(find()[0]).toMatchObject({ word: "沈总", options: [{ name: "沈砚秋" }, { name: "沈建" }] });
+    expect(find()[0]).not.toHaveProperty("mergedInto");
+    expect(find({}, 6)).toEqual([]);
+  });
+
+  it("已经合并的写明合并进谁；点过不再提示后不提醒，其他名字不受影响", () => {
+    const people = { ...NONE, merged: { 沈总: "沈建" } };
+    const listed = [rows[0]!, person("沈建", 120, ["沈建", "沈总"])];
+    const [name] = find(people, 9, listed);
+    expect(name!.mergedInto!.name).toBe("沈建");
+    const next = settleAmbiguous(people, name!);
+    expect(next.apart).toEqual([["沈总", "沈砚秋"]]);
+    expect(find(next, 9, listed)).toEqual([]);
+    expect(settleAmbiguous(NONE, find()[0]!).apart).toEqual([["沈总", "沈砚秋"], ["沈总", "沈建"]]);
+    expect(find(settleAmbiguous(NONE, find()[0]!))).toEqual([]);
+  });
+
+  it("拆出来、移除，或两个人合并成一个后，不再提醒", () => {
+    expect(find({ apart: [["沈总", "沈建"]] })).toEqual([]);
+    expect(find({}, 9, rows.slice(0, 2))).toEqual([]);
+    expect(find({ merged: { 沈建: "沈砚秋" } }, 9, [person("沈砚秋", 980, ["沈砚秋", "沈建"]), rows[2]!])).toEqual([]);
   });
 });
