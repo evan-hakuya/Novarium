@@ -160,7 +160,6 @@ test("imports a large manuscript", async ({ page }) => {
 
   // 书库列表显示整理健康度：缺号只供参考。
   await page.goto("/");
-  await page.getByRole("button", { name: "列表", exact: true }).click();
   const card = page.getByRole("listitem").filter({ hasText: "E2E 测试书" });
   await expect(card).toContainText("供参考：1 处缺号");
   await expect(card).not.toContainText("整理正常");
@@ -657,7 +656,6 @@ test("the book page lists empty chapters; title-only author notices are not empt
   await expect(page.locator("ol button").filter({ hasText: "第2章 乙" })).toContainText("供参考");
 
   await page.goto("/");
-  await page.getByRole("button", { name: "列表", exact: true }).click();
   await expect(page.getByRole("listitem").filter({ hasText: "空章节测试" })).toContainText("供参考：1 个空章节");
 });
 
@@ -3005,6 +3003,8 @@ test("the shelf selects books by dragging, ranges and keys (#463)", async ({ pag
   }
   await page.setViewportSize({ width: 1100, height: 700 });
   await page.goto("/");
+  await expect(page.getByRole("button", { name: "列表", exact: true })).toHaveAttribute("aria-pressed", "true");
+  await page.getByRole("button", { name: "书架", exact: true }).click();
   await page.getByLabel("搜索书库").fill("书架测试");
   const books = page.locator("[data-book]");
   await expect(books).toHaveCount(14);
@@ -3133,6 +3133,8 @@ test("the shelf selects books by dragging, ranges and keys (#463)", async ({ pag
     await drag({ x: row.x - 12, y: row.y + 5 }, { x: row.x + 40, y: row.y + row.height + 10 });
     await expect(count).toHaveText("已选 2 本");
     await page.getByRole("button", { name: "书架", exact: true }).click();
+    await page.reload();
+    await expect(page.getByRole("button", { name: "书架", exact: true })).toHaveAttribute("aria-pressed", "true");
     await page.setViewportSize({ width: 390, height: 844 });
     expect(await page.evaluate(() => document.documentElement.scrollWidth - innerWidth)).toBe(0);
   });
@@ -3368,7 +3370,6 @@ test("reading progress reported by a client shows in the library and on the book
   expect((await report(1)).status()).toBe(200);
 
   await page.goto("/");
-  await page.getByRole("button", { name: "列表", exact: true }).click();
   await page.getByRole("searchbox", { name: "搜索书库" }).fill("进度测试");
   const row = page.getByRole("listitem").filter({ hasText: "进度测试1" });
   const progress = row.getByText("在读 · 第 2 / 4 章").filter({ visible: true });

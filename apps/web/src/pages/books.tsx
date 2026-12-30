@@ -43,9 +43,9 @@ const savedSort = (): LibrarySort => {
   const v = sessionStorage.getItem(SORT_KEY);
   return LIBRARY_SORTS.some((s) => s.value === v) ? (v as LibrarySort) : "updated";
 };
-/** 书架或列表；记在这个浏览器里，默认书架。 */
+/** 书架或列表；默认列表，点过切换才记在这个浏览器里。 */
 type LibraryView = "shelf" | "list";
-const VIEW_KEY = "novarium.library.view";
+const VIEW_KEY = "novarium.library.layout";
 const VIEWS = [
   { value: "shelf", label: <><LayoutGrid aria-hidden /><span className="sr-only">书架</span></> },
   { value: "list", label: <><List aria-hidden /><span className="sr-only">列表</span></> },
@@ -108,8 +108,7 @@ export function BooksPage() {
     anchor.current = { id, on };
     select(next);
   };
-  const [view, setView] = useState<LibraryView>(() => (localStorage.getItem(VIEW_KEY) === "list" ? "list" : "shelf"));
-  useEffect(() => localStorage.setItem(VIEW_KEY, view), [view]);
+  const [view, setView] = useState<LibraryView>(() => (localStorage.getItem(VIEW_KEY) === "shelf" ? "shelf" : "list"));
   useEffect(() => sessionStorage.setItem(QUERY_KEY, query), [query]);
   useEffect(() => sessionStorage.setItem(FILTERS_KEY, JSON.stringify(filters)), [filters]);
   const options = useMemo(() => filterOptions(books.data ?? []), [books.data]);
@@ -288,7 +287,7 @@ export function BooksPage() {
               </option>
             ))}
           </select>
-          <Segmented label="显示方式" options={VIEWS} value={view} onChange={setView} />
+          <Segmented label="显示方式" options={VIEWS} value={view} onChange={(v) => { setView(v); localStorage.setItem(VIEW_KEY, v); }} />
         </div>
       )}
       {!!books.data?.length && (activeFilters > 0 || query.trim()) && (
