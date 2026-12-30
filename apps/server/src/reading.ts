@@ -2,7 +2,7 @@ import { Hono } from "hono";
 import { and, desc, eq, sql } from "drizzle-orm";
 import type { AppDeps } from "./app";
 import type { BatchQuery } from "./books";
-import { errorMessages, guardedBatch } from "./db/guarded-batch";
+import { errorMessages, guardedBatch, StateChangedError } from "./db/guarded-batch";
 import { books, chapters, readingLog, readingProgress } from "./db/schema";
 import { isCurrentVersion } from "./trash";
 
@@ -48,6 +48,9 @@ async function lastBodyChapter(db: AppDeps["db"], versionId: string) {
     .get();
 }
 
+/** 连载中的书读到最后一章，也不自动算读完。 */
+const isFinishedAtEnd = (book: { serialStatus: string | null }) => book.serialStatus !== "ongoing";
+
 /**
  * 记下阅读客户端上报的位置（ADR 0015）。客户端可能还拿着重新整理之前的目录，所以 title 与 order 处的章节不同时，
  * 改用同名章节中最近的一个。书不存在时返回 null。
@@ -74,7 +77,7 @@ export async function recordReading(
   // 给了标题却对不上时，序号来自旧目录，只当作大概位置，不判读完：读完不会自动撤销。
   const matched = !!sameTitle || (!!reported && (!title || reported.title === title));
   const atEnd = matched && chapter.order >= last.order;
-  const finished = atEnd && book.serialStatus !== "ongoing";
+  const finished = atEnd && isFinishedAtEnd(book);
 
   const now = new Date();
   // 阅读记录只记真正翻开的章：序号和标题都对不上时，不知道翻开的是哪一章。
@@ -139,14 +142,34 @@ export function createReadingRoutes() {
   const app = new Hono<Env>();
 
   // 所有者手动标记。标为未读就是删掉记录，下次上报时按打开的章节重新记录。
+  // reading：设到选中的章节，order 是它在 versionId 这个版本中的序号；读到哪一章算读完，规则与上报相同。
   app.put("/books/:bookId/reading", async (c) => {
     const { db } = c.get("deps");
     const bookId = c.req.param("bookId");
-    const body = (await c.req.json().catch(() => null)) as { status?: unknown } | null;
-    if (body?.status !== "finished" && body?.status !== "unread") return c.json({ error: "invalid_body" }, 400);
-    const book = await db.select({ versionId: books.currentVersionId }).from(books).where(eq(books.id, bookId)).get();
+    const body = (await c.req.json().catch(() => null)) as { status?: unknown; versionId?: unknown; order?: unknown } | null;
+    if (body?.status !== "finished" && body?.status !== "unread" && body?.status !== "reading") return c.json({ error: "invalid_body" }, 400);
+    const book = await db.select({ versionId: books.currentVersionId, serialStatus: books.serialStatus }).from(books).where(eq(books.id, bookId)).get();
     const last = book && (await lastBodyChapter(db, book.versionId));
     if (!book || !last) return c.json({ error: "not_found" }, 404);
+    if (body.status === "reading") {
+      const { versionId, order } = body;
+      if (typeof versionId !== "string" || !Number.isInteger(order)) return c.json({ error: "invalid_body" }, 400);
+      // 页面打开后换过版本：序号对应的是另一份目录。
+      if (versionId !== book.versionId) throw new StateChangedError();
+      const chapter = await db
+        .select({ ord: chapters.ord, title: chapters.title })
+        .from(chapters)
+        .where(and(eq(chapters.versionId, versionId), eq(chapters.ord, order as number)))
+        .get();
+      if (!chapter) return c.json({ error: "invalid_body" }, 400);
+      const status = chapter.ord >= last.order && isFinishedAtEnd(book) ? "finished" : "reading";
+      // 时间改为现在：客户端看到服务端的位置比本机新，才会从这一章打开（ADR 0015）。没有真的翻开，不写阅读记录。
+      const row = { status, ...chapter, readAt: new Date() } as const;
+      await guardedBatch(c.get("deps"), isCurrentVersion(bookId, versionId), [
+        db.insert(readingProgress).values({ bookId, ...row }).onConflictDoUpdate({ target: readingProgress.bookId, set: row }),
+      ]);
+      return c.json({ ok: true });
+    }
     if (body.status === "unread") {
       await db.delete(readingProgress).where(eq(readingProgress.bookId, bookId));
     } else {

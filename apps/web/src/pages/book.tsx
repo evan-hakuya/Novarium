@@ -189,7 +189,7 @@ function BookDetail({ bookId, data }: { bookId: string; data: BookDetailData }) 
           </>
         }
       />
-      {can("owner") && <ReadingCard bookId={bookId} reading={data.reading} count={chapters.length} />}
+      {can("owner") && <ReadingCard bookId={bookId} versionId={version.id} reading={data.reading} chapters={chapters} />}
       <NumberNotice
         canEdit={can("edit")}
         bookId={bookId}
