@@ -1,12 +1,13 @@
-import { useEffect, useMemo, useState } from "react";
-import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
+import { useEffect, useMemo, useRef, useState, type MouseEvent } from "react";
+import { useIsMutating, useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { Link, useNavigate, useSearch } from "@tanstack/react-router";
-import { Check, ChevronDown, Info, ListChecks, Trash2, TriangleAlert, Undo2, X } from "lucide-react";
+import { Check, ChevronDown, Info, LayoutGrid, List, ListChecks, Trash2, TriangleAlert, Undo2, X } from "lucide-react";
 import { ApiError, batchBooks, booksQueryKey, describeError, fetchBooks, formatBytes, type BookSummary } from "@/api/books";
 import { formatDate } from "@/api/scrape";
 import { fetchTrash, trashQueryKey } from "@/api/trash";
 import { BookCover } from "@/components/book-metadata";
-import { LibraryBatchBar, SelectableRow } from "@/components/library-batch";
+import { batchMutationKey, LibraryBatchBar, SelectableRow } from "@/components/library-batch";
+import { ShelfBook } from "@/components/library-shelf";
 import { Notice } from "@/components/notice";
 import { LibraryReading } from "@/components/reading-progress";
 import { Badge } from "@/components/ui/badge";
@@ -15,6 +16,7 @@ import { Card, CardDescription, CardHeader, CardTitle } from "@/components/ui/ca
 import { Input } from "@/components/ui/input";
 import { Segmented } from "@/components/ui/segmented";
 import { clearJustDeleted, peekJustDeleted } from "@/lib/trash";
+import { useMarquee } from "@/lib/use-marquee";
 import { cn } from "@/lib/utils";
 import {
   filterBooks,
@@ -41,6 +43,13 @@ const savedSort = (): LibrarySort => {
   const v = sessionStorage.getItem(SORT_KEY);
   return LIBRARY_SORTS.some((s) => s.value === v) ? (v as LibrarySort) : "updated";
 };
+/** 书架或列表；记在这个浏览器里，默认书架。 */
+type LibraryView = "shelf" | "list";
+const VIEW_KEY = "novarium.library.view";
+const VIEWS = [
+  { value: "shelf", label: <><LayoutGrid aria-hidden /><span className="sr-only">书架</span></> },
+  { value: "list", label: <><List aria-hidden /><span className="sr-only">列表</span></> },
+] as const;
 /** 标签组默认只列书数最多的这么多个，其余收进「更多」。 */
 const TAG_LIMIT = 12;
 
@@ -83,12 +92,24 @@ export function BooksPage() {
   const [allTags, setAllTags] = useState(false);
   /** 选择模式里勾选的书；null 表示不在选择模式。 */
   const [selected, setSelected] = useState<ReadonlySet<string> | null>(null);
-  const toggleSelected = (id: string) =>
-    setSelected((prev) => {
-      const next = new Set(prev);
-      if (!next.delete(id)) next.add(id);
-      return next;
-    });
+  /** 点空白或按 Esc 清掉的勾选；再勾选别的书之前可以恢复。 */
+  const [cleared, setCleared] = useState<ReadonlySet<string> | null>(null);
+  /** 上次单独点的书，和那次是勾选还是取消：按住 Shift 再点一本时，两本之间的一起处理。 */
+  const anchor = useRef<{ id: string; on: boolean } | null>(null);
+  const isBatching = useIsMutating({ mutationKey: batchMutationKey }) > 0;
+  const select = (next: ReadonlySet<string> | null) => {
+    setSelected(next);
+    if (!next || next.size > 0) setCleared(null);
+  };
+  const toggleSelected = (id: string) => {
+    const next = new Set(selected);
+    const on = !next.delete(id);
+    if (on) next.add(id);
+    anchor.current = { id, on };
+    select(next);
+  };
+  const [view, setView] = useState<LibraryView>(() => (localStorage.getItem(VIEW_KEY) === "list" ? "list" : "shelf"));
+  useEffect(() => localStorage.setItem(VIEW_KEY, view), [view]);
   useEffect(() => sessionStorage.setItem(QUERY_KEY, query), [query]);
   useEffect(() => sessionStorage.setItem(FILTERS_KEY, JSON.stringify(filters)), [filters]);
   const options = useMemo(() => filterOptions(books.data ?? []), [books.data]);
@@ -105,10 +126,69 @@ export function BooksPage() {
     setSort(value);
     sessionStorage.setItem(SORT_KEY, value);
   };
+  const selectedShown = shown.filter((b) => selected?.has(b.id)).map((b) => b.id);
+  /** 清空看得到的勾选；搜索或筛选后看不到的书不动。 */
+  const clearSelected = () => {
+    if (!selected || selectedShown.length === 0) return;
+    setCleared(new Set(selectedShown));
+    setSelected(new Set([...selected].filter((id) => !selectedShown.includes(id))));
+    anchor.current = null;
+  };
+  /** Shift 点选：从上次点的书到这一本，跟着上次那本勾选或取消。 */
+  const selectRange = (e: MouseEvent, id: string) => {
+    if (!e.shiftKey || !selected || !anchor.current) return;
+    const [from, to] = [anchor.current.id, id].map((v) => shown.findIndex((b) => b.id === v)) as [number, number];
+    if (from < 0) return;
+    e.preventDefault();
+    e.stopPropagation();
+    const range = shown.slice(Math.min(from, to), Math.max(from, to) + 1).map((b) => b.id);
+    select(new Set(anchor.current.on ? [...selected, ...range] : [...selected].filter((v) => !range.includes(v))));
+  };
+  const listRef = useRef<HTMLUListElement>(null);
+  const selectButton = useRef<HTMLButtonElement>(null);
+  const marquee = useMarquee(listRef, selected, {
+    onSelect: setSelected,
+    onDone: (next) => shown.some((b) => next.has(b.id)) && setCleared(null),
+    onBlank: clearSelected,
+  });
+  useEffect(() => {
+    if (!selected) return;
+    const onKeyDown = (e: KeyboardEvent) => {
+      const target = e.target as Element;
+      if (e.defaultPrevented || document.querySelector("[role=dialog]") || target.closest("input, select, textarea")) return;
+      if (e.key === "Escape") {
+        if (selectedShown.length > 0) return clearSelected();
+        if (isBatching) return;
+        // 勾选框和操作栏会随选择模式消失，焦点移到「选择」。
+        if (listRef.current?.contains(target) || target.closest("[aria-label=批量操作]")) selectButton.current?.focus({ preventScroll: true });
+        select(null);
+      } else if (e.key.toLowerCase() === "a" && (e.metaKey || e.ctrlKey) && !e.shiftKey && !e.altKey) {
+        e.preventDefault();
+        select(new Set([...selected, ...shown.map((b) => b.id)]));
+      }
+    };
+    addEventListener("keydown", onKeyDown);
+    return () => removeEventListener("keydown", onKeyDown);
+  });
+  // 用封面上的勾选框进入选择模式后，那个框换成了选择模式的框，焦点跟过去。
+  const isSelecting = selected !== null;
+  useEffect(() => {
+    if (isSelecting && document.activeElement === document.body && anchor.current) {
+      listRef.current?.querySelector<HTMLElement>(`[data-book="${anchor.current.id}"] [role=checkbox]`)?.focus({ preventScroll: true });
+    }
+    if (!isSelecting) anchor.current = null;
+  }, [isSelecting]);
+  const bookProps = (id: string) => ({
+    "data-book": id,
+    // 按住 Shift 点时不选中文字。
+    onMouseDown: (e: MouseEvent) => e.shiftKey && selected && e.preventDefault(),
+    onClickCapture: (e: MouseEvent) => selectRange(e, id),
+  });
   const selectedGroups = FILTER_GROUPS.filter(({ key }) => filters[key]?.length);
 
   return (
     <div className="flex flex-col gap-4">
+      {marquee}
       <div className="flex items-center justify-between gap-3">
         <h1 className="font-heading text-3xl font-semibold tracking-tight">书库</h1>
         <div className="flex items-center gap-2">
@@ -161,7 +241,7 @@ export function BooksPage() {
       )}
       {/* 选择模式里移走了全部的书时，仍要能点「完成」。 */}
       {(!!books.data?.length || selected) && (
-        <div className="flex flex-wrap items-center gap-x-3 gap-y-2">
+        <div className="flex flex-wrap items-center gap-x-2 gap-y-2 sm:gap-x-3">
           <Input
             type="search"
             aria-label="搜索书库"
@@ -186,7 +266,7 @@ export function BooksPage() {
               <ChevronDown className={cn("transition-transform", filtersOpen && "rotate-180")} aria-hidden />
             </Button>
           )}
-          <Button size="sm" variant="outline" className="pointer-coarse:h-11" onClick={() => setSelected(selected ? null : new Set())}>
+          <Button ref={selectButton} size="sm" variant="outline" disabled={isBatching} className="pointer-coarse:h-11" onClick={() => select(selected ? null : new Set())}>
             <ListChecks aria-hidden />
             {selected ? "完成" : "选择"}
           </Button>
@@ -196,20 +276,19 @@ export function BooksPage() {
             <Segmented options={LIBRARY_SORTS} value={sort} onChange={chooseSort} />
           </div>
           {/* 手机上排序收成下拉，和「筛选」同一行。 */}
-          <label className="ml-auto flex items-center gap-2 text-sm text-muted-foreground sm:hidden">
-            排序
-            <select
-              value={sort}
-              onChange={(e) => chooseSort(e.target.value as LibrarySort)}
-              className="h-8 rounded-lg border bg-transparent px-2 text-sm text-foreground pointer-coarse:h-11 dark:bg-input/30"
-            >
-              {LIBRARY_SORTS.map((s) => (
-                <option key={s.value} value={s.value}>
-                  {s.label}
-                </option>
-              ))}
-            </select>
-          </label>
+          <select
+            aria-label="排序"
+            value={sort}
+            onChange={(e) => chooseSort(e.target.value as LibrarySort)}
+            className="ml-auto h-8 rounded-lg border bg-transparent px-2 text-sm pointer-coarse:h-11 sm:hidden dark:bg-input/30"
+          >
+            {LIBRARY_SORTS.map((s) => (
+              <option key={s.value} value={s.value}>
+                {s.label}
+              </option>
+            ))}
+          </select>
+          <Segmented label="显示方式" options={VIEWS} value={view} onChange={setView} />
         </div>
       )}
       {!!books.data?.length && (activeFilters > 0 || query.trim()) && (
@@ -297,8 +376,17 @@ export function BooksPage() {
           )}
         </p>
       )}
-      {shown.length > 0 && (
-        <ul className="flex flex-col divide-y rounded-xl border">
+      {shown.length > 0 && view === "shelf" && (
+        <ul ref={listRef} className="grid grid-cols-3 items-start gap-x-3 gap-y-5 sm:grid-cols-[repeat(auto-fill,minmax(8.5rem,1fr))] sm:gap-x-5 sm:gap-y-7">
+          {shown.map((book) => (
+            <li key={book.id} {...bookProps(book.id)}>
+              <ShelfBook book={book} checked={selected?.has(book.id)} onToggle={() => toggleSelected(book.id)} />
+            </li>
+          ))}
+        </ul>
+      )}
+      {shown.length > 0 && view === "list" && (
+        <ul ref={listRef} className="flex flex-col divide-y rounded-xl border">
           {shown.map((book) => {
             const content = (
               <>
@@ -324,7 +412,7 @@ export function BooksPage() {
               </>
             );
             return (
-              <li key={book.id}>
+              <li key={book.id} {...bookProps(book.id)}>
                 {selected ? (
                   <SelectableRow title={book.title} checked={selected.has(book.id)} onToggle={() => toggleSelected(book.id)}>
                     {content}
@@ -344,7 +432,9 @@ export function BooksPage() {
           books={books.data ?? []}
           shown={shown}
           selected={selected}
-          onSelect={setSelected}
+          onSelect={select}
+          cleared={cleared}
+          onRestore={() => cleared && selected && select(new Set([...selected, ...shown.filter((b) => cleared.has(b.id)).map((b) => b.id)]))}
           trashed={deleted}
           onTrashed={(ids, text) => setDeleted({ ids, text })}
           onStart={undo.reset}
