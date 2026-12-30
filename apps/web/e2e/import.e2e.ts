@@ -1510,7 +1510,13 @@ test("admin UI polish: 24h dates, collapsed details, unified settings save, and 
   await expect(editBtn).toBeVisible();
   await expect(editBtn.locator("..").getByRole("link", { name: "重新整理", exact: true })).toBeVisible();
 
-  // 筛选面板的「有异常」隐藏正常的书，「正常」保留它。
+  // 筛选面板的「有异常」隐藏正常的书，「正常」保留它。书库里要有一本有异常（缺第 2 章）的书，才有这个选项。
+  const { options } = await (await page.request.get("/api/admin/settings/process-options")).json();
+  const [gapId, gapVersion] = [crypto.randomUUID(), crypto.randomUUID()];
+  await page.request.put(`/api/admin/books/${gapId}/original`, { data: Buffer.from("原稿") });
+  await page.request.put(`/api/admin/books/${gapId}/versions/${gapVersion}/text`, { data: Buffer.from("正文一。正文三。") });
+  const chapters = [1, 3].map((number, order) => ({ order, title: `第${number}章`, number, byteOffset: order * 12, byteLength: 12 }));
+  expect((await page.request.post("/api/admin/books", { data: { id: gapId, versionId: gapVersion, title: "筛选缺章测试", originalName: "a.txt", options, chapters } })).status()).toBe(201);
   await page.goto("/");
   await page.getByRole("button", { name: /^筛选/ }).click();
   const issuesToggle = page.getByRole("group", { name: "整理" }).getByRole("button", { name: /^有异常/ });
@@ -1518,6 +1524,7 @@ test("admin UI polish: 24h dates, collapsed details, unified settings save, and 
   await issuesToggle.click();
   await expect(issuesToggle).toHaveAttribute("aria-pressed", "true");
   await expect(page.getByRole("button", { name: "筛选（1）" })).toBeVisible();
+  await expect(page.getByRole("link", { name: "筛选缺章测试" })).toBeVisible();
   await expect(page.getByRole("link", { name: "请假条提示测试" })).toHaveCount(0);
   await issuesToggle.click();
   await expect(page.getByRole("link", { name: "请假条提示测试" })).toBeVisible();
@@ -1525,6 +1532,7 @@ test("admin UI polish: 24h dates, collapsed details, unified settings save, and 
   await cleanToggle.click();
   await expect(cleanToggle).toHaveAttribute("aria-pressed", "true");
   await expect(page.getByRole("link", { name: "请假条提示测试" })).toBeVisible();
+  await expect(page.getByRole("link", { name: "筛选缺章测试" })).toHaveCount(0);
   await cleanToggle.click();
 });
 
@@ -2847,7 +2855,8 @@ test("acts on several books at once from the library (#416)", async ({ page }) =
   await login(page);
   const ids: Record<string, string> = {};
   const { options } = await (await page.request.get("/api/admin/settings/process-options")).json();
-  for (const title of ["批量测试甲", "批量测试乙", "批量测试丙"]) {
+  // 「留在书库」不参与操作：书库空了就没有「选择」按钮，移走全部测试书后还要用它。
+  for (const title of ["批量测试甲", "批量测试乙", "批量测试丙", "留在书库"]) {
     const [id, versionId] = [crypto.randomUUID(), crypto.randomUUID()];
     await page.request.put(`/api/admin/books/${id}/original`, { data: Buffer.from(title) });
     await page.request.put(`/api/admin/books/${id}/versions/${versionId}/text`, { data: Buffer.from("正文一。") });
@@ -2981,7 +2990,7 @@ test("acts on several books at once from the library (#416)", async ({ page }) =
   await expect(bar).toHaveCount(0);
   await page.getByRole("link", { name: /批量测试甲/ }).click();
   await expect(page).toHaveURL(new RegExp(ids["批量测试甲"]!));
-  for (const title of ["批量测试甲", "批量测试乙"]) await page.request.delete(`/api/admin/books/${ids[title]}`);
+  for (const title of ["批量测试甲", "批量测试乙", "留在书库"]) await page.request.delete(`/api/admin/books/${ids[title]}`);
   for (const id of Object.values(ids)) await page.request.delete(`/api/admin/trash/${id}`);
 });
 

@@ -7,9 +7,11 @@ GitHub enforces this. A ruleset on `main` requires a PR and requires the `check`
 ## Steps
 
 1. **Branch.** `git switch main && git pull`, then `git switch -c codex/<issue>-<slug>` (no issue: `codex/<slug>`). A visible UI change needs the owner's OK on a design preview first (`ui-preview.md`).
-2. **Build.** Write tests with the code. Keep throwaway files (logs, one-off screenshots, trash) in `/tmp/novarium-tickets/`, which a reboot empties. Keep grilling records and design previews in the git-ignored `.scratch/`; they may name books, so never commit these files, and remove book titles from anything you copy into an issue, PR, ADR or the glossary (screenshots included). Done when `pnpm typecheck` and `pnpm test` pass locally.
+2. **Build.** Write tests with the code. Keep throwaway files (logs, one-off screenshots, trash) in `/tmp/novarium-tickets/`, which a reboot empties. Keep grilling records and design previews in the git-ignored `.scratch/`; they may name books, so never commit these files, and remove book titles from anything you copy into an issue, PR, ADR or the glossary (screenshots included). Done when the local checks for the size of the change pass; CI runs the full set on every PR:
+   - Copy, order or style only: `pnpm typecheck`.
+   - Logic: also `pnpm test` and the e2e tests of the touched area, `pnpm --filter @novarium/web e2e -g "<title or #issue>"`.
 3. **Verify behaviour.** Done when the evidence for every acceptance criterion is in hand.
-   - **E2E first.** Repeatable owner UI checks go in `apps/web/e2e/*.e2e.ts` (Playwright). Extend the existing spec when a change touches import or preview. `pnpm --filter @novarium/web e2e` builds the web app and starts its own server on port 8788 with a fresh data directory; CI runs it as the `e2e` job.
+   - **E2E first.** Repeatable owner UI checks go in `apps/web/e2e/*.e2e.ts` (Playwright). Extend the existing spec when a change touches import or preview. `pnpm --filter @novarium/web e2e` builds the web app and starts its own server on port 8788 with a fresh data directory; CI splits it into three shards on PRs, and the `e2e` job passes only when all three do; `main` does not rerun it. All tests share one server and library, so every test creates the data it needs and passes when run alone.
    - **Local server.** `pnpm --filter @novarium/server dev:bg` builds the web app, replaces any running local server, listens on `0.0.0.0:8787`, and returns once `/api/health` is up. Logs go to `/tmp/novarium-tickets/wrangler.log`. Rerun it after a crash or a frontend change; stop it with `dev:stop`.
    - **Browser tool.** For one-off checks, keep one `cua_repl` session for the whole task: its first call and every reset print about 50 KB of documentation. Open one tab, reuse it with `cua.getTab`, and take a screenshot only when the evidence needs one.
    - **Book sources.** Use the local reader (see `book-source-debugging.md`).
@@ -22,7 +24,7 @@ GitHub enforces this. A ruleset on `main` requires a PR and requires the `check`
 10. **Deploy.** `pnpm deploy:cf` (deploys the Worker, then applies D1 migrations). Check production: `/api/health` and the changed endpoints or pages.
 11. **Confirm.** `gh api 'repos/evan-hakuya/Novarium/commits?per_page=1' -q '.[0].commit.verification.verified'` prints `true`.
 
-When every acceptance criterion is met, `scripts/finish-pr.sh <issue> <pr>` runs steps 6 and 9–11 in one go (waits until `check`, `e2e` and `title` pass, usually about two minutes, and stops on a failure; then merges, then ticks every `- [ ]` in the issue body, deploys, prints health and verified; with `NOVARIUM_SAMPLES` set it also runs the sample eval). Tick by hand when some criterion is unmet.
+When every acceptance criterion is met, `scripts/finish-pr.sh <issue> <pr>` runs steps 6 and 9–11 in one go (waits until `check`, `e2e` and `title` pass, usually under two minutes, and stops on a failure; then merges, then ticks every `- [ ]` in the issue body, deploys, prints health and verified; with `NOVARIUM_SAMPLES` set it also runs the sample eval). Tick by hand when some criterion is unmet.
 
 ## Production data
 
