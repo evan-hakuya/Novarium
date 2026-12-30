@@ -9,7 +9,7 @@ import { Input } from "@/components/ui/input";
 import { cn } from "@/lib/utils";
 
 /** 进度条。旁边已有「第 N / M 章」，读屏不重复读。 */
-function Bar({ reading, count }: { reading: Reading; count: number }) {
+export function Bar({ reading, count }: { reading: Reading; count: number }) {
   return (
     <span aria-hidden className="block h-1 overflow-hidden rounded-full bg-muted">
       <span className="block h-full rounded-full bg-primary" style={{ width: `${Math.max(1, ((reading.order + 1) / count) * 100)}%` }} />

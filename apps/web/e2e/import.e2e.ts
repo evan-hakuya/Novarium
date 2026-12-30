@@ -160,6 +160,7 @@ test("imports a large manuscript", async ({ page }) => {
 
   // 书库列表显示整理健康度：缺号只供参考。
   await page.goto("/");
+  await page.getByRole("button", { name: "列表", exact: true }).click();
   const card = page.getByRole("listitem").filter({ hasText: "E2E 测试书" });
   await expect(card).toContainText("供参考：1 处缺号");
   await expect(card).not.toContainText("整理正常");
@@ -656,6 +657,7 @@ test("the book page lists empty chapters; title-only author notices are not empt
   await expect(page.locator("ol button").filter({ hasText: "第2章 乙" })).toContainText("供参考");
 
   await page.goto("/");
+  await page.getByRole("button", { name: "列表", exact: true }).click();
   await expect(page.getByRole("listitem").filter({ hasText: "空章节测试" })).toContainText("供参考：1 个空章节");
 });
 
@@ -2985,6 +2987,148 @@ test("acts on several books at once from the library (#416)", async ({ page }) =
   for (const id of Object.values(ids)) await page.request.delete(`/api/admin/trash/${id}`);
 });
 
+test("the shelf selects books by dragging, ranges and keys (#463)", async ({ page }) => {
+  await login(page);
+  const { options } = await (await page.request.get("/api/admin/settings/process-options")).json();
+  const long = "书架测试：关于我在异世界图书馆当了三百年管理员之后终于发现所有藏书其实都是同一个人写的这件事";
+  const ids: string[] = [];
+  // 最近更新的在前：书 0 最后导入。
+  for (let i = 13; i >= 0; i--) {
+    const [id, versionId] = [crypto.randomUUID(), crypto.randomUUID()];
+    await page.request.put(`/api/admin/books/${id}/original`, { data: Buffer.from("原稿") });
+    await page.request.put(`/api/admin/books/${id}/versions/${versionId}/text`, { data: Buffer.from("正文一。正文二。") });
+    const chapters = [0, 1].map((order) => ({ order, title: `第${order + 1}章`, number: order + 1, byteOffset: order * 12, byteLength: 12 }));
+    const title = i === 0 ? long : `书架测试${i}`;
+    expect((await page.request.post("/api/admin/books", { data: { id, versionId, title, originalName: "a.txt", options, chapters } })).status()).toBe(201);
+    ids.unshift(id);
+    if (i === 1) await page.request.put(`/api/admin/books/${id}/reading`, { data: { status: "reading", versionId, order: 0 } });
+  }
+  await page.setViewportSize({ width: 1100, height: 700 });
+  await page.goto("/");
+  await page.getByLabel("搜索书库").fill("书架测试");
+  const books = page.locator("[data-book]");
+  await expect(books).toHaveCount(14);
+  const bar = page.getByRole("region", { name: "批量操作" });
+  const count = bar.locator("[aria-live=polite]");
+  const mouse = page.mouse;
+  // 拖动开始后布局不变（操作栏吸底），坐标只算一次。
+  const box = async (i: number) => (await books.nth(i).boundingBox())!;
+  const [b0, b1, b2, b5] = [await box(0), await box(1), await box(2), await box(5)];
+  const left = { x: b0.x - 12, y: b0.y + 20 };
+  const mid = (b: typeof b0) => ({ x: b.x + b.width / 2, y: b.y + 80 });
+  const drag = async (from: { x: number; y: number }, to: { x: number; y: number }, release = true) => {
+    await mouse.move(from.x, from.y);
+    await mouse.down();
+    await mouse.move(to.x, to.y, { steps: 5 });
+    if (release) await mouse.up();
+  };
+  const gap = { x: b1.x - 8, y: b1.y + 80 };
+
+  await test.step("cards show progress and the full title only when it is cut", async () => {
+    await expect(page.getByRole("link", { name: "书架测试1，佚名，在读，第 1 / 2 章" })).toBeVisible();
+    await mouse.move(mid(b1).x, mid(b1).y);
+    await page.waitForTimeout(500);
+    await expect(page.getByRole("tooltip")).toHaveCount(0);
+    await mouse.move(mid(b0).x, mid(b0).y);
+    await expect(page.getByRole("tooltip")).toHaveText(long);
+  });
+
+  await test.step("dragging from blank space selects, again unselects, a mixed box selects all", async () => {
+    await drag(mid(b1), mid(b2));
+    await expect(bar).toHaveCount(0);
+    await drag(left, mid(b1));
+    await expect(count).toHaveText("已选 2 本");
+    await drag(left, mid(b1));
+    await expect(count).toHaveText("点书来选择");
+    await drag(left, mid(b1));
+    await drag(left, mid(b2), false);
+    await expect(count).toHaveText("已选 3 本");
+    await mouse.move(mid(b1).x, mid(b1).y, { steps: 3 });
+    await expect(count).toHaveText("点书来选择");
+    await mouse.move(mid(b2).x, mid(b2).y, { steps: 3 });
+    await mouse.up();
+    await expect(count).toHaveText("已选 3 本");
+    await expect(page.locator("[data-marquee]")).toHaveCount(0);
+  });
+
+  await test.step("blank space clears and can be undone; Esc clears, then exits", async () => {
+    await mouse.click(gap.x, gap.y);
+    await expect(count).toHaveText("点书来选择");
+    await bar.getByRole("button", { name: "恢复刚才的 3 本" }).click();
+    await expect(count).toHaveText("已选 3 本");
+    // 拖动中按 Esc 只作废这次，在同一本书上松手也不误点。
+    await drag(mid(b5), { x: mid(b5).x + 20, y: mid(b5).y + 20 }, false);
+    await expect(count).toHaveText("已选 4 本");
+    await page.keyboard.press("Escape");
+    await expect(count).toHaveText("已选 3 本");
+    await mouse.up();
+    await expect(count).toHaveText("已选 3 本");
+    // 对话框的遮罩和输入框里的 Esc 都不影响勾选。
+    await bar.getByRole("button", { name: "移到回收站" }).click();
+    await expect(page.getByRole("dialog")).toBeVisible();
+    // Radix 在打开后的下一个任务里才开始监听外面的点击。
+    await page.waitForTimeout(50);
+    await mouse.click(5, 400);
+    await expect(page.getByRole("dialog")).toHaveCount(0);
+    await page.getByLabel("搜索书库").press("End");
+    await expect(count).toHaveText("已选 3 本");
+    await bar.focus();
+    await page.keyboard.press("Escape");
+    await expect(count).toHaveText("点书来选择");
+    await page.keyboard.press("Escape");
+    await expect(bar).toHaveCount(0);
+  });
+
+  await test.step("the checkbox on a cover starts selecting; Shift picks a range; the shortcut picks all", async () => {
+    await books.nth(1).hover();
+    await page.getByRole("checkbox", { name: "选择《书架测试1》" }).click();
+    await expect(count).toHaveText("已选 1 本");
+    await expect(page.getByRole("checkbox", { name: "选择《书架测试1》" })).toBeFocused();
+    await books.nth(4).getByText("书架测试4").last().click({ modifiers: ["Shift"] });
+    await expect(count).toHaveText("已选 4 本");
+    await page.keyboard.press("ControlOrMeta+a");
+    await expect(count).toHaveText("已选 14 本");
+    // 清空只管看得到的书。
+    await page.getByLabel("搜索书库").fill("书架测试1");
+    await expect(count).toHaveText("已选 5 本");
+    await bar.focus();
+    await page.keyboard.press("Escape");
+    await expect(bar.getByRole("button", { name: "恢复刚才的 5 本" })).toBeVisible();
+    await page.getByLabel("搜索书库").fill("书架测试");
+    await expect(count).toHaveText("已选 9 本");
+    await page.getByRole("button", { name: "完成", exact: true }).click();
+  });
+
+  await test.step("scrolls near the edge while dragging", async () => {
+    await page.setViewportSize({ width: 1100, height: 420 });
+    await drag(left, { x: b5.x + 40, y: 410 }, false);
+    await expect(count).toHaveText("已选 14 本");
+    await mouse.up();
+    expect(await page.evaluate(() => document.documentElement.scrollWidth - innerWidth)).toBe(0);
+  });
+
+  await test.step("the list works the same way, and the choice is remembered", async () => {
+    await page.setViewportSize({ width: 1100, height: 700 });
+    await page.evaluate(() => scrollTo(0, 0));
+    await page.getByRole("button", { name: "列表", exact: true }).click();
+    await expect(count).toHaveText("已选 14 本");
+    await page.getByRole("button", { name: "完成", exact: true }).click();
+    await page.reload();
+    await expect(page.getByRole("button", { name: "列表", exact: true })).toHaveAttribute("aria-pressed", "true");
+    const row = await box(1);
+    await drag({ x: row.x - 12, y: row.y + 5 }, { x: row.x + 40, y: row.y + row.height + 10 });
+    await expect(count).toHaveText("已选 2 本");
+    await page.getByRole("button", { name: "书架", exact: true }).click();
+    await page.setViewportSize({ width: 390, height: 844 });
+    expect(await page.evaluate(() => document.documentElement.scrollWidth - innerWidth)).toBe(0);
+  });
+
+  for (const id of ids) {
+    await page.request.delete(`/api/admin/books/${id}`);
+    await page.request.delete(`/api/admin/trash/${id}`);
+  }
+});
+
 test("backs up books to a zip, resumes after a failure, and restores deleted books (#396)", async ({ page }, info) => {
   await login(page);
   const png = Buffer.from("iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNk+M9QDwADhgGAWjR9awAAAABJRU5ErkJggg==", "base64");
@@ -3210,6 +3354,7 @@ test("reading progress reported by a client shows in the library and on the book
   expect((await report(1)).status()).toBe(200);
 
   await page.goto("/");
+  await page.getByRole("button", { name: "列表", exact: true }).click();
   await page.getByRole("searchbox", { name: "搜索书库" }).fill("进度测试");
   const row = page.getByRole("listitem").filter({ hasText: "进度测试1" });
   const progress = row.getByText("在读 · 第 2 / 4 章").filter({ visible: true });

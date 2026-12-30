@@ -40,6 +40,8 @@ export function LibraryBatchBar({
   onUndo,
   undoing,
   undoError,
+  cleared,
+  onRestore,
 }: {
   books: readonly BookSummary[];
   shown: readonly BookSummary[];
@@ -53,6 +55,9 @@ export function LibraryBatchBar({
   onUndo: (onDone: (count: number) => void) => void;
   undoing: boolean;
   undoError: string | null;
+  /** 刚点空白或按 Esc 清掉的勾选，可以恢复。 */
+  cleared: ReadonlySet<string> | null;
+  onRestore: () => void;
 }) {
   const queryClient = useQueryClient();
   const bar = useRef<HTMLElement>(null);
@@ -69,6 +74,7 @@ export function LibraryBatchBar({
   const [tagHint, setTagHint] = useState(false);
   const current = shown.filter((b) => selected.has(b.id));
   const n = current.length;
+  const restorable = n > 0 || !cleared ? 0 : shown.filter((b) => cleared.has(b.id)).length;
   const targets = dialog?.books ?? current;
   const count = targets.length;
   const withProgress = targets.filter((b) => b.reading);
@@ -179,6 +185,12 @@ export function LibraryBatchBar({
           <span aria-live="polite" className="font-medium tabular-nums">
             {run.isPending ? "处理中…" : n > 0 ? `已选 ${n} 本` : "点书来选择"}
           </span>
+          {restorable > 0 && (
+            <Button size="sm" variant="outline" className="pointer-coarse:h-11" disabled={busy} onClick={onRestore}>
+              <Undo2 aria-hidden />
+              恢复刚才的 {restorable} 本
+            </Button>
+          )}
           {shown.length > 0 && (
             <Button
               size="sm"
