@@ -38,14 +38,14 @@ jobs:
       - run: pnpm build
       - run: pnpm test
 
-  # 分成 3 组同时跑，每组有自己的服务和数据目录。main 上的内容在 PR 里刚跑过，不再重跑。
+  # 分成 4 组同时跑，每组有自己的服务和数据目录。main 不再重跑：PR 里刚跑过；PR 落后于 main 时合并出的组合没跑过，由下一个 PR 发现。
   e2e-shard:
     if: github.event_name == 'pull_request'
     strategy:
       fail-fast: false
       matrix:
-        shard: [1, 2, 3]
-    name: e2e ${{ matrix.shard }}/3
+        shard: [1, 2, 3, 4]
+    name: e2e ${{ matrix.shard }}/4
     runs-on: ubuntu-latest
     timeout-minutes: 15
     steps:
@@ -58,7 +58,7 @@ jobs:
       - run: pnpm install --frozen-lockfile
       # 只装 headless shell；runner 镜像自带 Chrome 所需的系统库，跳过 --with-deps 的 apt 安装（一次慢到 4 分半）。
       - run: pnpm --filter @novarium/web exec playwright install --only-shell chromium
-      - run: pnpm --filter @novarium/web e2e --shard=${{ matrix.shard }}/3
+      - run: pnpm --filter @novarium/web e2e --shard=${{ matrix.shard }}/4
       - uses: actions/upload-artifact@v7
         if: failure()
         with:
@@ -68,7 +68,7 @@ jobs:
             apps/web/test-results
           retention-days: 7
 
-  # main 的合并检查只认 e2e 这个名字：三组全部成功才通过；跳过的必需检查会被当成通过，所以要用 always()。
+  # main 的合并检查只认 e2e 这个名字：四组全部成功才通过；跳过的必需检查会被当成通过，所以要用 always()。
   e2e:
     if: always() && github.event_name == 'pull_request'
     needs: e2e-shard

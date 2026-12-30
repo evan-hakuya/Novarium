@@ -10,7 +10,7 @@ cd "$(git rev-parse --show-toplevel)"
 # gh 和 git push 偶尔 TLS 超时，重试几次。
 retry() { for _ in 1 2 3 4 5; do "$@" && return 0; sleep 3; done; return 1; }
 
-# 刚推送时 GitHub 还没建出检查，`gh pr checks` 会给出上一个提交的结果；所以按提交查，轮询到必需检查都出现并通过（通常不到 2 分钟）。
+# 刚推送时 GitHub 还没建出检查，`gh pr checks` 会给出上一个提交的结果；所以按提交查，轮询到必需检查都出现并通过（通常 2 分钟左右）。
 # 改 PR 标题会让同一提交再跑一次 title，同名检查只看最新一次。
 REQUIRED="check e2e title"
 wait_ci() {
