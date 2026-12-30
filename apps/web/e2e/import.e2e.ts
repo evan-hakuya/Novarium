@@ -3236,6 +3236,34 @@ test("reading progress reported by a client shows in the library and on the book
   await expect(card).toContainText("未读");
   await expect(card.getByRole("button", { name: "标为未读" })).toHaveCount(0);
 
+  await test.step("the position can be set to a chosen chapter (#461)", async () => {
+    const dialog = page.getByRole("dialog", { name: "读到哪一章" });
+    const open = card.getByRole("button", { name: "选择章节" });
+    const find = dialog.getByRole("searchbox", { name: "查找章节" });
+    await open.click();
+    await find.fill("没有这章");
+    await expect(dialog).toContainText("没有找到「没有这章」");
+    await find.fill("3");
+    await expect(dialog.getByRole("listitem")).toHaveCount(1);
+    expect(await page.evaluate(() => document.documentElement.scrollWidth - innerWidth)).toBe(0);
+    await dialog.getByRole("button", { name: "第3章 标题" }).press("Enter");
+    await expect(dialog).toHaveCount(0);
+    await expect(card).toContainText("在读 · 第 3 / 4 章");
+    await expect(open).toBeFocused();
+    await open.click();
+    await expect(dialog.getByRole("button", { name: /第3章/ })).toHaveAttribute("aria-current", "true");
+    await dialog.getByRole("button", { name: "第4章 标题" }).click();
+    await expect(card).toContainText("读完");
+    // 期间重新整理过：不写入，在弹窗里说明。
+    await page.route("**/reading", (route) => route.fulfill({ status: 409, json: { error: "book_changed" } }), { times: 1 });
+    await open.click();
+    await dialog.getByRole("button", { name: "第1章 标题" }).click();
+    await expect(dialog.getByRole("alert")).toContainText("请刷新页面后再试");
+    await page.keyboard.press("Escape");
+    await card.getByRole("button", { name: "标为未读" }).click();
+    await expect(card).toContainText("未读");
+  });
+
   await test.step("the opened chapters show on the statistics page, also after marking unread (#418)", async () => {
     await report(3);
     await page.getByRole("link", { name: "统计", exact: true }).click();

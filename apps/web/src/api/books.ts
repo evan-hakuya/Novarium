@@ -189,12 +189,19 @@ export const updateBook = (id: string, metadata: BookMetadata) =>
     body: JSON.stringify(metadata),
   });
 
-/** 手动标为读完或未读。 */
-export const markReading = (id: string, status: "finished" | "unread") =>
+/** 设到某一章：order 是 versionId 这个版本中的序号，换过版本时返回 409。 */
+export interface ReadingSpot {
+  status: "reading";
+  versionId: string;
+  order: number;
+}
+
+/** 手动标为读完或未读，或设到某一章。 */
+export const markReading = (id: string, to: { status: "finished" | "unread" } | ReadingSpot) =>
   request<{ ok: true }>(`/api/admin/books/${id}/reading`, {
     method: "PUT",
     headers: { "content-type": "application/json" },
-    body: JSON.stringify({ status }),
+    body: JSON.stringify(to),
   });
 
 export const uploadCover = (id: string, file: File) =>

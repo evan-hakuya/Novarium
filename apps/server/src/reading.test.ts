@@ -117,6 +117,37 @@ describe("阅读进度", () => {
     expect((await admin(`/books/${crypto.randomUUID()}/reading`, "PUT", { status: "unread" })).status).toBe(404);
   });
 
+  it("手动设到某一章：时间改为现在，不写阅读记录；最后一个正文章节算读完，连载的除外", async () => {
+    const { versionId } = (await app.deps.db.select({ versionId: schema.books.currentVersionId }).from(schema.books).get())!;
+    const set = (order: unknown, version: unknown = versionId) => admin(`/books/${ID}/reading`, "PUT", { status: "reading", versionId: version, order });
+    expect((await set(2)).status).toBe(200);
+    expect(await reading()).toMatchObject({ status: "reading", order: 2, title: "第一章" });
+    expect(Date.now() - Date.parse((await reading())!.readAt!)).toBeLessThan(60_000);
+    await set(3);
+    expect(await reading()).toMatchObject({ status: "finished", order: 3 });
+    // 读完的书选前面的章，变回在读。
+    await set(1);
+    expect(await reading()).toMatchObject({ status: "reading", order: 1, title: "第二章" });
+    await app.deps.db.update(schema.books).set({ serialStatus: "ongoing" });
+    await set(4);
+    expect(await reading()).toMatchObject({ status: "reading", order: 4 });
+    expect(await app.deps.db.select().from(schema.readingLog)).toEqual([]);
+
+    for (const order of [5, -1, 1.5, "1", undefined]) expect((await set(order)).status).toBe(400);
+    expect((await set(1, null)).status).toBe(400);
+    await save(["前言", "第一章"]);
+    expect((await set(0)).status).toBe(409);
+    expect(await reading()).toMatchObject({ order: 1 });
+  });
+
+  it("手动设的位置，客户端打开旧位置时不覆盖，只提示", async () => {
+    await report({ order: 0, title: "第一章", first: true });
+    const { versionId } = (await app.deps.db.select({ versionId: schema.books.currentVersionId }).from(schema.books).get())!;
+    await admin(`/books/${ID}/reading`, "PUT", { status: "reading", versionId, order: 2 });
+    expect(await (await report({ order: 0, title: "第一章", resume: true })).json()).toMatchObject({ elsewhere: "第一章" });
+    expect(await reading()).toMatchObject({ order: 2 });
+  });
+
   it("重新整理与回退时按标题对应章节，找不到按比例估", async () => {
     await report({ order: 2, title: "第一章" });
     await save(["前言", "第一章", "第二章", "第二卷第一章", "第三章"]);
