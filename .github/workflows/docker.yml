@@ -17,6 +17,7 @@ on:
       - tsconfig.base.json
       - apps/**
       - packages/**
+      - "!**/*.md"
   pull_request:
     paths:
       - Dockerfile
@@ -30,6 +31,7 @@ on:
       - apps/server/**
       - apps/web/package.json
       - packages/**
+      - "!**/*.md"
 
 concurrency:
   group: docker-${{ github.ref }}
