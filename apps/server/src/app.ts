@@ -25,6 +25,7 @@ import { createMetadataRoutes } from "./metadata";
 import { createPeopleRoutes } from "./people";
 import { createReadingRoutes } from "./reading";
 import { createStatsRoutes } from "./stats";
+import { createGroupRoutes } from "./groups";
 import { createLibraryBatchRoutes } from "./library-batch";
 import { createNoteIconRoutes, NOTE_ICON_BASE } from "./notes";
 import { COVER_BASE, createCoverRoutes, createImageRoutes, createSourceRoutes, IMAGE_BASE, IMPORT_BASE, SOURCE_BASE } from "./source";
@@ -125,6 +126,7 @@ export function createApi(getDeps: (c: { env: unknown }) => AppDeps) {
   api.route("/admin", createReadingRoutes());
   api.route("/admin", createPeopleRoutes());
   api.route("/admin", createLibraryBatchRoutes());
+  api.route("/admin", createGroupRoutes());
   api.route("/admin", createStatsRoutes());
   api.route("/admin", createTokenRoutes());
   api.route("/admin", createSettingsRoutes());

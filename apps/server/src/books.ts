@@ -10,9 +10,10 @@ import {
 } from "@novarium/core/validate";
 import type { AppDeps } from "./app";
 import { assembleText, toDownloadText } from "./assemble-text";
-import { books, bookScrapeSources, bookTags, chapters, pendingUploads, readingLog, readingProgress, versions } from "./db/schema";
+import { bookGroups, books, bookScrapeSources, bookTags, chapters, pendingUploads, readingLog, readingProgress, versions } from "./db/schema";
 import { deleteStaleFiles, getTags, MAX_INTRO_LENGTH, staleFileEntries } from "./metadata";
 import { guardedBatch } from "./db/guarded-batch";
+import { getGroup } from "./groups";
 import { getPeople } from "./people";
 import { beforeMigration, moveReading, readingFields } from "./reading";
 import { blockedByTrash, dropOldest, getPrevious, isCurrentVersion, keepAsPrevious } from "./trash";
@@ -200,9 +201,10 @@ export function createBookRoutes() {
     }
     const readings = await db.select({ bookId: readingProgress.bookId, ...readingFields }).from(readingProgress).catch(beforeMigration);
     const readingOf = new Map(readings.map(({ bookId, ...reading }) => [bookId, reading]));
+    const groupOf = new Map((await db.select().from(bookGroups).catch(beforeMigration)).map((g) => [g.bookId, g.groupId]));
     // json_group_array 不保证顺序，在 JS 里排。
     return c.json({
-      books: rows.map(({ versionId, options, tags, ...book }) => ({ ...book, tags: (JSON.parse(tags) as string[]).sort(), reading: readingOf.get(book.id) ?? null })),
+      books: rows.map(({ versionId, options, tags, ...book }) => ({ ...book, tags: (JSON.parse(tags) as string[]).sort(), reading: readingOf.get(book.id) ?? null, groupId: groupOf.get(book.id) ?? null })),
     });
   });
 
@@ -251,7 +253,8 @@ export function createBookRoutes() {
         .catch(beforeMigration),
       people: await getPeople(db, bookId),
     };
-    return c.json({ book: { ...row.book, tags: await getTags(db, bookId), scrapes }, version, chapters: list, reading, ...log });
+    const group = restricted ? null : await getGroup(db, bookId);
+    return c.json({ book: { ...row.book, tags: await getTags(db, bookId), scrapes }, version, chapters: list, reading, group, ...log });
   });
 
   // 原稿下载，重新整理时浏览器从这里取回原稿。

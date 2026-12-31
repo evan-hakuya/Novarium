@@ -42,6 +42,8 @@ export interface BookSummary {
   released: Released | null;
   tags: string[];
   reading: Reading | null;
+  /** 所在的分组；未分组时为 null。 */
+  groupId: string | null;
 }
 
 /** 首发日期。date 为 YYYY-MM-DD、YYYY-MM 或 YYYY；precision 现在为 day、month 或 year，刮削源以后可能增加新值；estimated 表示是估算。 */
@@ -121,6 +123,8 @@ export interface BookDetail {
   version: { id: string; options: ProcessOptions; textSize: number; createdAt: string };
   chapters: { order: number; title: string; number: number | null; byteOffset: number; byteLength: number; volume: string | null; notice: boolean }[];
   reading: Reading | null;
+  /** 所在的分组；未分组，或没有所有者权限时为 null。ord 供备份恢复顺序。 */
+  group: { id: string; name: string; ord: number } | null;
   /** 阅读记录，只在备份时带上。quarter 是 Unix 时间除以 15 分钟。 */
   readingLog?: { quarter: number; order: number; title: string; finished: boolean }[];
 }
@@ -202,9 +206,9 @@ export const uploadCover = (id: string, file: File) =>
 
 export const removeCover = (id: string) => request<{ ok: true }>(`/api/admin/books/${id}/cover`, { method: "DELETE" });
 
-export type BatchAction = "tag" | "finished" | "unread" | "trash" | "restore";
-/** 书库页的批量操作：全部生效，或者都不改。标为未读要带上 confirmed：所有者确认过会清空进度的书。 */
-export const batchBooks = (ids: string[], action: BatchAction, extra?: { tags?: string[]; confirmed?: string[] }) =>
+export type BatchAction = "tag" | "finished" | "unread" | "group" | "trash" | "restore";
+/** 书库页的批量操作：全部生效，或者都不改。标为未读要带上 confirmed：所有者确认过会清空进度的书。移到分组带 groupId（null 是移出），或用 groupName 新建一个再移入。 */
+export const batchBooks = (ids: string[], action: BatchAction, extra?: { tags?: string[]; confirmed?: string[]; groupId?: string | null; groupName?: string }) =>
   request<{ ok: true }>("/api/admin/books/batch", {
     method: "POST",
     headers: { "content-type": "application/json" },
@@ -336,6 +340,10 @@ const errorText: Record<string, string> = {
   library_changed: "选中的书里有的刚被移走或放回。列表已经更新，请核对后再试。",
   progress_changed: "有书刚有了新的阅读进度。列表已经更新，请重新点「标为未读」。",
   too_many_tags: "每本书最多 20 个标签，这些书会超出：",
+  invalid_group_name: "分组的名字要 1–20 个字，不能叫「全部」或「未分组」。",
+  group_exists: "已经有这个分组了。",
+  group_missing: "这个分组刚被删除，分组已重新读取。",
+  too_many_groups: "最多 50 个分组。",
   people_changed: "名单刚在别的页面改过，已重新读取，请再做一次。",
   book_changed: "这本书刚在别的页面改过，没有保存。请刷新页面后再试。",
   upgrading: "归藏正在升级，请过一分钟再试。",

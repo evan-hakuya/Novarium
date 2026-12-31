@@ -106,6 +106,19 @@ export const previousVersions = sqliteTable("previous_versions", {
   savedAt: integer("saved_at", { mode: "timestamp_ms" }).notNull(),
 });
 
+// 分组（GLOSSARY「分组」）：所有者自己建的归类，ord 从小到大是标签页的顺序。
+export const libraryGroups = sqliteTable("library_groups", {
+  id: text("id").primaryKey(),
+  name: text("name").notNull().unique(),
+  ord: integer("ord").notNull(),
+});
+
+// 书所在的分组，每本书最多一行；没有记录就是未分组。书移到回收站时不动，放回来还在原来的分组。
+export const bookGroups = sqliteTable("book_groups", {
+  bookId: text("book_id").primaryKey(),
+  groupId: text("group_id").notNull(),
+});
+
 // 阅读进度（ADR 0015）：每本书最后读到的章节，由阅读客户端上报或所有者手动设置；没有记录就是未读。ord 与 title 对应当前版本。
 export const readingProgress = sqliteTable("reading_progress", {
   bookId: text("book_id").primaryKey(),

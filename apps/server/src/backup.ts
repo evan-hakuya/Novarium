@@ -4,7 +4,7 @@ import { sniffImageType } from "@novarium/core/image-line";
 import { DEFAULT_PROCESS_OPTIONS, parseProcessOptions, validateChapterIndex } from "@novarium/core/validate";
 import type { AppDeps } from "./app";
 import { bookExists, bookHealth, insertChapters, storeUpload, type BatchQuery, type IndexEntry } from "./books";
-import { bookPeople, books, bookScrapeSources, bookTags, pendingUploads, readingLog, readingProgress, settings, trashedBooks, versions } from "./db/schema";
+import { bookGroups, bookPeople, books, bookScrapeSources, bookTags, libraryGroups, pendingUploads, readingLog, readingProgress, settings, trashedBooks, versions } from "./db/schema";
 import {
   MAX_AUTHOR_LENGTH,
   MAX_COVER_BYTES,
@@ -15,6 +15,7 @@ import {
   parseTags,
   SERIAL_STATUSES,
 } from "./metadata";
+import { parseGroupName } from "./groups";
 import type { Released, ScrapeSnapshot, ScrapeSourceId } from "./scrape";
 import { SOURCE_IDS } from "./scrape-routes";
 import { parsePeople } from "./people";
@@ -100,7 +101,7 @@ export function createBackupRoutes() {
     const body = (await c.req.json().catch(() => null)) as { record?: unknown; versionId?: unknown; originalUploadId?: unknown; coverUploadId?: unknown } | null;
     const parsed = parseRecord(body?.record);
     if (typeof parsed === "string") return c.json({ error: "invalid_backup", details: [parsed] }, 400);
-    const { book, version, chapters: rawChapters, tags, scrapes, reading, log, people } = parsed;
+    const { book, version, chapters: rawChapters, tags, scrapes, reading, log, people, group } = parsed;
     const id = book.id;
     const { versionId, originalUploadId, coverUploadId } = body!;
     const validId = (v: unknown): v is string => typeof v === "string" && isUuid(v);
@@ -160,6 +161,9 @@ export function createBackupRoutes() {
       .onConflictDoNothing();
     await batchBeforeMigration((all) => batch(all as typeof queries), queries, {
       reading_log: log.length > 0 ? addLog : undefined,
+      // 按名字放回原来的分组，没有就新建。恢复不受分组数上限限制。
+      library_groups: group ? db.insert(libraryGroups).values({ id: crypto.randomUUID(), ...group }).onConflictDoNothing({ target: libraryGroups.name }) : undefined,
+      book_groups: group ? db.insert(bookGroups).select(sql`select ${id}, g.id from library_groups g where g.name = ${group.name}`) : undefined,
       book_people: people ? db.insert(bookPeople).values({ bookId: id, data: people }) : undefined,
     });
     return c.json({ id }, 201);
@@ -263,6 +267,12 @@ function parseRecord(value: unknown) {
           ord: check<number>(Number.isSafeInteger(r.order), r.order, "order"),
           readAt: r.readAt === null ? null : date(r, "readAt"),
         };
+      }),
+      // 分组：早期的备份没有。
+      group: soft(() => {
+        const g = obj(record.group, "group");
+        const name = parseGroupName(g.name);
+        return { name: check<string>(!!name, name, "name"), ord: check<number>(Number.isSafeInteger(g.ord), g.ord, "ord") };
       }),
       // 角色名单：无效时丢弃，可以重新识别；早期的备份没有。
       people: parsePeople(record.people),

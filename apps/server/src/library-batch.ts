@@ -3,7 +3,8 @@ import { sql, type SQL } from "drizzle-orm";
 import type { AppDeps } from "./app";
 import type { BatchQuery } from "./books";
 import { guardedBatch } from "./db/guarded-batch";
-import { books, bookTags, readingProgress, trashedBooks } from "./db/schema";
+import { bookGroups, books, bookTags, libraryGroups, readingProgress, trashedBooks } from "./db/schema";
+import { insertGroup, isFull, isNameTaken, parseGroupName } from "./groups";
 import { MAX_TAGS, parseTags } from "./metadata";
 import { isUuid } from "./storage/keys";
 import { moveToTrash, putBackFromTrash, trashCutoff } from "./trash";
@@ -19,7 +20,7 @@ export function createLibraryBatchRoutes() {
   app.post("/books/batch", async (c) => {
     const deps = c.get("deps");
     const { db } = deps;
-    const body = (await c.req.json().catch(() => null)) as { ids?: unknown; action?: unknown; tags?: unknown; confirmed?: unknown } | null;
+    const body = (await c.req.json().catch(() => null)) as { ids?: unknown; action?: unknown; tags?: unknown; confirmed?: unknown; groupId?: unknown; groupName?: unknown } | null;
     if (!Array.isArray(body?.ids) || body.ids.length === 0 || body.ids.length > MAX_BOOKS || !body.ids.every((id) => typeof id === "string" && isUuid(id))) {
       return c.json({ error: "invalid_body" }, 400);
     }
@@ -46,6 +47,31 @@ export function createLibraryBatchRoutes() {
         queries = [
           db.insert(bookTags).select(sql`select b.id, j.value from books b, json_each(${json}) j where b.id in ${list}`).onConflictDoNothing(),
           db.update(books).set({ updatedAt: new Date() }).where(sql`${books.id} in ${list}`),
+        ];
+        break;
+      }
+      case "group": {
+        // groupName 是新建一个分组再移入；groupId 为 null 是移出分组。不改 updatedAt：归类不算改了书，否则会打乱「最近更新」。
+        if (body.groupId === null && body.groupName === undefined) {
+          queries = [db.delete(bookGroups).where(sql`${bookGroups.bookId} in ${list}`)];
+          break;
+        }
+        const name = parseGroupName(body.groupName);
+        if (body.groupName !== undefined && !name) return c.json({ error: "invalid_group_name" }, 400);
+        if (!name && typeof body.groupId !== "string") return c.json({ error: "invalid_body" }, 400);
+        if (name && (await isFull(db))) return c.json({ error: "too_many_groups" }, 400);
+        const groupId = name ? crypto.randomUUID() : (body.groupId as string);
+        const exists = sql`exists (select 1 from ${libraryGroups} where ${libraryGroups.id} = ${groupId})`;
+        if (!name) {
+          if (!(await db.select({ id: libraryGroups.id }).from(libraryGroups).where(sql`${libraryGroups.id} = ${groupId}`).get())) return c.json({ error: "group_missing" }, 404);
+          expected = sql`${expected} and ${exists}`;
+        }
+        queries = [
+          ...(name ? [insertGroup(db, groupId, name)] : []),
+          db
+            .insert(bookGroups)
+            .select(sql`select b.id, ${groupId} from books b where b.id in ${list}`)
+            .onConflictDoUpdate({ target: bookGroups.bookId, set: { groupId } }),
         ];
         break;
       }
@@ -82,7 +108,12 @@ export function createLibraryBatchRoutes() {
       default:
         return c.json({ error: "invalid_body" }, 400);
     }
-    await guardedBatch(deps, expected, queries, "library_changed");
+    try {
+      await guardedBatch(deps, expected, queries, "library_changed");
+    } catch (error) {
+      if (isNameTaken(error)) return c.json({ error: "group_exists" }, 409);
+      throw error;
+    }
     return c.json({ ok: true });
   });
 

@@ -1,9 +1,11 @@
 import { useRef, useState, type ReactNode } from "react";
 import { useMutation, useQueryClient } from "@tanstack/react-query";
-import { BookOpen, CircleCheck, Tag, Trash2, Undo2 } from "lucide-react";
+import { BookOpen, CircleCheck, FolderInput, Tag, Trash2, Undo2 } from "lucide-react";
 import { ApiError, batchBooks, booksQueryKey, describeError, type BatchAction, type BookSummary } from "@/api/books";
+import { groupsQueryKey } from "@/api/groups";
 import { trashQueryKey } from "@/api/trash";
 import { ChipInput } from "@/components/chip-input";
+import { MoveDialog, UNGROUPED } from "@/components/library-groups";
 import { Button } from "@/components/ui/button";
 import { Checkbox } from "@/components/ui/checkbox";
 import { ConfirmDialog, Dialog, DialogContent, DialogDescription, DialogTitle } from "@/components/ui/dialog";
@@ -66,7 +68,7 @@ export function LibraryBatchBar({
   const queryClient = useQueryClient();
   const bar = useRef<HTMLElement>(null);
   /** 打开对话框时就定下操作哪些书：期间列表可能重新读取，不能让没看到的书混进来。 */
-  const [dialog, setDialog] = useState<{ kind: "tag" | "unread" | "trash"; books: BookSummary[] } | null>(null);
+  const [dialog, setDialog] = useState<{ kind: "group" | "tag" | "unread" | "trash"; books: BookSummary[] } | null>(null);
   const [message, setMessage] = useState<string | null>(null);
   const [tags, setTagsState] = useState<string[]>([]);
   /** 和 tags 相同，但立刻更新：点「添加」时输入框才把没按回车的文字变成标签，那次渲染里的 tags 还是旧的。 */
@@ -94,20 +96,21 @@ export function LibraryBatchBar({
     onSuccess: (_, { ids, action, done }) => {
       setDialog(null);
       setMessage(done);
-      if (action !== "trash") return;
+      if (action !== "trash" && action !== "group") return;
+      // 处理完的书取消勾选，接着选下一批。
       const moved = new Set(ids);
       onSelect(new Set([...selected].filter((id) => !moved.has(id))));
-      onTrashed(ids, done);
+      if (action === "trash") onTrashed(ids, done);
     },
-    // 选中的书变了：对话框里的名单已经过时，再点确认也不会成功。关掉它，下次打开用新的名单。
+    // 选中的书变了：对话框里的名单已经过时，再点确认也不会成功。关掉它，下次打开用新的名单。分组重名时留着，改个名字就行。
     onError: (error) => {
-      if (error instanceof ApiError && error.status === 409) setDialog(null);
+      if (error instanceof ApiError && error.status === 409 && error.code !== "group_exists") setDialog(null);
     },
     // 失败时也重新读取：可能有书已经在别的页面删除，或者改完了只是没收到回应。
-    onSettled: () => Promise.all([booksQueryKey, trashQueryKey].map((queryKey) => queryClient.invalidateQueries({ queryKey }))),
+    onSettled: () => Promise.all([booksQueryKey, trashQueryKey, groupsQueryKey].map((queryKey) => queryClient.invalidateQueries({ queryKey }))),
   });
   const start = (action: BatchAction, done: string, extra?: Parameters<typeof batchBooks>[2]) => run.mutate({ ids: targets.map((b) => b.id), action, extra, done });
-  const open = (kind: "tag" | "unread" | "trash") => {
+  const open = (kind: "group" | "tag" | "unread" | "trash") => {
     run.reset();
     setDialog({ kind, books: current });
   };
@@ -125,6 +128,7 @@ export function LibraryBatchBar({
   const markUnread = () => start("unread", `已把 ${count} 本书标为未读。`, { confirmed: withProgress.map((b) => b.id) });
 
   const actions = [
+    { label: "移到分组", short: "分组", Icon: FolderInput, onClick: () => open("group") },
     {
       label: "添加标签",
       short: "加标签",
@@ -142,6 +146,7 @@ export function LibraryBatchBar({
   ];
   const libraryTags = filterOptions(books).find((g) => g.key === "tag")?.values ?? [];
   const names = targets.slice(0, 3).map((b) => `《${b.title}》`).join("") + (count > 3 ? `等 ${count} 本书` : "");
+  const groupIds = new Set(targets.map((b) => b.groupId ?? UNGROUPED));
 
   return (
     <>
@@ -230,7 +235,7 @@ export function LibraryBatchBar({
         </div>
         {/* 操作和「完成」一起折行，折行后仍靠右。 */}
         <div className="sm:ml-auto sm:flex sm:items-center sm:gap-x-3">
-          <div className="grid grid-cols-4 gap-1.5 sm:flex">
+          <div className="grid grid-cols-5 gap-1.5 sm:flex">
             {actions.map(({ label, short, Icon, onClick, destructive }) => (
               <Button
                 key={label}
@@ -255,6 +260,16 @@ export function LibraryBatchBar({
         </div>
       </section>
 
+      <MoveDialog
+        open={dialog?.kind === "group"}
+        title={count === 1 ? `把${names}移到分组` : `把 ${count} 本书移到分组`}
+        current={groupIds.size === 1 ? [...groupIds][0]! : null}
+        pending={run.isPending}
+        error={error}
+        onMove={(target, name) => start("group", name === null ? `已把 ${count} 本书移出分组。` : `已把 ${count} 本书移到「${name}」。`, target)}
+        onClose={close}
+        onCloseAutoFocus={focusBar}
+      />
       <Dialog open={dialog?.kind === "tag"} onOpenChange={(next) => !next && !run.isPending && close()}>
         <DialogContent className="max-w-md" dismissible={!run.isPending} onCloseAutoFocus={focusBar}>
           <DialogTitle>给 {count} 本书添加标签</DialogTitle>

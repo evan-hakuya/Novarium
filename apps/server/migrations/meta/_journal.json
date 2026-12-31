@@ -176,6 +176,13 @@
       "when": 1798449683973,
       "tag": "0024_book_people_counts",
       "breakpoints": true
+    },
+    {
+      "idx": 25,
+      "version": "6",
+      "when": 1798686672626,
+      "tag": "0025_library_groups",
+      "breakpoints": true
     }
   ]
 }
