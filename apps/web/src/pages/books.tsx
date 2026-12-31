@@ -131,8 +131,8 @@ export function BooksPage() {
   if (!groups.isPending && group !== ALL_BOOKS && !groupIds.has(group) && !(group === UNGROUPED && groupIds.size > 0)) setGroup(ALL_BOOKS);
   const groupName = group === UNGROUPED ? "未分组" : groups.data?.find((g) => g.id === group)?.name;
   const inGroup = useMemo(
-    () => (books.data ?? []).filter((b) => group === ALL_BOOKS || (group === UNGROUPED ? !b.groupId || !groupIds.has(b.groupId) : b.groupId === group)),
-    [books.data, group, groupIds],
+    () => (books.data ?? []).filter((b) => group === ALL_BOOKS || (group === UNGROUPED ? !b.groupId || (!groups.isPending && !groupIds.has(b.groupId)) : b.groupId === group)),
+    [books.data, group, groupIds, groups.isPending],
   );
   const searched = useMemo(() => filterBooks(inGroup, query), [inGroup, query]);
   const reachable = useMemo(() => reachableValues(searched, filters), [searched, filters]);
@@ -249,6 +249,14 @@ export function BooksPage() {
         <div role="alert" className="flex flex-wrap items-center gap-2 text-sm text-destructive">
           <span>{describeError(books.error)}</span>
           <Button size="xs" variant="outline" disabled={books.isFetching} onClick={() => void books.refetch()}>
+            重试
+          </Button>
+        </div>
+      )}
+      {groups.isError && !books.isError && (
+        <div role="alert" className="flex flex-wrap items-center gap-2 text-sm text-destructive">
+          <span>没有读到分组：{describeError(groups.error)}</span>
+          <Button size="xs" variant="outline" disabled={groups.isFetching} onClick={() => void groups.refetch()}>
             重试
           </Button>
         </div>

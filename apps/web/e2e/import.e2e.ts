@@ -1671,6 +1671,7 @@ test("the statistics page links to books and to the filtered library", async ({ 
       book("d", "丁书", "王五", null, []),
     ] } }),
   );
+  await context.route("**/api/admin/groups", (route) => route.fulfill({ json: { groups: [{ id: "g", name: "空分组" }] } }));
   await login(page);
   await page.goto("/");
   const titles = page.getByRole("listitem").locator("span.font-medium");
@@ -1680,7 +1681,8 @@ test("the statistics page links to books and to the filtered library", async ({ 
     await page.getByRole("link", { name, exact: true }).click();
   };
 
-  // 换掉书库里原有的搜索词与筛选，网址参数随后去掉。
+  // 换掉书库里原有的分组、搜索词与筛选，网址参数随后去掉。
+  await page.getByRole("tab", { name: "空分组" }).click();
   await search.fill("丁");
   await open("标签「穿越」，2 本，在书库查看");
   await expect(titles).toHaveText(["甲书", "乙书"]);
@@ -3108,6 +3110,14 @@ test("sorts books into groups, switches between them and manages them (#475)", a
     await dialog.getByRole("button", { name: "上移 空的" }).click();
     await expect.poll(async () => (await (await page.request.get("/api/admin/groups")).json()).groups.map((g: { name: string }) => g.name)).toEqual(["空的", "准备看", "以后再看"]);
     await expect(dialog.getByRole("listitem").first()).toContainText("0 本");
+    // 改名没有保存、紧接着的排序成功：改名的错误还在，名字变回去。
+    await page.route("**/api/admin/groups/*", (route) => (route.request().method() === "PATCH" ? route.fulfill({ status: 409, json: { error: "group_exists" } }) : route.fallback()));
+    await name("空的").fill("别处已有");
+    await dialog.getByRole("button", { name: "下移 准备看" }).click();
+    await expect.poll(async () => (await (await page.request.get("/api/admin/groups")).json()).groups.map((g: { name: string }) => g.name)).toEqual(["空的", "以后再看", "准备看"]);
+    await expect(dialog.getByRole("alert")).toHaveText("没有保存：已经有这个分组了。");
+    await expect(name("空的")).toBeVisible();
+    await page.unroute("**/api/admin/groups/*");
     await dialog.getByRole("button", { name: "删除 以后再看" }).click();
     await expect(page.getByText("里面的 1 本书不会删除，会回到「未分组」。")).toBeVisible();
     await page.getByRole("button", { name: "删除分组", exact: true }).click();

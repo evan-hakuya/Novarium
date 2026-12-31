@@ -169,11 +169,15 @@ export function BookGroupButton({ bookId, title, group }: { bookId: string; titl
   const queryClient = useQueryClient();
   const button = useRef<HTMLButtonElement>(null);
   const [open, setOpen] = useState(false);
+  const refresh = () => Promise.all([[...booksQueryKey], [...booksQueryKey, bookId], [...groupsQueryKey]].map((queryKey) => queryClient.invalidateQueries({ queryKey, exact: true })));
   const move = useMutation({
     mutationFn: (target: GroupTarget) => batchBooks([bookId], "group", target),
     // 等新的分组读到再关，按钮上不会先闪一下旧的。
-    onSettled: () => Promise.all([[...booksQueryKey], [...booksQueryKey, bookId], [...groupsQueryKey]].map((queryKey) => queryClient.invalidateQueries({ queryKey, exact: true }))),
-    onSuccess: () => setOpen(false),
+    onSuccess: async () => {
+      await refresh();
+      setOpen(false);
+    },
+    onError: refresh,
   });
   return (
     <>
@@ -212,20 +216,25 @@ export function ManageGroupsDialog({ open, onClose, onCloseAutoFocus, groups, co
   const dialog = useRef<HTMLDivElement>(null);
   const [dragging, setDragging] = useState<number | null>(null);
   const [removing, setRemoving] = useState<LibraryGroup | null>(null);
+  /** 单独存：连着做几步时，useMutation 只留最后一步的结果，前面失败的会看不到。 */
+  const [error, setError] = useState<string | null>(null);
   // 改动逐个提交，先改界面上的名单；最后一个完成后才重新读取，免得中途读到旧的顺序。
-  const change = useMutation({
+  const steps = {
     mutationKey: manageKey,
     scope: { id: "groups" },
-    mutationFn: ({ run }: { run: () => Promise<unknown>; next?: LibraryGroup[] }) => run(),
+    onError: (e: Error) => setError(describeError(e)),
     onSettled: () => {
       if (queryClient.isMutating({ mutationKey: manageKey }) > 1) return;
       return Promise.all([groupsQueryKey, booksQueryKey].map((queryKey) => queryClient.invalidateQueries({ queryKey })));
     },
-  });
+  };
+  const change = useMutation({ ...steps, mutationFn: (run: () => Promise<unknown>) => run() });
+  const create = useMutation({ ...steps, mutationFn: createGroup });
   const apply = (next: LibraryGroup[], run: () => Promise<unknown>) => {
+    setError(null);
     void queryClient.cancelQueries({ queryKey: groupsQueryKey });
     queryClient.setQueryData(groupsQueryKey, next);
-    change.mutate({ run });
+    change.mutate(run);
   };
   const move = (from: number, to: number) => {
     if (from === to || to < 0 || to >= groups.length) return;
@@ -234,7 +243,7 @@ export function ManageGroupsDialog({ open, onClose, onCloseAutoFocus, groups, co
     apply(next, () => orderGroups(next.map((g) => g.id)));
   };
   const close = () => {
-    change.reset();
+    setError(null);
     onClose();
   };
   return (
@@ -266,7 +275,7 @@ export function ManageGroupsDialog({ open, onClose, onCloseAutoFocus, groups, co
                     onMove={(by) => move(i, i + by)}
                     onRename={(name) => apply(groups.map((x) => (x.id === g.id ? { ...x, name } : x)), () => renameGroup(g.id, name))}
                     onRemove={() => {
-                      change.reset();
+                      setError(null);
                       setRemoving(g);
                     }}
                   />
@@ -274,10 +283,18 @@ export function ManageGroupsDialog({ open, onClose, onCloseAutoFocus, groups, co
               ))}
             </ul>
           )}
-          <NewGroup groups={groups} label="新建" onAdd={(name, onDone) => change.mutate({ run: () => createGroup(name) }, { onSuccess: onDone })} />
-          {change.isError && (
+          <NewGroup
+            groups={groups}
+            label="新建"
+            disabled={create.isPending}
+            onAdd={(name, onDone) => {
+              setError(null);
+              create.mutate(name, { onSuccess: onDone });
+            }}
+          />
+          {error && (
             <p role="alert" className="text-sm text-destructive">
-              没有保存：{describeError(change.error)}
+              没有保存：{error}
             </p>
           )}
         </DialogContent>

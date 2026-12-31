@@ -46,6 +46,15 @@ describe("书库分组", () => {
     expect((await names()).at(-1)).toBe("最后");
   });
 
+  it("从备份恢复后超过 50 个分组，仍可以排序", async () => {
+    await app.deps.db.insert(schema.libraryGroups).values(Array.from({ length: 60 }, (_, i) => ({ id: `g${i}`, name: `分组${i}`, ord: i })));
+    const ids = Array.from({ length: 59 }, (_, i) => `g${58 - i}`);
+    expect((await call("/groups/order", "PUT", { ids })).status).toBe(200);
+    // 没列出的 g59 仍在最后。
+    expect(await names()).toEqual([...ids.map((id) => `分组${id.slice(1)}`), "分组59"]);
+    expect((await call("/groups", "POST", { name: "再来一个" })).body.error).toBe("too_many_groups");
+  });
+
   it("移到分组：换组、移出、新建并移入；不改更新时间，失败时都不改", async () => {
     const a = await create("准备看");
     expect((await move([A, B], { groupId: a })).status).toBe(200);

@@ -62,12 +62,12 @@ export function createGroupRoutes() {
     return c.json({ id, name }, 201);
   });
 
-  // 调整顺序。没列出的（别的页面刚新建的）留在后面，已删除的忽略。
+  // 调整顺序。从备份恢复后可能超过 MAX_GROUPS 个，所以这里不按它限制。没列出的（别的页面刚新建的）留在后面，已删除的忽略。
   app.put("/groups/order", async (c) => {
     const body = (await c.req.json().catch(() => null)) as { ids?: unknown } | null;
-    if (!Array.isArray(body?.ids) || body.ids.length > MAX_GROUPS || !body.ids.every((id) => typeof id === "string")) return c.json({ error: "invalid_body" }, 400);
+    if (!Array.isArray(body?.ids) || body.ids.length > 5000 || !body.ids.every((id) => typeof id === "string")) return c.json({ error: "invalid_body" }, 400);
     const ids = JSON.stringify(body.ids);
-    await c.get("deps").db.run(sql`update library_groups set ord = coalesce((select j.key from json_each(${ids}) j where j.value = library_groups.id), ord + ${MAX_GROUPS})`);
+    await c.get("deps").db.run(sql`update library_groups set ord = coalesce((select j.key from json_each(${ids}) j where j.value = library_groups.id), ord + ${body.ids.length})`);
     return c.json({ ok: true });
   });
 
