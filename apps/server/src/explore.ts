@@ -1,16 +1,19 @@
 import { and, eq, gte, lt, sql, type SQL } from "drizzle-orm";
 import type { AppDeps } from "./app";
-import { books, bookTags, readingProgress } from "./db/schema";
+import { bookGroups, books, bookTags, libraryGroups, readingProgress } from "./db/schema";
+import { listGroups } from "./groups";
 import { SOURCE_BASE } from "./source";
 
 /** 书源发现页（ADR 0011）。筛选值直接用界面上的中文文字：两个客户端的下拉框只给得出显示的文字。 */
 
 /** 筛选项：请求参数名与下拉框标题。 */
-export const EXPLORE_FILTERS = { reading: "阅读", genre: "分类", tag: "标签", words: "字数", status: "连载状态", sort: "排序" } as const;
+export const EXPLORE_FILTERS = { reading: "阅读", group: "分组", genre: "分类", tag: "标签", words: "字数", status: "连载状态", sort: "排序" } as const;
 type FilterKey = keyof typeof EXPLORE_FILTERS;
 
 // shortcut: 名为「全部」的标签不能用下拉框筛选，真有人这样命名时再改用不会重名的写法
 const ALL = "全部";
+/** 没有放进分组的书；分组不能叫这个名字。 */
+const UNGROUPED = "未分组";
 const SORTS = ["最新", "字数", "书名"];
 /** 阅读状态（ADR 0015）：没有阅读进度就是未读。 */
 const READING: Record<string, string> = { 未读: "unread", 在读: "reading", 读完: "finished" };
@@ -31,13 +34,14 @@ function ranked(values: string[]) {
 
 /**
  * 发现页的内容：筛选下拉框，以及至少 2 本书用到的常用标签。下拉框总是列出（ADR 0011）：
- * 阅读、字数、连载状态的选项固定，没有书的也列；分类与标签列出书库里有的。
+ * 阅读、字数、连载状态的选项固定，没有书的也列；分组按所有者排的顺序全部列出；分类与标签列出书库里有的。
  */
 export async function exploreOptions(db: AppDeps["db"]) {
   const genres = await db.select({ genre: books.genre }).from(books);
   const tags = ranked((await db.select({ tag: bookTags.tag }).from(bookTags).innerJoin(books, eq(books.id, bookTags.bookId))).map((r) => r.tag));
   const values: Record<Exclude<FilterKey, "sort">, string[]> = {
     reading: Object.keys(READING),
+    group: [...(await listGroups(db)).map((g) => g.name), UNGROUPED],
     genre: ranked(genres.flatMap((r) => r.genre || [])).map(([v]) => v),
     tag: tags.map(([v]) => v),
     words: Object.keys(WORDS),
@@ -93,6 +97,7 @@ export async function exploreQuery(db: AppDeps["db"], query: Record<string, stri
   const conditions: SQL[] = [];
   const tag = pick("tag");
   const genre = pick("genre");
+  const group = pick("group");
   const reading = new Map(Object.entries(READING)).get(pick("reading"));
   const words = new Map(Object.entries(WORDS)).get(pick("words"));
   const status = new Map(Object.entries(STATUS)).get(pick("status"));
@@ -100,6 +105,10 @@ export async function exploreQuery(db: AppDeps["db"], query: Record<string, stri
     conditions.push(sql`coalesce((select ${readingProgress.status} from ${readingProgress} where ${readingProgress.bookId} = ${books.id}), 'unread') = ${reading}`);
   }
   if (tag) conditions.push(sql`exists (select 1 from ${bookTags} where ${bookTags.bookId} = ${books.id} and ${bookTags.tag} = ${tag})`);
+  if (group) {
+    const name = sql`(select ${libraryGroups.name} from ${bookGroups} join ${libraryGroups} on ${libraryGroups.id} = ${bookGroups.groupId} where ${bookGroups.bookId} = ${books.id})`;
+    conditions.push(group === UNGROUPED ? sql`${name} is null` : sql`${name} = ${group}`);
+  }
   if (genre) conditions.push(eq(books.genre, genre));
   if (words) conditions.push(gte(books.sourceWordCount, words[0]), lt(books.sourceWordCount, words[1]));
   if (status) conditions.push(eq(books.serialStatus, status));
