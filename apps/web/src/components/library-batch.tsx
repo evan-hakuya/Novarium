@@ -44,6 +44,7 @@ export function LibraryBatchBar({
   undoError,
   cleared,
   onRestore,
+  onExit,
 }: {
   books: readonly BookSummary[];
   shown: readonly BookSummary[];
@@ -60,6 +61,7 @@ export function LibraryBatchBar({
   /** 刚点空白或按 Esc 清掉的勾选，可以恢复。 */
   cleared: ReadonlySet<string> | null;
   onRestore: () => void;
+  onExit: () => void;
 }) {
   const queryClient = useQueryClient();
   const bar = useRef<HTMLElement>(null);
@@ -184,8 +186,8 @@ export function LibraryBatchBar({
             {undoError ?? error}
           </p>
         )}
-        <div className="flex items-center gap-2 px-1 sm:mr-auto">
-          <span aria-live="polite" className="font-medium tabular-nums">
+        <div className="flex items-center gap-2 px-1">
+          <span aria-live="polite" className={cn("font-medium whitespace-nowrap tabular-nums", restorable > 0 && "max-sm:sr-only")}>
             {run.isPending ? "处理中…" : n > 0 ? `已选 ${n} 本` : "点书来选择"}
           </span>
           {restorable > 0 && (
@@ -221,23 +223,35 @@ export function LibraryBatchBar({
               {allShown ? "全不选" : `全选 ${shown.length} 本`}
             </Button>
           )}
+          {/* 手机上「完成」在第一行右端，宽屏在整栏右端。 */}
+          <Button size="sm" variant="secondary" className="ml-auto pointer-coarse:h-11 sm:hidden" disabled={busy} onClick={onExit}>
+            完成
+          </Button>
         </div>
-        <div className="grid grid-cols-4 gap-1.5 sm:flex">
-          {actions.map(({ label, short, Icon, onClick, destructive }) => (
-            <Button
-              key={label}
-              size="sm"
-              variant="outline"
-              aria-label={label}
-              disabled={n === 0 || busy}
-              className={cn("max-sm:h-13 max-sm:flex-col max-sm:gap-0.5 sm:pointer-coarse:h-11", destructive && "text-destructive")}
-              onClick={onClick}
-            >
-              <Icon aria-hidden />
-              <span className="sm:hidden">{short}</span>
-              <span className="max-sm:hidden">{label}</span>
+        {/* 操作和「完成」一起折行，折行后仍靠右。 */}
+        <div className="sm:ml-auto sm:flex sm:items-center sm:gap-x-3">
+          <div className="grid grid-cols-4 gap-1.5 sm:flex">
+            {actions.map(({ label, short, Icon, onClick, destructive }) => (
+              <Button
+                key={label}
+                size="sm"
+                variant="outline"
+                aria-label={label}
+                disabled={n === 0 || busy}
+                className={cn("max-sm:h-13 max-sm:flex-col max-sm:gap-0.5 sm:pointer-coarse:h-11", destructive && "text-destructive")}
+                onClick={onClick}
+              >
+                <Icon aria-hidden />
+                <span className="sm:hidden">{short}</span>
+                <span className="max-sm:hidden">{label}</span>
+              </Button>
+            ))}
+          </div>
+          <div className="hidden border-l pl-3 sm:block">
+            <Button size="sm" variant="secondary" className="pointer-coarse:h-11" disabled={busy} onClick={onExit}>
+              完成
             </Button>
-          ))}
+          </div>
         </div>
       </section>
 

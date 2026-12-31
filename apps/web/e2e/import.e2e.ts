@@ -2907,8 +2907,15 @@ test("acts on several books at once from the library (#416)", async ({ page }) =
   });
 
   await test.step("marks finished; marking unread asks only when there is progress", async () => {
+    // 处理中不能退出，否则看不到失败的说明。
+    let release = () => {};
+    const held = new Promise<void>((resolve) => (release = resolve));
+    await page.route("**/api/admin/books/batch", async (route) => (await held, route.continue()), { times: 1 });
     await action("标为读完").click();
+    await expect(action("完成")).toBeDisabled();
+    release();
     await expect(bar.getByRole("status")).toHaveText("已把 2 本书标为读完。");
+    await expect(action("完成")).toBeEnabled();
     await action("标为未读").click();
     await expect(dialog).toContainText("其中 2 本有阅读进度，标为未读后进度会清空，不能撤销。");
     await dialog.getByRole("button", { name: "标为未读" }).click();
@@ -2949,7 +2956,7 @@ test("acts on several books at once from the library (#416)", async ({ page }) =
     await expect(bar.getByRole("status")).toHaveText("已把 3 本书移到回收站，保留 30 天。");
     await expect(page.getByRole("checkbox", { name: /批量测试/ })).toHaveCount(0);
     // 离开选择模式后仍可撤销；失败时按钮还在
-    await page.getByRole("button", { name: "完成", exact: true }).click();
+    await bar.getByRole("button", { name: "完成", exact: true }).click();
     await expect(page.getByRole("button", { name: "撤销" })).toBeVisible();
     await page.getByRole("button", { name: "选择", exact: true }).click();
     await page.route("**/api/admin/books/batch", (route) => route.abort(), { times: 1 });
@@ -2986,7 +2993,7 @@ test("acts on several books at once from the library (#416)", async ({ page }) =
     await expect(page.getByRole("checkbox", { name: /批量测试/ })).toHaveCount(2);
   });
 
-  await page.getByRole("button", { name: "完成", exact: true }).click();
+  await bar.getByRole("button", { name: "完成", exact: true }).click();
   await expect(bar).toHaveCount(0);
   await page.getByRole("link", { name: /批量测试甲/ }).click();
   await expect(page).toHaveURL(new RegExp(ids["批量测试甲"]!));
@@ -3119,7 +3126,7 @@ test("the shelf selects books by dragging, ranges and keys (#463)", async ({ pag
     await bar.getByRole("button", { name: "恢复刚才的 1 本" }).click();
     await page.getByLabel("搜索书库").fill("书架测试");
     await expect(count).toHaveText("已选 10 本");
-    await page.getByRole("button", { name: "完成", exact: true }).click();
+    await bar.getByRole("button", { name: "完成", exact: true }).click();
   });
 
   await test.step("scrolls near the edge while dragging", async () => {
@@ -3135,7 +3142,7 @@ test("the shelf selects books by dragging, ranges and keys (#463)", async ({ pag
     await page.evaluate(() => scrollTo(0, 0));
     await page.getByRole("button", { name: "列表", exact: true }).click();
     await expect(count).toHaveText("已选 14 本");
-    await page.getByRole("button", { name: "完成", exact: true }).click();
+    await page.getByRole("button", { name: "完成", exact: true }).first().click();
     await page.reload();
     await expect(page.getByRole("button", { name: "列表", exact: true })).toHaveAttribute("aria-pressed", "true");
     const row = await box(1);
@@ -3146,6 +3153,27 @@ test("the shelf selects books by dragging, ranges and keys (#463)", async ({ pag
     await expect(page.getByRole("button", { name: "书架", exact: true })).toHaveAttribute("aria-pressed", "true");
     await page.setViewportSize({ width: 390, height: 844 });
     expect(await page.evaluate(() => document.documentElement.scrollWidth - innerWidth)).toBe(0);
+  });
+
+  await test.step("leaving from the bar keeps the scroll position", async () => {
+    for (const width of [390, 640, 820, 1100]) {
+      await page.setViewportSize({ width, height: 500 });
+      await page.getByRole("button", { name: "选择", exact: true }).click();
+      // 栏里内容最多时（可以恢复勾选），「完成」仍在右端，栏不溢出。
+      await page.getByRole("checkbox", { name: "选择《书架测试1》" }).click();
+      await page.keyboard.press("Escape");
+      await expect(bar.getByRole("button", { name: "恢复刚才的 1 本" })).toBeVisible();
+      const done = bar.getByRole("button", { name: "完成", exact: true });
+      const [outer, inner] = [(await bar.boundingBox())!, (await done.boundingBox())!];
+      expect(outer.x + outer.width - inner.x - inner.width).toBeGreaterThan(0);
+      expect(outer.x + outer.width - inner.x - inner.width).toBeLessThan(20);
+      expect(await bar.evaluate((e) => e.scrollWidth - e.clientWidth)).toBe(0);
+      await page.evaluate(() => scrollTo(0, 300));
+      await done.click();
+      await expect(bar).toHaveCount(0);
+      await expect(page.getByRole("button", { name: "选择", exact: true })).toBeFocused();
+      expect(await page.evaluate(() => scrollY)).toBe(300);
+    }
   });
 
   for (const id of ids) {

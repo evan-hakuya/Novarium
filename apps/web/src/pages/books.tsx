@@ -145,6 +145,11 @@ export function BooksPage() {
   };
   const listRef = useRef<HTMLUListElement>(null);
   const selectButton = useRef<HTMLButtonElement>(null);
+  /** 勾选框和操作栏会随选择模式消失，焦点移到「选择」，页面停在原处。 */
+  const exitSelecting = () => {
+    selectButton.current?.focus({ preventScroll: true });
+    select(null);
+  };
   const marquee = useMarquee(listRef, selected, {
     onSelect: setSelected,
     onDone: (next) => shown.some((b) => next.has(b.id)) && setCleared(null),
@@ -158,9 +163,8 @@ export function BooksPage() {
       if (e.key === "Escape") {
         if (selectedShown.length > 0) return clearSelected();
         if (isBatching) return;
-        // 勾选框和操作栏会随选择模式消失，焦点移到「选择」。
-        if (listRef.current?.contains(target) || target.closest("[aria-label=批量操作]")) selectButton.current?.focus({ preventScroll: true });
-        select(null);
+        if (listRef.current?.contains(target) || target.closest("[aria-label=批量操作]")) exitSelecting();
+        else select(null);
       } else if (e.key.toLowerCase() === "a" && (e.metaKey || e.ctrlKey) && !e.shiftKey && !e.altKey) {
         e.preventDefault();
         select(new Set([...selected, ...shown.map((b) => b.id)]));
@@ -434,6 +438,7 @@ export function BooksPage() {
           onSelect={select}
           cleared={cleared}
           onRestore={() => cleared && selected && select(new Set([...selected, ...shown.filter((b) => cleared.has(b.id)).map((b) => b.id)]))}
+          onExit={exitSelecting}
           trashed={deleted}
           onTrashed={(ids, text) => setDeleted({ ids, text })}
           onStart={undo.reset}
