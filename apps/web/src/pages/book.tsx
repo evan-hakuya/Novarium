@@ -17,6 +17,7 @@ import {
 import { fetchScrapeStatus, scrapeStatusQueryKey } from "@/api/scrape";
 import { ChapterBrowser, ChapterText } from "@/components/chapter-browser";
 import { BookMetadataPanel } from "@/components/book-metadata";
+import { BookGroupButton } from "@/components/library-groups";
 import { Notice } from "@/components/notice";
 import { ItemText } from "@/components/number-review-panel";
 import { RollbackButton } from "@/components/previous-version";
@@ -160,12 +161,15 @@ function BookDetail({ bookId, data }: { bookId: string; data: BookDetailData }) 
         }
         links={
           can("owner") && (
-            <Button size="sm" variant="outline" className="w-fit pointer-coarse:h-11" asChild>
-              <Link to="/books/$bookId/people" params={{ bookId }}>
-                <UsersIcon aria-hidden />
-                角色
-              </Link>
-            </Button>
+            <div className="flex flex-wrap gap-2">
+              <Button size="sm" variant="outline" className="pointer-coarse:h-11" asChild>
+                <Link to="/books/$bookId/people" params={{ bookId }}>
+                  <UsersIcon aria-hidden />
+                  角色
+                </Link>
+              </Button>
+              <BookGroupButton bookId={bookId} title={book.title} group={data.group} />
+            </div>
           )
         }
         extraActions={

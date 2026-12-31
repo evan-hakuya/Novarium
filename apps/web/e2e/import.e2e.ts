@@ -3001,6 +3001,154 @@ test("acts on several books at once from the library (#416)", async ({ page }) =
   for (const id of Object.values(ids)) await page.request.delete(`/api/admin/trash/${id}`);
 });
 
+test("sorts books into groups, switches between them and manages them (#475)", async ({ page }) => {
+  await login(page);
+  const { options } = await (await page.request.get("/api/admin/settings/process-options")).json();
+  const ids: Record<string, string> = {};
+  for (const title of ["分组测试甲", "分组测试乙", "分组测试丙"]) {
+    const [id, versionId] = [crypto.randomUUID(), crypto.randomUUID()];
+    await page.request.put(`/api/admin/books/${id}/original`, { data: Buffer.from(title) });
+    await page.request.put(`/api/admin/books/${id}/versions/${versionId}/text`, { data: Buffer.from("正文一。") });
+    const chapters = [{ order: 0, title: "第一章", number: 1, byteOffset: 0, byteLength: 12, volume: null, notice: false }];
+    expect((await page.request.post("/api/admin/books", { data: { id, versionId, title, originalName: `${title}.txt`, options, chapters } })).status()).toBe(201);
+    ids[title] = id;
+  }
+  await page.goto("/");
+  const books = page.locator("[data-book]").filter({ hasText: "分组测试" });
+  const tabs = page.getByRole("tablist", { name: "分组" });
+  const tab = (name: string) => tabs.getByRole("tab", { name, exact: true });
+  const bar = page.getByRole("region", { name: "批量操作" });
+  const dialog = page.getByRole("dialog");
+  const pick = (title: string) => page.getByRole("checkbox", { name: `选择《${title}》` }).click();
+  await expect(books).toHaveCount(3);
+  await expect(tabs).toHaveCount(0);
+
+  await test.step("creates a group while moving, and unchecks the moved books", async () => {
+    await page.getByRole("button", { name: "选择", exact: true }).click();
+    await pick("分组测试甲");
+    await pick("分组测试乙");
+    await bar.getByRole("button", { name: "移到分组" }).click();
+    await expect(dialog.getByRole("heading", { name: "把 2 本书移到分组" })).toBeVisible();
+    await dialog.getByRole("button", { name: "新建并移入" }).click();
+    await expect(dialog.getByRole("alert")).toHaveText("先输入名字。");
+    await dialog.getByLabel("新分组的名字").fill("未分组");
+    await dialog.getByRole("button", { name: "新建并移入" }).click();
+    await expect(dialog.getByRole("alert")).toHaveText("「未分组」是固定的，换一个名字。");
+    await dialog.getByLabel("新分组的名字").fill("准备看");
+    await page.keyboard.press("Enter");
+    await expect(dialog).toHaveCount(0);
+    await expect(bar.getByText("已把 2 本书移到「准备看」。").last()).toBeVisible();
+    await expect(bar.getByText("点书来选择")).toBeVisible();
+    await expect(bar).toBeFocused();
+    await expect(tabs.getByRole("tab")).toHaveText(["全部", "准备看", "未分组"]);
+  });
+
+  await test.step("tabs narrow the list; one click moves a book to another group or out", async () => {
+    await tab("准备看").click();
+    await expect(books).toHaveCount(2);
+    await pick("分组测试乙");
+    await bar.getByRole("button", { name: "移到分组" }).click();
+    await expect(dialog.getByRole("heading", { name: "把《分组测试乙》移到分组" })).toBeVisible();
+    await expect(dialog.getByRole("button", { name: "准备看", exact: true })).toHaveAttribute("aria-pressed", "true");
+    await dialog.getByRole("button", { name: "未分组", exact: true }).click();
+    await expect(bar.getByText("已把 1 本书移出分组。").last()).toBeVisible();
+    await expect(books).toHaveText([/分组测试甲/]);
+    await bar.getByRole("button", { name: "完成" }).click();
+  });
+
+  await test.step("search stays in the group and offers the whole library", async () => {
+    await page.getByLabel("搜索书库").fill("分组测试丙");
+    await expect(page.getByText("「准备看」里没有匹配的书。")).toBeVisible();
+    await expect(page.getByText("显示 0 / 1 本")).toBeVisible();
+    await page.getByRole("button", { name: "在全部书里找（1 本）" }).click();
+    await expect(tab("全部")).toHaveAttribute("aria-selected", "true");
+    await expect(books).toHaveText([/分组测试丙/]);
+    await page.getByLabel("搜索书库").fill("");
+  });
+
+  await test.step("the current group survives a reload and works in the shelf, with the keyboard", async () => {
+    await tab("全部").focus();
+    await page.keyboard.press("ArrowRight");
+    await expect(tab("准备看")).toHaveAttribute("aria-selected", "true");
+    await page.getByRole("button", { name: "书架", exact: true }).click();
+    await page.reload();
+    await expect(tab("准备看")).toHaveAttribute("aria-selected", "true");
+    await expect(books).toHaveCount(1);
+    await page.getByRole("button", { name: "列表", exact: true }).click();
+  });
+
+  await test.step("the book page shows and changes the group", async () => {
+    await page.goto(`/books/${ids["分组测试丙"]}`);
+    await page.getByRole("button", { name: "分组：未分组" }).click();
+    await dialog.getByLabel("新分组的名字").fill("准备看");
+    await page.keyboard.press("Enter");
+    await expect(dialog.getByRole("alert")).toHaveText("已经有这个分组了。");
+    await dialog.getByLabel("新分组的名字").fill("搁置");
+    await page.keyboard.press("Enter");
+    await expect(page.getByRole("button", { name: "分组：搁置" })).toBeFocused();
+  });
+
+  await test.step("manages groups: rename, order, create, delete", async () => {
+    await page.goto("/");
+    await page.getByRole("button", { name: "管理分组" }).click();
+    const name = (group: string) => dialog.getByLabel(`分组名：${group}`, { exact: true });
+    await name("搁置").fill("准备看");
+    await page.keyboard.press("Enter");
+    await expect(dialog.getByRole("alert")).toHaveText("已经有这个分组了。");
+    await expect(name("搁置")).toHaveValue("搁置");
+    await name("搁置").fill("以后再看");
+    await page.keyboard.press("Enter");
+    await expect(name("以后再看")).toBeFocused();
+    await dialog.getByLabel("新分组的名字").fill("空的");
+    await dialog.getByRole("button", { name: "新建", exact: true }).click();
+    await expect(name("空的")).toBeVisible();
+    await expect(dialog.getByLabel("新分组的名字")).toHaveValue("");
+    // 连点两次：两次都生效，中途不跳回旧的顺序。
+    await dialog.getByRole("button", { name: "上移 空的" }).click();
+    await dialog.getByRole("button", { name: "上移 空的" }).click();
+    await expect.poll(async () => (await (await page.request.get("/api/admin/groups")).json()).groups.map((g: { name: string }) => g.name)).toEqual(["空的", "准备看", "以后再看"]);
+    await expect(dialog.getByRole("listitem").first()).toContainText("0 本");
+    await dialog.getByRole("button", { name: "删除 以后再看" }).click();
+    await expect(page.getByText("里面的 1 本书不会删除，会回到「未分组」。")).toBeVisible();
+    await page.getByRole("button", { name: "删除分组", exact: true }).click();
+    await expect(page.getByRole("dialog", { name: "管理分组" })).toBeFocused();
+    await expect(name("以后再看")).toHaveCount(0);
+    await page.keyboard.press("Escape");
+    await expect(page.getByRole("button", { name: "管理分组" })).toBeFocused();
+    await expect(tabs.getByRole("tab")).toHaveText(["全部", "空的", "准备看", "未分组"]);
+    await tab("空的").click();
+    await expect(page.getByText("这个分组还没有书。点「选择」勾选书，再点「移到分组」。")).toBeVisible();
+    await tab("未分组").click();
+    await expect(books).toHaveCount(2);
+  });
+
+  await test.step("fits a phone", async () => {
+    await page.setViewportSize({ width: 390, height: 800 });
+    for (const name of ["二十个字的超长分组名会不会挤坏标签页呢", "睡前看", "通勤听书"]) await page.request.post("/api/admin/groups", { data: { name } });
+    await page.reload();
+    await expect(tab("未分组")).toHaveAttribute("aria-selected", "true");
+    await expect(tab("未分组")).toBeInViewport({ ratio: 1 });
+    await page.getByRole("button", { name: "选择", exact: true }).click();
+    await expect(bar.getByRole("button", { name: "移到分组" })).toBeVisible();
+    expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(390);
+  });
+
+  await test.step("deleting the last group hides the tabs and keeps the dialog", async () => {
+    const { groups } = await (await page.request.get("/api/admin/groups")).json();
+    for (const g of groups.slice(1)) await page.request.delete(`/api/admin/groups/${g.id}`);
+    await page.reload();
+    await page.getByRole("button", { name: "管理分组" }).click();
+    await dialog.getByRole("button", { name: "删除 空的" }).click();
+    await expect(page.getByText("这个分组里没有书。")).toBeVisible();
+    await page.getByRole("button", { name: "删除分组", exact: true }).click();
+    await expect(dialog.getByLabel("新分组的名字")).toBeVisible();
+    await page.keyboard.press("Escape");
+    await expect(tabs).toHaveCount(0);
+    await expect(page.getByRole("button", { name: "选择", exact: true })).toBeFocused();
+    await expect(books).toHaveCount(3);
+  });
+});
+
 test("the shelf selects books by dragging, ranges and keys (#463)", async ({ page }) => {
   await login(page);
   const { options } = await (await page.request.get("/api/admin/settings/process-options")).json();

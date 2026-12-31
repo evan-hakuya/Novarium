@@ -4,9 +4,11 @@ import { Link, useNavigate, useSearch } from "@tanstack/react-router";
 import { Check, ChevronDown, Info, LayoutGrid, List, ListChecks, Trash2, TriangleAlert, Undo2, X } from "lucide-react";
 import { ApiError, batchBooks, booksQueryKey, describeError, fetchBooks, formatBytes, type BookSummary } from "@/api/books";
 import { formatDate } from "@/api/scrape";
+import { fetchGroups, groupsQueryKey } from "@/api/groups";
 import { fetchTrash, trashQueryKey } from "@/api/trash";
 import { BookCover } from "@/components/book-metadata";
 import { batchMutationKey, LibraryBatchBar, SelectableRow } from "@/components/library-batch";
+import { ALL_BOOKS, GroupTabs, ManageGroupsDialog, UNGROUPED } from "@/components/library-groups";
 import { ShelfBook } from "@/components/library-shelf";
 import { Notice } from "@/components/notice";
 import { LibraryReading } from "@/components/reading-progress";
@@ -35,7 +37,8 @@ import {
   type LibrarySort,
 } from "@/lib/library";
 
-/** 本次会话中记住的排序、搜索词与筛选：点进一本书再返回时还在。 */
+/** 本次会话中记住的分组、排序、搜索词与筛选：点进一本书再返回时还在。 */
+const GROUP_KEY = "novarium.library.group";
 const SORT_KEY = "novarium.library.sort";
 const QUERY_KEY = "novarium.library.query";
 const FILTERS_KEY = "novarium.library.filters";
@@ -57,6 +60,7 @@ export function BooksPage() {
   const books = useQuery({ queryKey: booksQueryKey, queryFn: fetchBooks });
   const queryClient = useQueryClient();
   const trash = useQuery({ queryKey: trashQueryKey, queryFn: fetchTrash });
+  const groups = useQuery({ queryKey: groupsQueryKey, queryFn: fetchGroups });
   /** 最近一次移到回收站的书：从书详情页删除的一本，或批量移走的多本。 */
   const [deleted, setDeleted] = useState<{ ids: string[]; text: string } | null>(() => {
     const book = peekJustDeleted();
@@ -86,6 +90,9 @@ export function BooksPage() {
     if (isLinked) void navigate({ to: "/", replace: true });
   }, [isLinked, navigate]);
   const [query, setQuery] = useState(() => (isLinked ? "" : (sessionStorage.getItem(QUERY_KEY) ?? "")));
+  const [group, setGroup] = useState(() => (isLinked ? ALL_BOOKS : (sessionStorage.getItem(GROUP_KEY) ?? ALL_BOOKS)));
+  const manageButton = useRef<HTMLButtonElement>(null);
+  const [managingGroups, setManagingGroups] = useState(false);
   const [sort, setSort] = useState<LibrarySort>(savedSort);
   const [filtersOpen, setFiltersOpen] = useState(false);
   const [filters, setFilters] = useState<LibraryFilters>(() => (isLinked ? linked : parseFilters(sessionStorage.getItem(FILTERS_KEY))));
@@ -110,6 +117,7 @@ export function BooksPage() {
   };
   const [view, setView] = useState<LibraryView>(() => (localStorage.getItem(VIEW_KEY) === "shelf" ? "shelf" : "list"));
   useEffect(() => sessionStorage.setItem(QUERY_KEY, query), [query]);
+  useEffect(() => sessionStorage.setItem(GROUP_KEY, group), [group]);
   useEffect(() => sessionStorage.setItem(FILTERS_KEY, JSON.stringify(filters)), [filters]);
   const options = useMemo(() => filterOptions(books.data ?? []), [books.data]);
   const activeFilters = Object.values(filters).reduce((n, v) => n + (v?.length ?? 0), 0);
@@ -118,9 +126,20 @@ export function BooksPage() {
       const current = f[group] ?? [];
       return { ...f, [group]: current.includes(value) ? current.filter((v) => v !== value) : [...current, value] };
     });
-  const searched = useMemo(() => filterBooks(books.data ?? [], query), [books.data, query]);
+  const groupIds = useMemo(() => new Set(groups.data?.map((g) => g.id)), [groups.data]);
+  // 当前分组可能已经删除，这时回到「全部」；分组还没读到时先不动，免得闪一下全部的书。
+  if (!groups.isPending && group !== ALL_BOOKS && !groupIds.has(group) && !(group === UNGROUPED && groupIds.size > 0)) setGroup(ALL_BOOKS);
+  const groupName = group === UNGROUPED ? "未分组" : groups.data?.find((g) => g.id === group)?.name;
+  const inGroup = useMemo(
+    () => (books.data ?? []).filter((b) => group === ALL_BOOKS || (group === UNGROUPED ? !b.groupId || !groupIds.has(b.groupId) : b.groupId === group)),
+    [books.data, group, groupIds],
+  );
+  const searched = useMemo(() => filterBooks(inGroup, query), [inGroup, query]);
   const reachable = useMemo(() => reachableValues(searched, filters), [searched, filters]);
   const shown = useMemo(() => sortBooks(searched.filter((b) => matchesFilters(b, filters)), sort), [searched, filters, sort]);
+  const isNarrowed = activeFilters > 0 || !!query.trim();
+  /** 当前分组里没有时，全部书里符合搜索和筛选的本数。 */
+  const elsewhere = shown.length === 0 && group !== ALL_BOOKS && isNarrowed ? filterBooks(books.data ?? [], query).filter((b) => matchesFilters(b, filters)).length : 0;
   const chooseSort = (value: LibrarySort) => {
     setSort(value);
     sessionStorage.setItem(SORT_KEY, value);
@@ -243,6 +262,9 @@ export function BooksPage() {
         </Card>
       )}
       {/* 选择模式里移走了全部的书时，仍要能点「完成」。 */}
+      {!!groups.data?.length && (!!books.data?.length || selected) && (
+        <GroupTabs groups={groups.data} value={group} onChange={setGroup} manageRef={manageButton} onManage={() => setManagingGroups(true)} />
+      )}
       {(!!books.data?.length || selected) && (
         <div className="flex flex-wrap items-center gap-x-2 gap-y-2 sm:gap-x-3">
           <Input
@@ -294,7 +316,7 @@ export function BooksPage() {
           <Segmented label="显示方式" options={VIEWS} value={view} onChange={(v) => { setView(v); localStorage.setItem(VIEW_KEY, v); }} />
         </div>
       )}
-      {!!books.data?.length && (activeFilters > 0 || query.trim()) && (
+      {!!books.data?.length && isNarrowed && (
         <div className="flex flex-wrap items-center gap-x-1.5 gap-y-1 text-sm">
           {selectedGroups.map(({ key, label }, i) => (
             <span key={key} className="contents">
@@ -322,7 +344,7 @@ export function BooksPage() {
             </Button>
           )}
           <span aria-live="polite" className="ml-auto text-muted-foreground tabular-nums">
-            显示 {shown.length} / {books.data.length} 本
+            显示 {shown.length} / {inGroup.length} 本
           </span>
         </div>
       )}
@@ -367,11 +389,22 @@ export function BooksPage() {
           })}
         </section>
       )}
-      {!!books.data?.length && shown.length === 0 && (
+      {!!books.data?.length && !groups.isPending && shown.length === 0 && (
         <p className="text-sm text-muted-foreground">
-          {query.trim()
-            ? `没有书名、作者或别名包含「${query.trim()}」${activeFilters > 0 ? "且符合所选筛选" : ""}的书。`
-            : "没有符合所选筛选的书。"}
+          {elsewhere > 0
+            ? `「${groupName}」里没有匹配的书。`
+            : query.trim()
+              ? `没有书名、作者或别名包含「${query.trim()}」${activeFilters > 0 ? "且符合所选筛选" : ""}的书。`
+              : activeFilters > 0
+                ? "没有符合所选筛选的书。"
+                : group === UNGROUPED
+                  ? "所有书都分好组了。"
+                  : "这个分组还没有书。点「选择」勾选书，再点「移到分组」。"}
+          {elsewhere > 0 && (
+            <Button variant="link" size="xs" className="pointer-coarse:h-11" onClick={() => setGroup(ALL_BOOKS)}>
+              在全部书里找（{elsewhere} 本）
+            </Button>
+          )}
           {activeFilters > 0 && (
             <Button variant="link" size="xs" className="pointer-coarse:h-11" onClick={() => setFilters({})}>
               清除筛选
@@ -430,6 +463,14 @@ export function BooksPage() {
           })}
         </ul>
       )}
+      {/* 放在标签页外面：删掉最后一个分组后标签页会消失，对话框还要留着。 */}
+      <ManageGroupsDialog
+        open={managingGroups}
+        onClose={() => setManagingGroups(false)}
+        onCloseAutoFocus={() => (manageButton.current ?? selectButton.current)?.focus()}
+        groups={groups.data ?? []}
+        count={(id) => books.data?.filter((b) => b.groupId === id).length ?? 0}
+      />
       {selected && (
         <LibraryBatchBar
           books={books.data ?? []}
