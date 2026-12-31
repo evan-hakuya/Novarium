@@ -2949,7 +2949,7 @@ test("acts on several books at once from the library (#416)", async ({ page }) =
     await expect(bar.getByRole("status")).toHaveText("已把 3 本书移到回收站，保留 30 天。");
     await expect(page.getByRole("checkbox", { name: /批量测试/ })).toHaveCount(0);
     // 离开选择模式后仍可撤销；失败时按钮还在
-    await page.getByRole("button", { name: "完成", exact: true }).click();
+    await bar.getByRole("button", { name: "完成", exact: true }).click();
     await expect(page.getByRole("button", { name: "撤销" })).toBeVisible();
     await page.getByRole("button", { name: "选择", exact: true }).click();
     await page.route("**/api/admin/books/batch", (route) => route.abort(), { times: 1 });
@@ -2986,7 +2986,7 @@ test("acts on several books at once from the library (#416)", async ({ page }) =
     await expect(page.getByRole("checkbox", { name: /批量测试/ })).toHaveCount(2);
   });
 
-  await page.getByRole("button", { name: "完成", exact: true }).click();
+  await bar.getByRole("button", { name: "完成", exact: true }).click();
   await expect(bar).toHaveCount(0);
   await page.getByRole("link", { name: /批量测试甲/ }).click();
   await expect(page).toHaveURL(new RegExp(ids["批量测试甲"]!));
@@ -3119,7 +3119,7 @@ test("the shelf selects books by dragging, ranges and keys (#463)", async ({ pag
     await bar.getByRole("button", { name: "恢复刚才的 1 本" }).click();
     await page.getByLabel("搜索书库").fill("书架测试");
     await expect(count).toHaveText("已选 10 本");
-    await page.getByRole("button", { name: "完成", exact: true }).click();
+    await bar.getByRole("button", { name: "完成", exact: true }).click();
   });
 
   await test.step("scrolls near the edge while dragging", async () => {
@@ -3135,7 +3135,7 @@ test("the shelf selects books by dragging, ranges and keys (#463)", async ({ pag
     await page.evaluate(() => scrollTo(0, 0));
     await page.getByRole("button", { name: "列表", exact: true }).click();
     await expect(count).toHaveText("已选 14 本");
-    await page.getByRole("button", { name: "完成", exact: true }).click();
+    await page.getByRole("button", { name: "完成", exact: true }).first().click();
     await page.reload();
     await expect(page.getByRole("button", { name: "列表", exact: true })).toHaveAttribute("aria-pressed", "true");
     const row = await box(1);
@@ -3146,6 +3146,18 @@ test("the shelf selects books by dragging, ranges and keys (#463)", async ({ pag
     await expect(page.getByRole("button", { name: "书架", exact: true })).toHaveAttribute("aria-pressed", "true");
     await page.setViewportSize({ width: 390, height: 844 });
     expect(await page.evaluate(() => document.documentElement.scrollWidth - innerWidth)).toBe(0);
+  });
+
+  await test.step("leaving from the bar keeps the scroll position", async () => {
+    for (const width of [390, 1100]) {
+      await page.setViewportSize({ width, height: 500 });
+      await page.getByRole("button", { name: "选择", exact: true }).click();
+      await page.evaluate(() => scrollTo(0, 300));
+      await bar.getByRole("button", { name: "完成", exact: true }).click();
+      await expect(bar).toHaveCount(0);
+      await expect(page.getByRole("button", { name: "选择", exact: true })).toBeFocused();
+      expect(await page.evaluate(() => scrollY)).toBe(300);
+    }
   });
 
   for (const id of ids) {
