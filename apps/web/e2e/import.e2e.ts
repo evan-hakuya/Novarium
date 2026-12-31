@@ -2907,8 +2907,15 @@ test("acts on several books at once from the library (#416)", async ({ page }) =
   });
 
   await test.step("marks finished; marking unread asks only when there is progress", async () => {
+    // 处理中不能退出，否则看不到失败的说明。
+    let release = () => {};
+    const held = new Promise<void>((resolve) => (release = resolve));
+    await page.route("**/api/admin/books/batch", async (route) => (await held, route.continue()), { times: 1 });
     await action("标为读完").click();
+    await expect(action("完成")).toBeDisabled();
+    release();
     await expect(bar.getByRole("status")).toHaveText("已把 2 本书标为读完。");
+    await expect(action("完成")).toBeEnabled();
     await action("标为未读").click();
     await expect(dialog).toContainText("其中 2 本有阅读进度，标为未读后进度会清空，不能撤销。");
     await dialog.getByRole("button", { name: "标为未读" }).click();
@@ -3149,11 +3156,20 @@ test("the shelf selects books by dragging, ranges and keys (#463)", async ({ pag
   });
 
   await test.step("leaving from the bar keeps the scroll position", async () => {
-    for (const width of [390, 1100]) {
+    for (const width of [390, 640, 820, 1100]) {
       await page.setViewportSize({ width, height: 500 });
       await page.getByRole("button", { name: "选择", exact: true }).click();
+      // 栏里内容最多时（可以恢复勾选），「完成」仍在右端，栏不溢出。
+      await page.getByRole("checkbox", { name: "选择《书架测试1》" }).click();
+      await page.keyboard.press("Escape");
+      await expect(bar.getByRole("button", { name: "恢复刚才的 1 本" })).toBeVisible();
+      const done = bar.getByRole("button", { name: "完成", exact: true });
+      const [outer, inner] = [(await bar.boundingBox())!, (await done.boundingBox())!];
+      expect(outer.x + outer.width - inner.x - inner.width).toBeGreaterThan(0);
+      expect(outer.x + outer.width - inner.x - inner.width).toBeLessThan(20);
+      expect(await bar.evaluate((e) => e.scrollWidth - e.clientWidth)).toBe(0);
       await page.evaluate(() => scrollTo(0, 300));
-      await bar.getByRole("button", { name: "完成", exact: true }).click();
+      await done.click();
       await expect(bar).toHaveCount(0);
       await expect(page.getByRole("button", { name: "选择", exact: true })).toBeFocused();
       expect(await page.evaluate(() => scrollY)).toBe(300);

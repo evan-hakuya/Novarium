@@ -186,7 +186,7 @@ export function LibraryBatchBar({
             {undoError ?? error}
           </p>
         )}
-        <div className="flex items-center gap-2 px-1 sm:mr-auto">
+        <div className="flex items-center gap-2 px-1">
           <span aria-live="polite" className={cn("font-medium whitespace-nowrap tabular-nums", restorable > 0 && "max-sm:sr-only")}>
             {run.isPending ? "处理中…" : n > 0 ? `已选 ${n} 本` : "点书来选择"}
           </span>
@@ -228,27 +228,30 @@ export function LibraryBatchBar({
             完成
           </Button>
         </div>
-        <div className="grid grid-cols-4 gap-1.5 sm:flex">
-          {actions.map(({ label, short, Icon, onClick, destructive }) => (
-            <Button
-              key={label}
-              size="sm"
-              variant="outline"
-              aria-label={label}
-              disabled={n === 0 || busy}
-              className={cn("max-sm:h-13 max-sm:flex-col max-sm:gap-0.5 sm:pointer-coarse:h-11", destructive && "text-destructive")}
-              onClick={onClick}
-            >
-              <Icon aria-hidden />
-              <span className="sm:hidden">{short}</span>
-              <span className="max-sm:hidden">{label}</span>
+        {/* 操作和「完成」一起折行，折行后仍靠右。 */}
+        <div className="sm:ml-auto sm:flex sm:items-center sm:gap-x-3">
+          <div className="grid grid-cols-4 gap-1.5 sm:flex">
+            {actions.map(({ label, short, Icon, onClick, destructive }) => (
+              <Button
+                key={label}
+                size="sm"
+                variant="outline"
+                aria-label={label}
+                disabled={n === 0 || busy}
+                className={cn("max-sm:h-13 max-sm:flex-col max-sm:gap-0.5 sm:pointer-coarse:h-11", destructive && "text-destructive")}
+                onClick={onClick}
+              >
+                <Icon aria-hidden />
+                <span className="sm:hidden">{short}</span>
+                <span className="max-sm:hidden">{label}</span>
+              </Button>
+            ))}
+          </div>
+          <div className="hidden border-l pl-3 sm:block">
+            <Button size="sm" variant="secondary" className="pointer-coarse:h-11" disabled={busy} onClick={onExit}>
+              完成
             </Button>
-          ))}
-        </div>
-        <div className="hidden border-l pl-3 sm:block">
-          <Button size="sm" variant="secondary" className="pointer-coarse:h-11" disabled={busy} onClick={onExit}>
-            完成
-          </Button>
+          </div>
         </div>
       </section>
 
