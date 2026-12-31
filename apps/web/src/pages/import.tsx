@@ -690,14 +690,20 @@ export function ImportPage() {
                         《{book.title}》{book.author || "佚名"} · {book.chapterCount} 章 · 原稿 {book.originalName} · 更新于{" "}
                         {formatDateTime(book.updatedAt)}
                       </span>
-                      <Button size="sm" disabled={busy} onClick={() => importAsNewVersion(book.id)}>
+                      {/* 作者不同多半是另一本书，不把会换掉它原稿的按钮放在最显眼的位置。 */}
+                      <Button
+                        size="sm"
+                        variant={author.trim() && book.author && author.trim() !== book.author ? "outline" : "default"}
+                        disabled={busy}
+                        onClick={() => importAsNewVersion(book.id)}
+                      >
                         作为这本书的新版本
                       </Button>
                     </li>
                   ))}
                 </ul>
                 <p className="text-xs text-muted-foreground">
-                  作为新版本：这本书的原稿换成这份原稿，当前版本换成本次整理结果，旧原稿与旧版本被删除。作为新书：书库中另建一本，已有的书不变。
+                  作为新版本：这本书的原稿换成这份原稿，当前版本换成本次整理结果；换下的版本保留 30 天，可以回退。作为新书：书库中另建一本，已有的书不变。
                 </p>
                 <div className="flex gap-2">
                   <Button size="sm" variant="outline" disabled={busy} onClick={importAsNewBook}>

@@ -92,7 +92,7 @@ describe("回收站", () => {
     const { version } = await json<Detail>(`/books/${ID}`);
     await call(`/books/${ID}`, "DELETE");
     expect((await json<{ books: { id: string }[] }>("/books")).books.map((b) => b.id)).toEqual([OTHER]);
-    expect(await json("/books/duplicates?title=长路&author=旅人")).toEqual({ books: [] });
+    expect(await json("/books/duplicates?title=长路")).toEqual({ books: [] });
     expect(await json("/backup")).toMatchObject({ books: [{ id: OTHER }], trashed: [ID] });
     const explore = await exploreOptions(app.deps.db);
     expect(JSON.stringify(explore)).not.toContain("公路");
