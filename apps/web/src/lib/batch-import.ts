@@ -56,13 +56,13 @@ export interface BatchItem {
 
 export type BatchStatus = "等待" | "整理中" | "需检查" | "缺书名" | "重名" | "可导入" | "导入中" | "已导入" | "失败";
 
-/** 和本批前面某本书名、作者都相同的书。导入时只有第一本不算重名。 */
-export function batchClashes(items: readonly Pick<BatchItem, "key" | "title" | "author">[]): Set<number> {
+/** 和本批前面某本书名相同的书，不看作者。导入时只有第一本不算重名。 */
+export function batchClashes(items: readonly Pick<BatchItem, "key" | "title">[]): Set<number> {
   const seen = new Set<string>();
   const clashes = new Set<number>();
   for (const item of items) {
-    if (!item.title.trim()) continue;
-    const id = `${item.title.trim()}\n${item.author.trim()}`;
+    const id = item.title.trim();
+    if (!id) continue;
     if (seen.has(id)) clashes.add(item.key);
     seen.add(id);
   }

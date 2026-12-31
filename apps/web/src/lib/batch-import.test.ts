@@ -33,8 +33,8 @@ describe("批量导入", () => {
     expect(batchStatus({ ...done, importAnyway: true }, true)).toBe("可导入");
   });
 
-  it("本批里书名、作者都相同的，只有第一本不算重名", () => {
+  it("本批里书名相同的，只有第一本不算重名，不看作者", () => {
     const book = (key: number, title: string, author = "") => ({ key, title, author });
-    expect(batchClashes([book(0, "甲"), book(1, " 甲 "), book(2, "甲", "某人"), book(3, ""), book(4, "")])).toEqual(new Set([1]));
+    expect(batchClashes([book(0, "甲"), book(1, " 甲 "), book(2, "甲", "某人"), book(3, ""), book(4, "")])).toEqual(new Set([1, 2]));
   });
 });

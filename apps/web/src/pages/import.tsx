@@ -129,7 +129,7 @@ export function ImportPage() {
   );
   const review = useAiReview({ bytes: source?.bytes ?? null, preview, processing, onChangeOptions: rerun });
   const images = useLocalImageSource(source?.bytes);
-  // 书库中同名同作者的书；不为 null 时等待所有者选择导入方式。
+  // 书库中同名的书；不为 null 时等待所有者选择导入方式。
   const [duplicates, setDuplicates] = useState<DuplicateBook[] | null>(null);
   // 没有填写刮削源密钥时不显示刮削入口。
   const scrapeStatus = useQuery({ queryKey: scrapeStatusQueryKey, queryFn: fetchScrapeStatus, staleTime: 60_000 });
@@ -233,7 +233,7 @@ export function ImportPage() {
     setErrorAt("import");
     setError(null);
     try {
-      const found = await findDuplicates(title, author);
+      const found = await findDuplicates(title);
       if (found.length > 0) {
         setDuplicates(found);
         return;
@@ -681,7 +681,7 @@ export function ImportPage() {
             {duplicates && (
               <section className="flex flex-col gap-3 rounded-xl border border-amber-500/50 bg-amber-50/50 p-4 text-sm dark:bg-amber-950/20">
                 <p className="font-medium">
-                  书库中已有同名同作者的书。选择这份原稿的导入方式：
+                  书库中已有同名的书。选择这份原稿的导入方式：
                 </p>
                 <ul className="flex flex-col gap-2">
                   {duplicates.map((book) => (
@@ -690,14 +690,20 @@ export function ImportPage() {
                         《{book.title}》{book.author || "佚名"} · {book.chapterCount} 章 · 原稿 {book.originalName} · 更新于{" "}
                         {formatDateTime(book.updatedAt)}
                       </span>
-                      <Button size="sm" disabled={busy} onClick={() => importAsNewVersion(book.id)}>
+                      {/* 作者不同多半是另一本书，不把会换掉它原稿的按钮放在最显眼的位置。 */}
+                      <Button
+                        size="sm"
+                        variant={author.trim() && book.author && author.trim() !== book.author ? "outline" : "default"}
+                        disabled={busy}
+                        onClick={() => importAsNewVersion(book.id)}
+                      >
                         作为这本书的新版本
                       </Button>
                     </li>
                   ))}
                 </ul>
                 <p className="text-xs text-muted-foreground">
-                  作为新版本：这本书的原稿换成这份原稿，当前版本换成本次整理结果，旧原稿与旧版本被删除。作为新书：书库中另建一本，已有的书不变。
+                  作为新版本：这本书的原稿换成这份原稿，当前版本换成本次整理结果；换下的版本保留 30 天，可以回退。作为新书：书库中另建一本，已有的书不变。
                 </p>
                 <div className="flex gap-2">
                   <Button size="sm" variant="outline" disabled={busy} onClick={importAsNewBook}>
