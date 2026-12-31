@@ -195,10 +195,11 @@ test("flags in-batch duplicates and retries a failed batch import", async ({ pag
 
   // 改成和本批前一本同名：重名。
   const title = e.getByRole("textbox", { name: "书名：批量戊.txt" });
+  await e.getByRole("textbox", { name: "作者：批量戊.txt" }).fill("另一位作者");
   await title.fill("批量丁");
   await title.blur();
   await expect(e).toContainText("重名");
-  await expect(e).toContainText("和本批前面的一本书同名同作者");
+  await expect(e).toContainText("和本批前面的一本书同名。");
   await title.fill("批量戊");
   await title.blur();
   await expect(e).toContainText("可导入");
@@ -215,6 +216,17 @@ test("flags in-batch duplicates and retries a failed batch import", async ({ pag
   await expect(e).toContainText("已导入", { timeout: 60_000 });
   await d.getByRole("button", { name: "重试" }).click();
   await expect(d).toContainText("已导入", { timeout: 60_000 });
+
+  // 书库里的那本作者不同，也算重名：批量默认跳过，单本先问怎么导入。
+  await page.getByRole("button", { name: "重新选择文件" }).click();
+  await page.locator("#file").setInputFiles([txt("批量戊.txt"), txt("批量己.txt")]);
+  await expect(e).toContainText("书库中已有同名的书《批量戊》（另一位作者，2 章）。默认跳过。", { timeout: 60_000 });
+  await page.getByRole("button", { name: "重新选择文件" }).click();
+  await page.getByRole("dialog").getByRole("button", { name: "重新选择" }).click();
+  await page.locator("#file").setInputFiles(txt("批量戊.txt"));
+  await page.getByRole("button", { name: "导入这本书" }).filter({ visible: true }).click({ timeout: 60_000 });
+  await expect(page.getByText("书库中已有同名的书。选择这份原稿的导入方式：")).toBeVisible();
+  await expect(page.getByText("《批量戊》另一位作者 · 2 章")).toBeVisible();
 });
 
 test("AI review through Vercel waits out the rate limit and still finishes (#338)", async ({ page }) => {

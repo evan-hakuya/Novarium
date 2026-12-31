@@ -129,7 +129,7 @@ export function ImportPage() {
   );
   const review = useAiReview({ bytes: source?.bytes ?? null, preview, processing, onChangeOptions: rerun });
   const images = useLocalImageSource(source?.bytes);
-  // 书库中同名同作者的书；不为 null 时等待所有者选择导入方式。
+  // 书库中同名的书；不为 null 时等待所有者选择导入方式。
   const [duplicates, setDuplicates] = useState<DuplicateBook[] | null>(null);
   // 没有填写刮削源密钥时不显示刮削入口。
   const scrapeStatus = useQuery({ queryKey: scrapeStatusQueryKey, queryFn: fetchScrapeStatus, staleTime: 60_000 });
@@ -233,7 +233,7 @@ export function ImportPage() {
     setErrorAt("import");
     setError(null);
     try {
-      const found = await findDuplicates(title, author);
+      const found = await findDuplicates(title);
       if (found.length > 0) {
         setDuplicates(found);
         return;
@@ -681,7 +681,7 @@ export function ImportPage() {
             {duplicates && (
               <section className="flex flex-col gap-3 rounded-xl border border-amber-500/50 bg-amber-50/50 p-4 text-sm dark:bg-amber-950/20">
                 <p className="font-medium">
-                  书库中已有同名同作者的书。选择这份原稿的导入方式：
+                  书库中已有同名的书。选择这份原稿的导入方式：
                 </p>
                 <ul className="flex flex-col gap-2">
                   {duplicates.map((book) => (

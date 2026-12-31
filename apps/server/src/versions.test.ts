@@ -216,12 +216,12 @@ describe("重新整理", () => {
     expect(((await res.json()) as { title: string }).title).toBe("卷一 全");
   });
 
-  it("按书名与作者找出重复的书", async () => {
+  it("按书名找出重复的书，不看作者", async () => {
     const find = async (q: string) =>
       ((await (await app.fetchApi(`/api/admin/books/duplicates?${q}`, { headers: { cookie } })).json()) as { books: { id: string }[] }).books;
-    expect((await find("title=%20测试%20&author=")).map((b) => b.id)).toEqual([bookId]);
-    expect(await find("title=测试&author=某人")).toEqual([]);
-    expect(await find("title=测&author=")).toEqual([]);
+    await app.deps.db.update(books).set({ author: "某人" });
+    expect((await find("title=%20测试%20")).map((b) => b.id)).toEqual([bookId]);
+    expect(await find("title=测")).toEqual([]);
     expect((await app.fetchApi("/api/admin/books/duplicates?title=测试")).status).toBe(401);
   });
 

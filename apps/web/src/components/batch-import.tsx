@@ -93,7 +93,7 @@ export function BatchImport({ files, rejected, onExit }: { files: File[]; reject
           update(item.key, { phase: "failed", failedAt: "process", error: "整理后的正文超过 100 MB 上限。" });
           return;
         }
-        const duplicates = guess.title.trim() ? await findDuplicates(guess.title, guess.author) : [];
+        const duplicates = guess.title.trim() ? await findDuplicates(guess.title) : [];
         update(item.key, {
           phase: "done",
           title: guess.title,
@@ -111,12 +111,12 @@ export function BatchImport({ files, rejected, onExit }: { files: File[]; reject
     })();
   }, [next, queryClient, update]);
 
-  /** 改了书名或作者后重新查重名。 */
+  /** 改了书名后重新查重名。 */
   async function recheck(key: number) {
     const item = itemsRef.current.find((i) => i.key === key);
     if (!item || item.phase !== "done" || !item.title.trim()) return;
     try {
-      update(key, { duplicates: await findDuplicates(item.title, item.author) });
+      update(key, { duplicates: await findDuplicates(item.title) });
     } catch {
       // 查重失败时导入前还会再查一次。
     }
@@ -129,7 +129,7 @@ export function BatchImport({ files, rejected, onExit }: { files: File[]; reject
     try {
       // 书库可能在批量开始后有了同名书，包括本批先导入的那本。
       if (!item.importAnyway) {
-        const duplicates = await findDuplicates(item.title, item.author);
+        const duplicates = await findDuplicates(item.title);
         if (duplicates.length > 0) {
           update(key, { phase: "done", duplicates });
           return;
@@ -268,7 +268,6 @@ export function BatchImport({ files, rejected, onExit }: { files: File[]; reject
                     disabled={!editable}
                     className="pointer-coarse:h-11"
                     onChange={(e) => update(item.key, { author: e.target.value })}
-                    onBlur={() => void recheck(item.key)}
                   />
                 </div>
               )}
@@ -280,8 +279,8 @@ export function BatchImport({ files, rejected, onExit }: { files: File[]; reject
               {item.phase === "done" && (item.duplicates.length > 0 || clash) && (
                 <p className="text-sm text-muted-foreground">
                   {item.duplicates.length > 0
-                    ? `书库中已有同名同作者的书${item.duplicates.map((d) => `《${d.title}》（${d.chapterCount} 章）`).join("、")}。`
-                    : "和本批前面的一本书同名同作者。"}
+                    ? `书库中已有同名的书${item.duplicates.map((d) => `《${d.title}》（${d.author || "佚名"}，${d.chapterCount} 章）`).join("、")}。`
+                    : "和本批前面的一本书同名。"}
                   {item.importAnyway ? "将作为新书导入，已有的书不变。" : "默认跳过。"}
                 </p>
               )}

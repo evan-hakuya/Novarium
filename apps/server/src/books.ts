@@ -48,11 +48,10 @@ export function createBookRoutes() {
     return storeUpload(c, replacementOriginalKey(bookId, uploadId));
   });
 
-  // 导入前检查书库中是否已有同名同作者的书（去掉首尾空白后完全相同）。
+  // 导入前检查书库中是否已有同名的书（去掉首尾空白后完全相同）。不看作者：文件名常常没有作者。
   app.get("/books/duplicates", async (c) => {
     const { db } = c.get("deps");
     const title = (c.req.query("title") ?? "").trim();
-    const author = (c.req.query("author") ?? "").trim();
     if (!title) return c.json({ books: [] });
     const rows = await db
       .select({
@@ -66,7 +65,7 @@ export function createBookRoutes() {
       })
       .from(books)
       .innerJoin(versions, eq(versions.id, books.currentVersionId))
-      .where(and(eq(books.title, title), eq(books.author, author)))
+      .where(eq(books.title, title))
       .orderBy(desc(books.createdAt));
     return c.json({ books: rows });
   });

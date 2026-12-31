@@ -290,10 +290,10 @@ export interface DuplicateBook {
   updatedAt: string;
 }
 
-/** 书库中与给定书名、作者完全相同的书。 */
-export const findDuplicates = (title: string, author: string) =>
+/** 书库中与给定书名完全相同的书，不看作者。 */
+export const findDuplicates = (title: string) =>
   request<{ books: DuplicateBook[] }>(
-    `/api/admin/books/duplicates?${new URLSearchParams({ title: title.trim(), author: author.trim() })}`,
+    `/api/admin/books/duplicates?${new URLSearchParams({ title: title.trim() })}`,
   ).then((r) => r.books);
 
 /** 导入一本书：先上传原稿与版本正文，再提交元数据与章节索引。返回书 ID。 */
